@@ -287,7 +287,8 @@ extension AppController {
         let local = Recording.url(in: paths.callDirectory(r.id))
         if FileManager.default.fileExists(atPath: local.path) { return local }
         guard let remote = cloudArchive?.playbackURL(for: r) else { return nil }
-        let (file, response) = try await URLSession.shared.download(from: remote)
+        // The owner's server session, which a block renews (a bucket's signed link works on it too).
+        let (file, response) = try await ServerSessions.shared.current.download(from: remote)
         // An error page is not the recording: it must not go out as the audio of a share.
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             try? FileManager.default.removeItem(at: file)

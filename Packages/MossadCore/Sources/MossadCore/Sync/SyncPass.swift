@@ -23,8 +23,12 @@ public enum SyncPass {
         /// Whether this pass takes the phone's recording notices, which marks them told. A worker leaves them, so the
         /// window app of that profile tells the owner.
         public var tellsRecordings = true
-        /// The session of the server's config call: the shared one, or a test's.
-        public var session: URLSession = .shared
+        /// The session of the server's config call: nil for the server's shared one (`ServerSessions`), or a test's.
+        public var session: URLSession?
+
+        func serverClient(_ connection: ServerConnection) -> ServerClient {
+            session.map { ServerClient(connection, session: $0) } ?? ServerClient(connection)
+        }
 
         public init(main: CloudSync?, mirror: CloudSync?, serverIsMain: Bool, place: String, connection: ServerConnection?, owner: String,
                     personasInMCP: Bool, personas: SyncedPersonas?, calling: Bool, callStarted: @escaping @Sendable () -> Bool,
@@ -74,7 +78,7 @@ public enum SyncPass {
                 if changed + shared > 0 { Log.info("Sync: \(changed + shared) changes sent to \(place)") }
                 // The server's tools read what time the Mac last sent everything: never the age of one record.
                 if inputs.serverIsMain, let connection {
-                    try? await ServerClient(connection, session: inputs.session).putConfig(owner: owner, personasInMCP: personasHere, syncedAt: Date())
+                    try? await inputs.serverClient(connection).putConfig(owner: owner, personasInMCP: personasHere, syncedAt: Date())
                 }
                 if result.received > 0 { Log.info("Sync: \(result.received) changes from your other devices") }
             } catch {
@@ -93,7 +97,7 @@ public enum SyncPass {
                     let shared = try await mirror.pushShared(people: true, personas: inputs.personas, mirror: true, stop: callStarted, digest: makeDigest())
                     if shared > 0 { Log.info("Server: \(shared) people, tasks, points, coach, and chat records copied") }
                     if !callStarted(), let connection {
-                        try? await ServerClient(connection, session: inputs.session).putConfig(owner: owner, personasInMCP: personasHere, syncedAt: Date())
+                        try? await inputs.serverClient(connection).putConfig(owner: owner, personasInMCP: personasHere, syncedAt: Date())
                     }
                 }
             } catch {

@@ -10,11 +10,18 @@ public struct ServerArchive: ArchiveBackend {
     public let id: String?
 
     /// `id` and `maxBytes` are what the server said in its hello: its own id, and the largest recording it takes.
-    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, session: URLSession = .shared) {
-        client = ServerClient(connection, session: session)
+    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, sessions: ServerSessions = .shared) {
+        client = ServerClient(connection, sessions: sessions)
         self.id = id
         self.maxBytes = maxBytes
     }
+
+    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, session: URLSession) {
+        self.init(connection, id: id, maxBytes: maxBytes, sessions: ServerSessions(fixed: session))
+    }
+
+    /// The session of a download from this server: the one its calls use now.
+    var session: URLSession { client.session }
 
     public var kind: ArchiveKind { .server }
     public func key(for callID: String) -> String { "recordings/\(callID)/\(Recording.fileName)" }
