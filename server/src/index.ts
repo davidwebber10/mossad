@@ -1,3 +1,4 @@
+import { isShareHost } from './hosts';
 import { AuthorizationError, CimdFetchError, OAuthAuthorizationServer, OAuthResourceServer } from '@cloudflare/workers-oauth-provider';
 import { handleAPI, tooManyFailures } from './api';
 import { handleMCP } from './mcp';
@@ -98,7 +99,7 @@ export default {
       if (p === o.path || p === `${o.path}/` || p.startsWith('/.well-known/oauth-protected-resource')) return o.resource.fetch(request, env, ctx);
       return o.server.fetch(request, env, ctx);
     }
-    if (url.host === env.SHARE_HOST) {
+    if (isShareHost(url.host, env)) {
       if (url.pathname.startsWith('/api/')) return handleAPI(request, env);
       const page = await handleShareHost(request, env, ctx);
       if (page) return page;

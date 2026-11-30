@@ -14,6 +14,8 @@
   ],
   "vars": {
     "SHARE_HOST": "notes.example.com",
+    // After a move to a new domain: the old share host, which keeps its route so links sent before still open.
+    // "SHARE_ALIASES": "notes.old-example.com",
     "MCP_HOST": "mcp.example.com",
     "MCP_PATH": "/mossad",
     "REPO_URL": "https://github.com/davidwebber10/mossad"

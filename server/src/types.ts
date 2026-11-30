@@ -6,6 +6,8 @@ export interface Env {
   FILES: R2Bucket;
   OAUTH_KV: KVNamespace;
   SHARE_HOST: string;
+  /** Older share hosts that still serve the links sent from them, comma-separated (`isShareHost`). */
+  SHARE_ALIASES?: string;
   MCP_HOST: string;
   /** The path of the MCP on MCP_HOST, such as "/mossad", so other MCP servers can share the host. */
   MCP_PATH?: string;

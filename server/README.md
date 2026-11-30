@@ -30,6 +30,7 @@ You need a Cloudflare account with a domain on it, and Node.js.
 
 2. Copy `wrangler.example.jsonc` to `wrangler.jsonc`. Put in the database ID and the KV ID from step 1, and your two host names:
    - `SHARE_HOST`: where share links live, such as `notes.example.com`.
+   - `SHARE_ALIASES` (optional): older share hosts, comma-separated, that keep serving the links sent from them after a move to a new domain. Give each one its own route too.
    - `MCP_HOST` and `MCP_PATH`: where AI apps connect, such as `mcp.example.com` and `/mossad`. The Worker takes only that path, so other services can use the rest of the host.
 
    For the MCP host, add a proxied DNS record in Cloudflare (an `AAAA` record to `100::` is enough), and the three routes in the example file.
