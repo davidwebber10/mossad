@@ -72,6 +72,9 @@ public enum HelloAnswer: Equatable, Sendable {
         return start.hasPrefix("<") && !start.hasPrefix("<?xml")
     }
 
+    /// Whether an answer from `finalHost` is from the server at `host`: its www form is.
+    static func sameHost(_ host: String, _ finalHost: String) -> Bool { bare(host) == bare(finalHost) }
+
     /// The host without case and without a leading "www.": a redirect to the www form, or from http to https, is the
     /// same server.
     private static func bare(_ host: String) -> String {

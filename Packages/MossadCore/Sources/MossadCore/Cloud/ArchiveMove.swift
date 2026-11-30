@@ -247,7 +247,10 @@ extension CloudArchive {
                     file = local
                 } else {
                     do {
-                        let downloaded = try await TransientRetry.run(pause: retryPause) { try await source.download(current.key, session: session) }
+                        let downloaded = try await TransientRetry.run(pause: retryPause) {
+                            // A copy on the owner's server comes on the server's own session, which a block renews.
+                            try await source.download(current.key, session: (source as? ServerArchive)?.session ?? session)
+                        }
                         temporary = downloaded
                         guard Self.size(downloaded) == size else { return .waiting }
                         file = downloaded

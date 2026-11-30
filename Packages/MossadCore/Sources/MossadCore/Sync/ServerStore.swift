@@ -148,22 +148,44 @@ public struct ServerClient: Sendable {
             if let body { return try await used.upload(for: r, from: body) }
             return try await used.data(for: r)
         }
-        let http = response as? HTTPURLResponse
-        let code = http?.statusCode ?? 0
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            let refusal = HelloAnswer.refusal(status: code, contentType: http?.value(forHTTPHeaderField: "Content-Type"), body: data,
-                                              host: host, finalHost: response.url?.host)
-            if case .networkBlocked(_, let sign) = refusal { throw blocked(host: host, sign: sign, on: used) }
-            throw refusal
+            throw HelloAnswer.refusal(status: code, contentType: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"),
+                                      body: data, host: host, finalHost: response.url?.host)
         }
         return data
     }
 
+    /// One request whose answer the caller reads itself (the backup's HEAD and DELETE), on the server's session. A
+    /// block throws `networkBlocked` and renews the session, by the rule of every other call.
+    func answer(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let host = request.url?.host ?? ""
+        let used = session
+        let (data, response) = try await load(used, host: host) { try await used.data(for: request) }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if !(200..<300).contains(http.statusCode),
+           case .networkBlocked(_, let sign) = HelloAnswer.refusal(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                                                                    body: data, host: host, finalHost: response.url?.host) {
+            throw blocked(host: host, sign: sign, on: used)
+        }
+        return (data, http)
+    }
+
     /// One request on `used`. A certificate that is not the server's is a block; offline or no such host keeps its
     /// own words.
+    /// A redirect to another host is a block at any status: a gateway's page with 200 is never a record sent.
     private func load(_ used: URLSession, host: String, _ call: () async throws -> (Data, URLResponse)) async throws -> (Data, URLResponse) {
         do {
-            return try await call()
+            let (data, response) = try await call()
+            if let final = response.url?.host, !host.isEmpty, !HelloAnswer.sameHost(host, final) {
+                throw blocked(host: host, sign: .redirect, on: used)
+            }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
+               case .networkBlocked(_, let sign) = HelloAnswer.refusal(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                                                                        body: data, host: host, finalHost: nil) {
+                sessions.renew(replacing: used, because: "a blocked answer (\(sign.rawValue))")
+            }
+            return (data, response)
         } catch let error as URLError {
             if case .blocked(let sign) = HelloAnswer(status: nil, contentType: nil, body: Data(), error: error.code, host: host, finalHost: nil) {
                 throw blocked(host: host, sign: sign, on: used)
@@ -175,7 +197,7 @@ public struct ServerClient: Sendable {
     /// The block, after the session that met it was replaced: its pooled connection may keep the block after the
     /// network changed.
     private func blocked(host: String, sign: BlockSign, on used: URLSession) -> ServerError {
-        sessions.renew(replacing: used)
+        sessions.renew(replacing: used, because: "a blocked answer (\(sign.rawValue))")
         return .networkBlocked(host: host, sign: sign)
     }
 

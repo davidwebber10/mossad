@@ -23,14 +23,14 @@ public final class ServerSessions: @unchecked Sendable {
 
     public var current: URLSession { lock.withLock { session } }
 
-    /// A new session in place of the current one.
-    public func renew() {
-        renew(replacing: nil)
+    /// A new session in place of the current one. `cause` goes in a debug line, never a host or a secret.
+    public func renew(because cause: String = "a request") {
+        renew(replacing: nil, because: cause)
     }
 
     /// A new session in place of `old` when `old` is still the current one, so many calls blocked on one session
     /// renew it once.
-    public func renew(replacing old: URLSession?) {
+    public func renew(replacing old: URLSession?, because cause: String = "a request") {
         let gone: URLSession? = lock.withLock {
             if let old, old !== session { return nil }
             let next = make()
@@ -39,6 +39,7 @@ public final class ServerSessions: @unchecked Sendable {
             return session
         }
         guard let gone else { return }
+        Log.debug("Server: a new connection after \(cause)")
         // A call that read the old session a moment ago still makes its task on it: invalidate it only later.
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) { gone.finishTasksAndInvalidate() }
     }

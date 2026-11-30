@@ -102,6 +102,10 @@ public enum SyncPass {
                 }
             } catch {
                 Log.error("Copying meetings to your server failed: \(error)")
+                // A block is the owner's to fix (another network, then Retry): it shows when iCloud did not fail.
+                if case ServerError.networkBlocked = error, result.failure == nil {
+                    result.failure = FriendlyError(error, context: .syncing, service: "your server")
+                }
             }
         }
         // The digest counts as sent only when every part arrived; else the same copy goes again at the next sync,

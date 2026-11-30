@@ -143,6 +143,52 @@ final class ServerBlockTests: XCTestCase {
         XCTAssertEqual(made.value, 2)
     }
 
+    /// A redirect to another host is a block whatever its status: a 200 from a gateway's page is never a record sent
+    /// or an asset received.
+    func testARedirectToAnotherHostIsABlockAtAnyStatus() async {
+        let redirect = ServerError.networkBlocked(host: "notes.example.com", sign: .redirect)
+        StubURLProtocol.handler = { _ in (200, Data(#"{"ok": true}"#.utf8)) }
+        let made = SessionCount()
+        let sessions = stubSessions(made)
+        StubURLProtocol.responseURL = { _ in URL(string: "https://portal.example.net/login") }
+        let client = ServerClient(connection, sessions: sessions)
+        do { try await client.putConfig(owner: "Avery Webb"); XCTFail("blocked") } catch { XCTAssertEqual(error as? ServerError, redirect) }
+        XCTAssertEqual(made.value, 2, "the block renews the session")
+        let store = ServerStore(connection, sessions: sessions)
+        do {
+            let saved = try await store.save([StoredRecord(name: "m1", type: "Meeting")])
+            XCTFail("blocked, but saved \(saved)")
+        } catch {
+            XCTAssertEqual(error as? ServerError, redirect)
+        }
+        // Its www form is the same server.
+        StubURLProtocol.responseURL = { r in URL(string: "https://www.notes.example.com" + r.url.path) }
+        do { try await client.putConfig(owner: "Avery Webb") } catch { XCTFail("the same server: \(error)") }
+        StubURLProtocol.responseURL = nil
+    }
+
+    /// The backup's HEAD and DELETE: a gateway's 403 is no answer, and it renews the session.
+    func testTheBackupsChecksRenewOnABlock() async {
+        let made = SessionCount()
+        let sessions = stubSessions(made)
+        let archive = ServerArchive(connection, id: "srv-1", maxBytes: nil, sessions: sessions)
+        let key = archive.key(for: "c1")
+        StubURLProtocol.handler = { _ in (403, Data()) }
+        let presence = await archive.presence(key)
+        XCTAssertEqual(presence, .unknown)
+        XCTAssertEqual(made.value, 2)
+        let removed = await archive.remove(key)
+        XCTAssertFalse(removed)
+        XCTAssertEqual(made.value, 3)
+        // A 404 is still a known absence, and a removal of nothing is done; neither renews.
+        StubURLProtocol.handler = { _ in (404, Data()) }
+        let absent = await archive.presence(key)
+        XCTAssertEqual(absent, .absent)
+        let gone = await archive.remove(key)
+        XCTAssertTrue(gone)
+        XCTAssertEqual(made.value, 3)
+    }
+
     /// A change of the network's interfaces (a VPN turned on or off) is a reason to start again; the first reading
     /// and a reading with the same interfaces are not.
     func testPathChangeRule() {

@@ -40,7 +40,7 @@ public final class NetworkPath: @unchecked Sendable {
                 defer { self.shape = next }
                 return Shape.renews(from: self.shape, to: next)
             }
-            if renews { ServerSessions.shared.renew() }
+            if renews { ServerSessions.shared.renew(because: "a change of the network") }
         }
         monitor.start(queue: DispatchQueue(label: "com.dwebber.mossad.network-path", qos: .utility))
     }
