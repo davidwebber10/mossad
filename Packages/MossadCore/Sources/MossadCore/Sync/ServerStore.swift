@@ -75,11 +75,18 @@ public enum ServerError: Error, LocalizedError, Equatable {
 /// Calls to the owner API. Every call sends the secret.
 public struct ServerClient: Sendable {
     public let connection: ServerConnection
-    let session: URLSession
+    let sessions: ServerSessions
+    /// The session of the next call. Read at each call: a block renews it.
+    var session: URLSession { sessions.current }
 
-    public init(_ connection: ServerConnection, session: URLSession = .shared) {
+    public init(_ connection: ServerConnection, sessions: ServerSessions = .shared) {
         self.connection = connection
-        self.session = session
+        self.sessions = sessions
+    }
+
+    /// A client on one session only, for a test's stub.
+    public init(_ connection: ServerConnection, session: URLSession) {
+        self.init(connection, sessions: ServerSessions(fixed: session))
     }
 
     /// What a Mossad server says about itself.
@@ -113,22 +120,13 @@ public struct ServerClient: Sendable {
 
     private func hello(_ request: URLRequest) async throws -> Hello {
         let host = request.url?.host ?? ""
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch let error as URLError {
-            // Offline or no such host keeps its own words; only a certificate that is not the server's is a block.
-            if case .blocked(let sign) = HelloAnswer(status: nil, contentType: nil, body: Data(), error: error.code, host: host, finalHost: nil) {
-                throw ServerError.networkBlocked(host: host, sign: sign)
-            }
-            throw error
-        }
+        let used = session
+        let (data, response) = try await load(used, host: host) { try await used.data(for: request) }
         let http = response as? HTTPURLResponse
         switch HelloAnswer(status: http?.statusCode, contentType: http?.value(forHTTPHeaderField: "Content-Type"), body: data, error: nil,
                            host: host, finalHost: response.url?.host) {
         case .mossad: break
-        case .blocked(let sign): throw ServerError.networkBlocked(host: host, sign: sign)
+        case .blocked(let sign): throw blocked(host: host, sign: sign, on: used)
         case .noAnswer, .notMossad: throw ServerError.notMossad
         }
         guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ServerError.notMossad }
@@ -143,17 +141,64 @@ public struct ServerClient: Sendable {
     func send(_ request: URLRequest, body: Data? = nil, file: URL? = nil) async throws -> Data {
         var r = request
         if body != nil, r.value(forHTTPHeaderField: "Content-Type") == nil { r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        let (data, response): (Data, URLResponse)
-        if let file { (data, response) = try await session.upload(for: r, fromFile: file) }
-        else if let body { (data, response) = try await session.upload(for: r, from: body) }
-        else { (data, response) = try await session.data(for: r) }
+        let host = r.url?.host ?? ""
+        let used = session
+        let (data, response) = try await load(used, host: host) {
+            if let file { return try await used.upload(for: r, fromFile: file) }
+            if let body { return try await used.upload(for: r, from: body) }
+            return try await used.data(for: r)
+        }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            if code == 401 { throw ServerError.wrongSecret }
-            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
-            throw ServerError.http(code, message)
+            throw HelloAnswer.refusal(status: code, contentType: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"),
+                                      body: data, host: host, finalHost: response.url?.host)
         }
         return data
+    }
+
+    /// One request whose answer the caller reads itself (the backup's HEAD and DELETE), on the server's session. A
+    /// block throws `networkBlocked` and renews the session, by the rule of every other call.
+    func answer(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let host = request.url?.host ?? ""
+        let used = session
+        let (data, response) = try await load(used, host: host) { try await used.data(for: request) }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if !(200..<300).contains(http.statusCode),
+           case .networkBlocked(_, let sign) = HelloAnswer.refusal(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                                                                    body: data, host: host, finalHost: response.url?.host) {
+            throw blocked(host: host, sign: sign, on: used)
+        }
+        return (data, http)
+    }
+
+    /// One request on `used`. A certificate that is not the server's is a block; offline or no such host keeps its
+    /// own words.
+    /// A redirect to another host is a block at any status: a gateway's page with 200 is never a record sent.
+    private func load(_ used: URLSession, host: String, _ call: () async throws -> (Data, URLResponse)) async throws -> (Data, URLResponse) {
+        do {
+            let (data, response) = try await call()
+            if let final = response.url?.host, !host.isEmpty, !HelloAnswer.sameHost(host, final) {
+                throw blocked(host: host, sign: .redirect, on: used)
+            }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode),
+               case .networkBlocked(_, let sign) = HelloAnswer.refusal(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                                                                        body: data, host: host, finalHost: nil) {
+                sessions.renew(replacing: used, because: "a blocked answer (\(sign.rawValue))")
+            }
+            return (data, response)
+        } catch let error as URLError {
+            if case .blocked(let sign) = HelloAnswer(status: nil, contentType: nil, body: Data(), error: error.code, host: host, finalHost: nil) {
+                throw blocked(host: host, sign: sign, on: used)
+            }
+            throw error
+        }
+    }
+
+    /// The block, after the session that met it was replaced: its pooled connection may keep the block after the
+    /// network changed.
+    private func blocked(host: String, sign: BlockSign, on used: URLSession) -> ServerError {
+        sessions.renew(replacing: used, because: "a blocked answer (\(sign.rawValue))")
+        return .networkBlocked(host: host, sign: sign)
     }
 
     /// The owner's name and time zone, for the MCP's answers and dates, and whether its MCP may give the coach's
@@ -172,7 +217,11 @@ public struct ServerClient: Sendable {
 public struct ServerStore: RecordStore {
     public let client: ServerClient
 
-    public init(_ connection: ServerConnection, session: URLSession = .shared) {
+    public init(_ connection: ServerConnection, sessions: ServerSessions = .shared) {
+        client = ServerClient(connection, sessions: sessions)
+    }
+
+    public init(_ connection: ServerConnection, session: URLSession) {
         client = ServerClient(connection, session: session)
     }
 
@@ -202,6 +251,10 @@ public struct ServerStore: RecordStore {
                 saved.insert(r.name)
             } catch ServerError.wrongSecret {
                 throw ServerError.wrongSecret
+            } catch let blocked as ServerError {
+                // A block holds for every record: the pass stops and says so, as for a wrong secret.
+                if case .networkBlocked = blocked { throw blocked }
+                Log.error("Server upload of \(r.name) failed: \(blocked.localizedDescription)")
             } catch {
                 Log.error("Server upload of \(r.name) failed: \(error.localizedDescription)")
             }

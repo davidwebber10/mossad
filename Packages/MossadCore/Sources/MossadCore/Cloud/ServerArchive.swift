@@ -10,11 +10,18 @@ public struct ServerArchive: ArchiveBackend {
     public let id: String?
 
     /// `id` and `maxBytes` are what the server said in its hello: its own id, and the largest recording it takes.
-    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, session: URLSession = .shared) {
-        client = ServerClient(connection, session: session)
+    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, sessions: ServerSessions = .shared) {
+        client = ServerClient(connection, sessions: sessions)
         self.id = id
         self.maxBytes = maxBytes
     }
+
+    public init(_ connection: ServerConnection, id: String?, maxBytes: Int64?, session: URLSession) {
+        self.init(connection, id: id, maxBytes: maxBytes, sessions: ServerSessions(fixed: session))
+    }
+
+    /// The session of a download from this server: the one its calls use now.
+    var session: URLSession { client.session }
 
     public var kind: ArchiveKind { .server }
     public func key(for callID: String) -> String { "recordings/\(callID)/\(Recording.fileName)" }
@@ -44,7 +51,7 @@ public struct ServerArchive: ArchiveBackend {
     public func presence(_ key: String) async -> ArchivePresence {
         // A key that the server has no address for: nothing is known about it.
         guard let request = request(key, method: "HEAD") else { return .unknown }
-        guard let (_, response) = try? await client.session.data(for: request), let http = response as? HTTPURLResponse else { return .unknown }
+        guard let (_, http) = try? await client.answer(request) else { return .unknown }
         if http.statusCode == 404 { return .absent }
         let length = http.value(forHTTPHeaderField: "X-Recording-Size") ?? http.value(forHTTPHeaderField: "Content-Length")
         guard http.statusCode == 200, let size = length.flatMap(Int64.init) else { return .unknown }
@@ -53,7 +60,7 @@ public struct ServerArchive: ArchiveBackend {
 
     public func remove(_ key: String) async -> Bool {
         guard let request = request(key, method: "DELETE") else { return false }
-        guard let (_, response) = try? await client.session.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+        guard let status = try? await client.answer(request).1.statusCode else { return false }
         return (200..<300).contains(status) || status == 404
     }
 

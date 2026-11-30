@@ -3,9 +3,10 @@ import Foundation
 /// What the first request to the owner's server returned. A company network can stand between the Mac and a
 /// correct address: its gateway answers with its own page or its own certificate. That is "blocked", which needs
 /// another network, not another address. Only those signs say "blocked": anything unknown stays as before. A page
-/// or a redirect proves a block only where the address already worked (`setupError`).
+/// or a redirect proves a block only where the address already worked (`setupError`). `empty` is a 403 with nothing in
+/// it, which a VPN's gateway gives (the Worker always says why it refuses, in JSON).
 public enum BlockSign: String, Equatable, Sendable {
-    case certificate, page, redirect
+    case certificate, page, redirect, empty
 }
 
 public enum HelloAnswer: Equatable, Sendable {
@@ -35,7 +36,29 @@ public enum HelloAnswer: Equatable, Sendable {
             self = .blocked(.page)
             return
         }
+        if status == 403, Self.isEmpty(body) {
+            self = .blocked(.empty)
+            return
+        }
         self = .notMossad
+    }
+
+    /// What a call to a server that already answered as Mossad throws for an answer outside 2xx. The Worker refuses
+    /// with its own JSON (`{"error": ...}`), which stays `http`; anything else goes through the hello's signs, so a
+    /// 403 that is empty or a page, or a redirect to another host, is a block on every call, not only the hello.
+    public static func refusal(status: Int, contentType: String?, body: Data, host: String, finalHost: String?) -> ServerError {
+        if status == 401 { return .wrongSecret }
+        if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            return .http(status, json["error"] as? String ?? "")
+        }
+        if case .blocked(let sign) = HelloAnswer(status: status, contentType: contentType, body: body, error: nil, host: host, finalHost: finalHost) {
+            return .networkBlocked(host: host, sign: sign)
+        }
+        return .http(status, "")
+    }
+
+    private static func isEmpty(_ body: Data) -> Bool {
+        body.count < 64 && String(decoding: body, as: UTF8.self).allSatisfy(\.isWhitespace)
     }
 
     static func isMossad(_ body: Data) -> Bool {
@@ -48,6 +71,9 @@ public enum HelloAnswer: Equatable, Sendable {
         // XML is what a storage host (S3, R2, CloudFront) refuses with: a server that is not Mossad, not a gateway.
         return start.hasPrefix("<") && !start.hasPrefix("<?xml")
     }
+
+    /// Whether an answer from `finalHost` is from the server at `host`: its www form is.
+    static func sameHost(_ host: String, _ finalHost: String) -> Bool { bare(host) == bare(finalHost) }
 
     /// The host without case and without a leading "www.": a redirect to the www form, or from http to https, is the
     /// same server.

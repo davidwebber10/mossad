@@ -24,6 +24,8 @@ final class SyncPassTests: XCTestCase {
         private(set) var log: [String] = []
         var failChanges = false
         func setFailChanges(_ on: Bool) { failChanges = on }
+        var prepareError: Error?
+        func setPrepareError(_ error: Error?) { prepareError = error }
         /// A server's store has its own state file and takes the views and the digest.
         nonisolated let stateFileName: String
         nonisolated let wantsMeetingView: Bool
@@ -31,7 +33,10 @@ final class SyncPassTests: XCTestCase {
             self.stateFileName = stateFileName
             wantsMeetingView = server
         }
-        func prepare() async throws { log.append("prepare") }
+        func prepare() async throws {
+            log.append("prepare")
+            if let prepareError { throw prepareError }
+        }
         func save(_ records: [StoredRecord]) async throws -> Set<String> {
             log.append("save " + records.map(\.type).sorted().joined(separator: ","))
             return try await inner.save(records)
@@ -110,6 +115,34 @@ final class SyncPassTests: XCTestCase {
         let result = await SyncPass.run(inputs(main: CloudSync(paths: paths, store: store), mirror: nil))
         XCTAssertNotNil(result.failure)
         XCTAssertEqual(result.failure?.context, .syncing)
+    }
+
+    /// With iCloud as the main sync, a block of the server mirror reaches the owner when iCloud did not fail.
+    func testABlockedMirrorIsTheFailureWhenTheMainSyncWorked() async throws {
+        let paths = temp()
+        try meeting("m1", in: paths)
+        let server = LoggingStore(stateFileName: "server.json", server: true)
+        await server.setPrepareError(ServerError.networkBlocked(host: "notes.example.com", sign: .empty))
+        let result = await SyncPass.run(inputs(main: CloudSync(paths: paths, store: LoggingStore()), mirror: CloudSync(paths: paths, store: server)))
+        XCTAssertEqual(result.failure?.kind, .networkBlocked)
+        XCTAssertEqual(result.failure?.title, "Your network blocks your server")
+        XCTAssertEqual(result.failure?.context, .syncing)
+        // Another failure of the mirror stays a log line, as before.
+        await server.setPrepareError(ServerError.http(503, ""))
+        let other = await SyncPass.run(inputs(main: CloudSync(paths: paths, store: LoggingStore()), mirror: CloudSync(paths: paths, store: server)))
+        XCTAssertNil(other.failure)
+    }
+
+    func testTheMainSyncsFailureKeepsItsPlace() async throws {
+        let paths = temp()
+        try meeting("m1", in: paths)
+        let icloud = LoggingStore()
+        await icloud.setFailChanges(true)
+        let server = LoggingStore(stateFileName: "server.json", server: true)
+        await server.setPrepareError(ServerError.networkBlocked(host: "notes.example.com", sign: .empty))
+        let result = await SyncPass.run(inputs(main: CloudSync(paths: paths, store: icloud), mirror: CloudSync(paths: paths, store: server)))
+        XCTAssertNotNil(result.failure)
+        XCTAssertNotEqual(result.failure?.kind, .networkBlocked)
     }
 
     func testNoDigestIsMadeWithoutAServerAsMain() async throws {

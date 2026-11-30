@@ -139,7 +139,8 @@ public final class CloudArchive: @unchecked Sendable {
     public func fetch(_ r: CallRecord, into folder: URL,
                       download: ((any ArchiveBackend, String) async throws -> URL)? = nil) async -> URL? {
         guard let object = r.archived, let place = place(of: object) else { return nil }
-        let session = session
+        // A copy on the owner's server comes on the server's own session, which a block renews.
+        let session = (place as? ServerArchive)?.session ?? session
         guard let file = try? await (download ?? { place, key in try await place.download(key, session: session) })(place, object.key) else { return nil }
         let ok = await Task.detached(priority: .utility) { () -> Bool in
             guard let size = r.cloudSize, Self.size(file) == size else { return false }
