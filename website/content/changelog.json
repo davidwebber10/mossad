@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.29.5",
+      "date": "2026-11-30",
+      "notes": [
+        "Mossad now tells you when your network blocks your server (such as Cloudflare WARP), with Retry, and connects again on its own when the block ends, with no restart. The recording backup checks use the same detection. Share links on an older server address keep working after a move to a new domain."
+      ]
+    },
+    {
       "version": "2.29.4",
       "date": "2026-11-19",
       "notes": [
