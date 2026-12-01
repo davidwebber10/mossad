@@ -634,6 +634,27 @@ describe('review fixes', () => {
     const w = world();
     expect((await handleShareHost(new Request(`${host}/`, { method: 'HEAD' }), w.env, w.ctx))!.status).toBe(200);
   });
+
+  it('serves the owner’s own home page from site/home.html, with the request’s nonce', async () => {
+    const w = world();
+    const plain = await (await handleShareHost(new Request(`${host}/`), w.env, w.ctx))!.text();
+    expect(plain).toContain('Nothing to see here');
+    await w.files.put('site/home.html', '<!doctype html><style nonce="{{nonce}}">b{}</style><script nonce="{{nonce}}">1</script><b>Hi</b>');
+    const r = (await handleShareHost(new Request(`${host}/`), w.env, w.ctx))!;
+    const nonce = /'nonce-([^']+)'/.exec(r.headers.get('Content-Security-Policy') ?? '')![1];
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(body).toBe(`<!doctype html><style nonce="${nonce}">b{}</style><script nonce="${nonce}">1</script><b>Hi</b>`);
+    expect(r.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+  });
+
+  it('shows the plain home page when the bucket cannot be read', async () => {
+    const w = world();
+    w.env.FILES.get = async () => { throw new Error('down'); };
+    const r = (await handleShareHost(new Request(`${host}/`), w.env, w.ctx))!;
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain('Nothing to see here');
+  });
 });
 
 describe('second review fixes', () => {

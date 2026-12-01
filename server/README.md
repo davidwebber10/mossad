@@ -105,6 +105,16 @@ The calls, all on `SHARE_HOST` and all with `Authorization: Bearer <owner secret
 
 `GET /api/hello` answers `shares: 2` on a server that has these calls.
 
+### Your own home page
+
+The address of `SHARE_HOST` with no link shows a short page that says nothing. To show your own page there, put it in the bucket as `site/home.html`:
+
+```sh
+npx wrangler r2 object put mossad-files/site/home.html --file home.html --content-type "text/html; charset=utf-8" --remote
+```
+
+The page gets the same rules as a share page: styles and scripts run only with a nonce, so write `nonce="{{nonce}}"` on each `<style>` and `<script>`, and the server puts in the nonce of each request. The page can use the text face at `/f/literata-v1.woff2`. To go back to the short page, delete `site/home.html`.
+
 ## Privacy
 
 - Share pages send `noindex` and `no-store`, block framing, and have a `robots.txt` that blocks every crawler. No page lists shares.

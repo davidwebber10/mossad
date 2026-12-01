@@ -27,6 +27,12 @@ export function html(body: (nonce: string) => string, status = 200, extra: Heade
 
 const notFound = () => html((n) => notFoundPage(n), 404);
 
+/** The owner may put their own front page in the bucket as `site/home.html`; each `{{nonce}}` in it gets the request's nonce. */
+async function homeResponse(env: Env): Promise<Response> {
+  const own = await env.FILES.get('site/home.html').then((o) => o?.text() ?? null, () => null);
+  return own === null ? html((n) => homePage(n)) : html((n) => own.replaceAll('{{nonce}}', n));
+}
+
 /** A share that exists and has not expired. The copy of an expired one is deleted on the way; its row stays. */
 export async function loadShare(env: Env, token: string): Promise<{ id: string; share: Share } | null> {
   if (!isToken(token)) return null;
@@ -99,7 +105,7 @@ export async function handleShareHost(request: Request, env: Env, ctx: Execution
   const url = new URL(request.url);
   const path = url.pathname;
   if (path === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain' } });
-  if (path === '/' && (request.method === 'GET' || request.method === 'HEAD')) return html((n) => homePage(n));
+  if (path === '/' && (request.method === 'GET' || request.method === 'HEAD')) return homeResponse(env);
   if (path.startsWith('/api/')) return null;
   if (path.startsWith('/f/')) return fontResponse(path) ?? notFound();
   try {
