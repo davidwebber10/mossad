@@ -67,7 +67,8 @@ final class FrameThumbnails {
     }
 }
 
-/// One frame at a small size, loaded when it comes into view.
+/// One frame at a small size, loaded when it comes into view. Its size is the space it is given, never the picture's:
+/// a tall frame filled into a ZStack made its tile taller once it loaded, and the grid changed under the scroll.
 struct FrameThumbnail: View {
     let url: URL
     var longEdge = 480
@@ -75,17 +76,20 @@ struct FrameThumbnail: View {
     @State private var image: NSImage?
 
     var body: some View {
-        ZStack {
-            Palette.fill
-            if let image {
-                Image(nsImage: image).resizable().interpolation(.medium).aspectRatio(contentMode: contentMode)
+        Palette.fill
+            .overlay {
+                if let image {
+                    Image(nsImage: image).resizable().interpolation(.medium).aspectRatio(contentMode: contentMode)
+                }
             }
-        }
-        .task(id: url) {
-            image = FrameThumbnails.shared.cached(url, longEdge: longEdge)
-            if image == nil { image = await FrameThumbnails.shared.image(url, longEdge: longEdge) }
-        }
-        .accessibilityHidden(true)
+            .clipped()
+            // Clipping hides the overflow of a filled picture but still lets it take clicks.
+            .contentShape(Rectangle())
+            .task(id: url) {
+                image = FrameThumbnails.shared.cached(url, longEdge: longEdge)
+                if image == nil { image = await FrameThumbnails.shared.image(url, longEdge: longEdge) }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -210,33 +214,42 @@ struct ScreensTab: View {
                 Spacer(minLength: 0)
             }
             .detailColumn(top: top, bottom: Space.s, width: Rhythm.wideWidth)
+            // One lazy grid with a section for each share session, as on the Screens page: a grid for each session in a
+            // lazy stack had its height guessed and corrected under the scroll.
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Space.xl) {
+                VStack(alignment: .leading, spacing: Space.xl) {
                     if picturesGone {
                         Text("The pictures were removed with the recording. Their text is still in the transcript.")
                             .font(.system(size: Rhythm.bodySize)).foregroundStyle(Palette.secondary)
                     }
-                    ForEach(shown) { session in
-                        VStack(alignment: .leading, spacing: Space.m) {
-                            Group {
-                                if let presenter = session.presenter {
-                                    // The presenter's name opens their profile.
-                                    HStack(spacing: Space.xs) {
-                                        PersonName(presenter)
-                                        Text(record.headingTail(session))
+                    if !shown.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: Space.m)], alignment: .leading, spacing: Space.m) {
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { i, session in
+                                Section {
+                                    ForEach(session.screens) { screen in
+                                        ScreenTile(url: record.frameURL(screen), time: record.timeOfDay(screen), text: screen.text,
+                                                   matches: !q.isEmpty, enabled: !picturesGone) { selected = screen.file }
+                                            // Also when the pictures are gone: the text of a screen can still be deleted.
+                                            .contextMenu { Button("Delete screen…", role: .destructive) { deleting = screen } }
                                     }
-                                } else {
-                                    Text(record.heading(session))
-                                }
-                            }
-                            .font(.system(size: Rhythm.bodySize, weight: .semibold)).foregroundStyle(Palette.ink)
-                            .accessibilityAddTraits(.isHeader)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: Space.m)], alignment: .leading, spacing: Space.m) {
-                                ForEach(session.screens) { screen in
-                                    ScreenTile(url: record.frameURL(screen), time: record.timeOfDay(screen), text: screen.text,
-                                               matches: !q.isEmpty, enabled: !picturesGone) { selected = screen.file }
-                                        // Also when the pictures are gone: the text of a screen can still be deleted.
-                                        .contextMenu { Button("Delete screen…", role: .destructive) { deleting = screen } }
+                                } header: {
+                                    Group {
+                                        if let presenter = session.presenter {
+                                            // The presenter's name opens their profile.
+                                            HStack(spacing: Space.xs) {
+                                                PersonName(presenter)
+                                                Text(record.headingTail(session))
+                                            }
+                                        } else {
+                                            Text(record.heading(session))
+                                        }
+                                    }
+                                    .font(.system(size: Rhythm.bodySize, weight: .semibold)).foregroundStyle(Palette.ink)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .accessibilityAddTraits(.isHeader)
+                                    // The grid's row spacing comes before and after each header: sessions stay the old gap
+                                    // apart, and the heading stays the old gap above its screens.
+                                    .padding(.top, i == 0 ? 0 : Space.xl - Space.m)
                                 }
                             }
                         }
