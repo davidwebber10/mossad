@@ -48,28 +48,37 @@ struct AllScreensView: View {
         } else if total == 0 {
             empty.pageCentered()
         } else {
+            // One lazy grid with a section for each meeting, not a grid for each meeting in a lazy stack: the stack
+            // guessed each grid's height, found it wrong as it scrolled, and moved the page again, which could hang.
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if groups.isEmpty {
-                        Text("No screen has that text.").font(.system(size: Rhythm.bodySize)).foregroundStyle(Palette.secondary)
-                    }
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { i, group in
-                        MomentGroupHeading(title: group.title, start: group.start, count: group.screens.count, noun: "screen") {
-                            controller.openMeeting(group.callID)
-                        }
-                        .padding(.top, i == 0 ? 0 : Rhythm.sectionGap)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: Space.m)], alignment: .leading, spacing: Space.m) {
-                            ForEach(group.screens) { screen in
-                                AllScreensTile(url: frameURL(group.callID, screen),
-                                               time: (group.times[screen.file] ?? group.start).formatted(date: .omitted, time: .shortened),
-                                               text: screen.text, query: trimmed) {
-                                    controller.openScreen(group.callID, file: screen.file)
+                if groups.isEmpty {
+                    Text("No screen has that text.").font(.system(size: Rhythm.bodySize)).foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pageColumn(Rhythm.gridMax)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: Space.m)], alignment: .leading, spacing: Space.m) {
+                        ForEach(Array(groups.enumerated()), id: \.element.id) { i, group in
+                            Section {
+                                ForEach(group.screens) { screen in
+                                    AllScreensTile(url: frameURL(group.callID, screen),
+                                                   time: (group.times[screen.file] ?? group.start).formatted(date: .omitted, time: .shortened),
+                                                   text: screen.text, query: trimmed) {
+                                        controller.openScreen(group.callID, file: screen.file)
+                                    }
                                 }
+                            } header: {
+                                // The grid's row spacing comes before and after each header: the gap between meetings
+                                // stays the section gap, and the heading keeps its own gap to its screens, as on Bookmarks.
+                                MomentGroupHeading(title: group.title, start: group.start, count: group.screens.count, noun: "screen") {
+                                    controller.openMeeting(group.callID)
+                                }
+                                .padding(.top, i == 0 ? 0 : Rhythm.sectionGap - Space.m)
+                                .padding(.bottom, -Space.m)
                             }
                         }
                     }
+                    .pageColumn(Rhythm.gridMax)
                 }
-                .pageColumn(Rhythm.gridMax)
             }
         }
     }
