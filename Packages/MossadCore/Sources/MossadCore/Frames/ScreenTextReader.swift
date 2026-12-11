@@ -82,6 +82,28 @@ public struct ScreenStep: Sendable {
         return ScreenStep(reader: reader, isRecording: { if await own() { return true }; return await gate.isHeld }, rest: rest)
     }
 
+    /// The text and the words with the sensitive numbers out, after they are covered in the picture; nil when one is
+    /// in the text but its place in the picture is not known, or the picture could not be changed.
+    static func hide(_ read: (text: String, words: [ScreenWord]), in url: URL) -> (text: String, words: [ScreenWord])? {
+        let found = SensitiveNumbers.hide(read.text)
+        guard !found.kinds.isEmpty else { return read }
+        var covered: Set<Int> = []
+        for piece in found.removed {
+            let places = ScreenWord.places(of: piece, in: read.words)
+            guard !places.isEmpty else {
+                Log.info("A screen with a sensitive number was deleted: the number's place in the picture is not known")
+                return nil
+            }
+            covered.formUnion(places)
+        }
+        guard FrameImage.cover(covered.map { read.words[$0] }, at: url) else {
+            Log.error("A screen with a sensitive number was deleted: its picture could not be changed")
+            return nil
+        }
+        Log.info("Hidden on a screen: \(SensitiveNumbers.summary(found.kinds))")
+        return (found.text, read.words.indices.filter { !covered.contains($0) }.map { read.words[$0] })
+    }
+
     private func read(_ url: URL, duringCall: Bool) async -> (text: String, words: [ScreenWord])? {
         let reader = reader
         return await withCheckedContinuation { done in
@@ -92,8 +114,10 @@ public struct ScreenStep: Sendable {
     /// The call's screens, or nil when the call has no frames on disk (then the record keeps what it has).
     /// `known` are the people of the meeting and of the voice library, for the presenter's name. `existing` are the
     /// record's screens: one whose picture is no longer listed (removed with an old recording) keeps its text.
+    /// `hidesNumbers` hides sensitive numbers in the text, and covers them in the picture.
     /// `deleted` are the screens the owner deleted: an entry of one that is still listed goes, with its picture.
-    public func run(in dir: URL, known: [String], existing: [SharedScreen] = [], deleted: Set<String> = []) async -> Result? {
+    public func run(in dir: URL, known: [String], existing: [SharedScreen] = [], deleted: Set<String> = [],
+                    hidesNumbers: Bool = false) async -> Result? {
         guard var index = FrameIndex.load(from: dir) else { return nil }
         if index.frames.contains(where: { deleted.contains($0.file) }) {
             index.frames.removeAll { deleted.contains($0.file) }
@@ -118,8 +142,10 @@ public struct ScreenStep: Sendable {
             let url = index.url(of: frame, in: dir)
             let read = await read(url, duringCall: duringCall)
             guard let at = index.frames.firstIndex(where: { $0.file == frame.file }) else { continue }
-            if let read {
-                if ScreenText.hasEnough(read.text) {
+            // A number that cannot be covered in its picture takes the picture with it.
+            let shown = hidesNumbers ? read.map { Self.hide($0, in: url) } : read.map { .some($0) }
+            if let shown {
+                if let read = shown, ScreenText.hasEnough(read.text) {
                     index.frames[at].text = read.text
                     index.frames[at].words = read.words
                 } else {

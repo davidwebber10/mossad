@@ -21,12 +21,16 @@ public actor Pipeline {
         public var summarizer: Summarizing?
         public var ownerName: String
         public var voiceFingerprints: Bool
+        /// "Hide sensitive numbers".
+        public var hidesNumbers: Bool
 
-        public init(transcriber: Transcribing, summarizer: Summarizing?, ownerName: String = "Me", voiceFingerprints: Bool = true) {
+        public init(transcriber: Transcribing, summarizer: Summarizing?, ownerName: String = "Me", voiceFingerprints: Bool = true,
+                    hidesNumbers: Bool = true) {
             self.transcriber = transcriber
             self.summarizer = summarizer
             self.ownerName = ownerName
             self.voiceFingerprints = voiceFingerprints
+            self.hidesNumbers = hidesNumbers
         }
     }
 
@@ -82,6 +86,7 @@ public actor Pipeline {
     public init(paths: Paths, transcriber: Transcribing, library: VoiceLibrary, embeddings: EmbeddingProvider,
                 calendar: CalendarSource, summarizer: Summarizing?, notify: @escaping @Sendable (CallRecord) -> Void,
                 now: @escaping @Sendable () -> Date = Date.init, ownerName: String = "Me", voiceFingerprints: Bool = true,
+                hidesNumbers: Bool = true,
                 onStep: @escaping @Sendable (CallRecord) -> Void = { _ in },
                 onDetail: @escaping @Sendable (String, String?) -> Void = { _, _ in },
                 onProgress: @escaping @Sendable (String, ProcessingProgress?) -> Void = { _, _ in },
@@ -103,7 +108,7 @@ public actor Pipeline {
         self.library = library
         self.embeddings = embeddings
         self.settings = Mutex(Configuration(transcriber: transcriber, summarizer: summarizer, ownerName: ownerName,
-                                            voiceFingerprints: voiceFingerprints))
+                                            voiceFingerprints: voiceFingerprints, hidesNumbers: hidesNumbers))
         self.calendar = calendar
         self.notify = notify
         self.now = now
@@ -613,6 +618,11 @@ public actor Pipeline {
     /// False when a meeting with this id exists: an import never replaces one.
     @discardableResult
     public func importNotes(_ record: CallRecord) async -> Bool {
+        var record = record
+        if configuration.hidesNumbers {
+            record.utterances = SensitiveNumbers.hide(record.utterances).utterances
+            if let notes = record.gemini?.notes { record.gemini?.notes = SensitiveNumbers.hide(notes).text }
+        }
         let dir = paths.callDirectory(record.id)
         guard !FileManager.default.fileExists(atPath: dir.path) else { return false }
         // Each document once, also when two runs planned it: the check is here, on the one actor.
@@ -635,7 +645,9 @@ public actor Pipeline {
     /// Gives a recorded meeting its Gemini notes as a second source. The note gets the link when it is written.
     /// False when the meeting has notes already or cannot be read.
     @discardableResult
-    public func attachNotes(callID: String, _ notes: GeminiNotesRef) -> Bool {
+    public func attachNotes(callID: String, _ given: GeminiNotesRef) -> Bool {
+        var notes = given
+        if configuration.hidesNumbers { notes.notes = notes.notes.map { SensitiveNumbers.hide($0).text } }
         guard var r = edit(callID, { r in
             guard r.gemini == nil, r.moveTo == nil else { return false }
             r.gemini = notes
@@ -755,6 +767,8 @@ public actor Pipeline {
             }
             // Keep whichever track succeeded, saved as each lands, so a quit while the other waits keeps this one.
             for await (track, result) in group {
+                // Before the first save: the other track can take a day, and a number must not wait in the file.
+                let result = result.flatMap { u in Result { try hideNumbers([track: u], of: r, in: dir)[track] ?? [] } }
                 results[track] = result
                 guard case .success(let u) = result else { continue }
                 if track == .me { r.meUtterances = u } else { r.themUtterances = u }
@@ -763,6 +777,14 @@ public actor Pipeline {
                 carryOwnerEdits(into: &r, dir: dir)
                 try? store(r, dir: dir)
             }
+        }
+        // Then both together: the one side says the number, and the other side repeats the code.
+        if case .success(let me) = results[.me]!, case .success(let them) = results[.them]! {
+            do {
+                let hidden = try hideNumbers([.me: me, .them: them], of: r, in: dir)
+                (r.meUtterances, r.themUtterances) = (hidden[.me], hidden[.them])
+                for (track, u) in hidden { results[track] = .success(u) }
+            } catch { results[.me] = .failure(error) }
         }
         let meResult = results[.me]!, themResult = results[.them]!
         // Then fail if either track did.
@@ -780,6 +802,28 @@ public actor Pipeline {
         }
         r.status = .transcribed
         Log.info("Transcribed \(r.id): \(r.utterances.count) utterances")
+    }
+
+    /// The transcripts with their sensitive numbers hidden, and the same seconds silent in both tracks. The audio goes
+    /// silent before the text is saved: a stop between the two gives the same job's text again, with the number in it.
+    private func hideNumbers(_ tracks: [Track: [Utterance]], of r: CallRecord, in dir: URL) throws -> [Track: [Utterance]] {
+        guard configuration.hidesNumbers else { return tracks }
+        let order = [Track.me, .them].filter { tracks[$0] != nil }
+        let found = SensitiveNumbers.hide(order.flatMap { tracks[$0]! })
+        let spans = SensitiveNumbers.spans(in: found.utterances)
+        guard !spans.isEmpty else { return tracks }
+        try HiddenAudio.silence(spans, in: dir)
+        // A recording from before (a meeting that is transcribed again) still says the number. The tracks are here, so
+        // the write step makes it new. One in a backup is not this Mac's alone, and stays.
+        if r.cloudKey == nil, Self.canTranscribeAgain(dir) { try? FileManager.default.removeItem(at: Recording.url(in: dir)) }
+        if !found.kinds.isEmpty { Log.info("Hidden in \(r.id): \(SensitiveNumbers.summary(found.kinds))") }
+        var out: [Track: [Utterance]] = [:], rest = found.utterances[...]
+        for track in order {
+            let n = tracks[track]!.count
+            out[track] = Array(rest.prefix(n))
+            rest = rest.dropFirst(n)
+        }
+        return out
     }
 
     /// The person's speaker count goes with the track that holds those voices: in a room the mic hears everyone;
@@ -1153,7 +1197,8 @@ public actor Pipeline {
         guard let screenStep, FrameStore.hasFrames(in: dir) else { return }
         detail(r.id, "Reading the shared screens")
         let known = Set(r.speakerNames.values).union(r.attendees).union(library.profiles.map(\.name))
-        if let result = await screenStep.run(in: dir, known: known.sorted(), existing: r.screens ?? [], deleted: Set(r.deletedScreens ?? [])) {
+        if let result = await screenStep.run(in: dir, known: known.sorted(), existing: r.screens ?? [], deleted: Set(r.deletedScreens ?? []),
+                                             hidesNumbers: configuration.hidesNumbers) {
             r.screens = result.screens
             r.screenGaps = result.gaps.isEmpty ? nil : result.gaps
         }

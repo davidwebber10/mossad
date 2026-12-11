@@ -32,6 +32,8 @@ public enum SensitiveNumbers {
     public struct TextResult: Equatable, Sendable {
         public var text: String
         public var kinds: [SensitiveKind: Int]
+        /// What was hidden, to find it in the picture. Never saved and never logged.
+        var removed: [String] = []
     }
 
     /// Silence this much around a hidden word: word times are not exact.
@@ -59,9 +61,10 @@ public enum SensitiveNumbers {
         var kinds: [SensitiveKind: Int] = [:]
         // A private key has many lines, so it goes before the text is split.
         let blocks = Keys.block.matches(in: text, range: NSRange(text.startIndex..., in: text))
-        var whole = text
+        var whole = text, removed: [String] = []
         for m in blocks.reversed() {
             guard let range = Range(m.range, in: whole) else { continue }
+            removed.append(String(whole[range]))
             whole.replaceSubrange(range, with: SensitiveKind.key.label)
             kinds[.key, default: 0] += 1
         }
@@ -72,8 +75,16 @@ public enum SensitiveNumbers {
         scan.run()
         guard !scan.hits.isEmpty || !kinds.isEmpty else { return TextResult(text: text, kinds: [:]) }
         var out = parts
-        for (i, hits) in Dictionary(grouping: scan.hits, by: \.line) { out[i] = scan.lines[i].replacedText(hits) }
-        return TextResult(text: out.joined(separator: "\n"), kinds: kinds.merging(scan.kinds, uniquingKeysWith: +))
+        for (i, hits) in Dictionary(grouping: scan.hits, by: \.line) {
+            out[i] = scan.lines[i].replacedText(hits)
+            removed += hits.map { String(scan.lines[i].text[$0.range]) }
+        }
+        return TextResult(text: out.joined(separator: "\n"), kinds: kinds.merging(scan.kinds, uniquingKeysWith: +), removed: removed)
+    }
+
+    /// "1 card number, 2 keys": for the log, only the kinds and how many.
+    static func summary(_ kinds: [SensitiveKind: Int]) -> String {
+        SensitiveKind.allCases.compactMap { k in kinds[k].map { "\($0) \(k.label.trimmingCharacters(in: ["[", "]"]))" } }.joined(separator: ", ")
     }
 
     /// The seconds of the recording where a hidden thing was said, from the labels: so a run that stopped between the
