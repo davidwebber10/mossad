@@ -177,10 +177,9 @@ installs younger than 7 days in a smaller pool. The Mac shows each refusal in pl
 ### 8. Moving the owner's server
 
 1. Deploy `share-public` to a staging host and test.
-2. Give the owner's `mossad-server` a new host for sync, the MCP, and the backup (a choice for the owner, for
-   example `api.whatdidwetalkabout.com`); the Mac switches with "Change server…", as on 2026-11-30.
+2. Give the owner's `mossad-server` a new host for sync and the backup (`api.whatdidwetalkabout.com`; the MCP stays on mcp.dispatchd.app); the Mac switches with "Change server…", as on 2026-11-30.
 3. Point `whatdidwetalkabout.com` at `share-public`.
-4. The owner's live links on the old server: see "Open questions".
+4. The owner's live links on the old server stop (the owner's answer).
 5. Remove the share routes from the owner's deployment only (`SHARE_HOST` unset). The self-hosted `server/`
    keeps its share routes for every user who runs their own server.
 
@@ -201,9 +200,8 @@ installs younger than 7 days in a smaller pool. The Mac shows each refusal in pl
 - The service runs on the owner's current Cloudflare account.
 - No "Never" expiry and no recording on the public service.
 
-## Open questions for the owner
+## The owner's answers (2026-12-10)
 
-1. The owner's live links on `mossad-server` (3 today, 1 with no expiry): keep them working (the public service
-   reads them from the old store, read-only, until they expire, and the "Never" one for 90 more days), or let
-   them stop and have Mossad offer "Copy new link"?
-2. The new host for the owner's own server (sync, MCP, backup).
+1. The owner's live links on `mossad-server`: "I don't care about my current live links." They stop when the
+   owner's server stops serving shares; no read-only path for old links is built.
+2. The owner's own server moves to `api.whatdidwetalkabout.com` (sync and the backup; the MCP stays on mcp.dispatchd.app).
