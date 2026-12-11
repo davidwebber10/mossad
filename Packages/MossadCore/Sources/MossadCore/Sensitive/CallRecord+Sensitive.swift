@@ -7,10 +7,21 @@ extension CallRecord {
     mutating func hideNumbers() -> Bool {
         let before = self
         utterances = SensitiveNumbers.hide(utterances).utterances
-        meUtterances = meUtterances.map { SensitiveNumbers.hide($0).utterances }
-        themUtterances = themUtterances.map { SensitiveNumbers.hide($0).utterances }
+        let tracks = SensitiveNumbers.hide([Track.me: meUtterances, .them: themUtterances].compactMapValues { $0 }).tracks
+        (meUtterances, themUtterances) = (tracks[.me], tracks[.them])
         func hide(_ text: inout String) { text = SensitiveNumbers.hide(text).text }
-        if summary != nil { hide(&summary!) }
+        func hide(_ text: inout String?) { text = text.map { SensitiveNumbers.hide($0).text } }
+        hide(&summary)
+        hide(&headline)
+        hide(&generatedTitle)
+        if var notes = gemini {
+            hide(&notes.notes)
+            gemini = notes
+        }
+        if var shown = screens {
+            for i in shown.indices { hide(&shown[i].text) }
+            screens = shown
+        }
         for i in topics.indices {
             hide(&topics[i].title)
             hide(&topics[i].summary)

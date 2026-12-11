@@ -416,6 +416,10 @@ public actor Pipeline {
         guard let current = try? CallRecord.load(from: dir), current.status == .written || current.status == .failed, current.moveTo == nil,
               var r = try? CallRecord.load(from: dir, fileName: Self.previousFileName), !inFlight.contains(id) else { return false }
         if configuration.hidesNumbers { r.hideNumbers() }
+        // The backup is of the recording as it is now: the old one may be gone from its place.
+        (r.cloudKey, r.cloudSize, r.cloudBackend, r.cloudServer, r.cloudHash) =
+            (current.cloudKey, current.cloudSize, current.cloudBackend, current.cloudServer, current.cloudHash)
+        r.cloudLeftovers = current.cloudLeftovers
         // The note is written again from the old record; any path change follows the current one.
         r.markdownPath = current.markdownPath
         // Edits made since the transcribe-again belong to the owner, not to the old record.
@@ -800,6 +804,10 @@ public actor Pipeline {
         // so off this actor. It reads one buffer at a time, so it also runs behind a call.
         let them = dir.appendingPathComponent(Track.them.fileName)
         let meWords = try meResult.get(), themWords = try themResult.get()
+        if configuration.hidesNumbers {
+            await silenceRecording(of: r, SensitiveNumbers.spans(in: meWords + themWords), in: dir)
+            carryOwnerEdits(into: &r, dir: dir)
+        }
         let plan = await clearance(r.id, .trackJoin)
         r.utterances = try await runHeavy(r.id, .trackJoin, plan) {
             TranscriptMerger.merge(me: meWords, them: themWords, themSound: try? SoundTimeline.measure(url: them))
@@ -812,43 +820,39 @@ public actor Pipeline {
     /// silent before the text is saved: a stop between the two gives the same job's text again, with the number in it.
     private func hideNumbers(_ tracks: [Track: [Utterance]], of r: CallRecord, in dir: URL) throws -> [Track: [Utterance]] {
         guard configuration.hidesNumbers else { return tracks }
-        let order = [Track.me, .them].filter { tracks[$0] != nil }
-        let found = SensitiveNumbers.hide(order.flatMap { tracks[$0]! })
-        let spans = SensitiveNumbers.spans(in: found.utterances)
+        let found = SensitiveNumbers.hide(tracks)
+        let spans = SensitiveNumbers.spans(in: found.tracks.values.flatMap { $0 })
         guard !spans.isEmpty else { return tracks }
         try HiddenAudio.silence(spans, in: dir)
-        remakeRecording(of: r, in: dir)
         if !found.kinds.isEmpty { Log.info("Hidden in \(r.id): \(SensitiveNumbers.summary(found.kinds))") }
-        var out: [Track: [Utterance]] = [:], rest = found.utterances[...]
-        for track in order {
-            let n = tracks[track]!.count
-            out[track] = Array(rest.prefix(n))
-            rest = rest.dropFirst(n)
-        }
-        return out
+        return found.tracks
     }
 
-    /// A recording from before (a meeting that is transcribed again) still says the number, here and in the backup. The
-    /// write step makes a new one from the silent tracks, and the next backup pass sends it in the old one's place.
-    /// With a track gone, a new recording would lose that side, so the old one stays.
-    private func remakeRecording(of r: CallRecord, in dir: URL) {
-        let fm = FileManager.default, archived = r.archived, hasLocal = fm.fileExists(atPath: Recording.url(in: dir).path)
-        guard archived != nil || hasLocal else { return }
-        let needed: [Track] = r.platform.isOneTrack ? [.me] : [.me, .them]
-        guard needed.allSatisfy({ fm.fileExists(atPath: dir.appendingPathComponent($0.fileName).path) }) else {
-            return Log.error("The recording of \(r.id) still has a hidden number: a track is gone, so it cannot be made again")
-        }
-        if let archived {
-            let changed = edit(r.id) { r in
-                guard r.archived == archived else { return false }
-                r.clearArchived()
-                if r.cloudLeftovers?.contains(archived) != true { r.cloudLeftovers = (r.cloudLeftovers ?? []) + [archived] }
-                return true
+    /// A recording from before (a meeting that is transcribed again) still says the number, here and in the backup.
+    /// The recording itself goes silent there: the tracks may not have all of its sound. Without the backup mark, the
+    /// next pass sends it in the old one's place.
+    private func silenceRecording(of r: CallRecord, _ spans: [ClosedRange<TimeInterval>], in dir: URL) async {
+        let fm = FileManager.default, archived = r.archived, url = Recording.url(in: dir)
+        guard !spans.isEmpty, archived != nil || fm.fileExists(atPath: url.path) else { return }
+        if fm.fileExists(atPath: url.path) {
+            do {
+                try await runHeavy(r.id, .trackJoin, await clearance(r.id, .trackJoin)) { try Recording.silence(spans, in: dir) }
+            } catch { return Log.error("The recording of \(r.id) still has a hidden number: \(error)") }
+        } else {
+            // Only in the backup: the write step makes a new one, when the tracks surely have all of it. A joined
+            // meeting's tracks can be silent for a part that was only a recording.
+            let needed: [Track] = r.platform.isOneTrack ? [.me] : [.me, .them]
+            guard r.parts.isEmpty, needed.allSatisfy({ fm.fileExists(atPath: dir.appendingPathComponent($0.fileName).path) }) else {
+                return Log.error("The backup of \(r.id) still has a hidden number: its recording is not on this Mac and cannot be made again")
             }
-            // Without the saved mark the backup would never get the new one.
-            if let changed { do { try store(changed, dir: dir) } catch { return Log.error("Saving the backup mark of \(r.id) failed: \(error)") } }
         }
-        try? fm.removeItem(at: Recording.url(in: dir))
+        guard let archived, let changed = edit(r.id, { r in
+            guard r.archived == archived else { return false }
+            r.clearArchived()
+            if r.cloudLeftovers?.contains(archived) != true { r.cloudLeftovers = (r.cloudLeftovers ?? []) + [archived] }
+            return true
+        }) else { return }
+        do { try store(changed, dir: dir) } catch { Log.error("Saving the backup mark of \(r.id) failed: \(error)") }
     }
 
     /// The person's speaker count goes with the track that holds those voices: in a room the mic hears everyone;

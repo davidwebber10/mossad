@@ -135,6 +135,12 @@ public struct ScreenStep: Sendable {
             }
             do { try index.save(to: dir) } catch { Log.error("Saving the frames list failed: \(error)") }
         }
+        // Read before the filter was on: read again, so the number is covered in its picture too.
+        if hidesNumbers {
+            for i in index.frames.indices where index.frames[i].text.map({ !SensitiveNumbers.hide($0).kinds.isEmpty }) == true {
+                (index.frames[i].text, index.frames[i].words, index.frames[i].attempts) = (nil, nil, nil)
+            }
+        }
         var unsaved = 0
         for frame in index.frames where frame.text == nil {
             let duringCall = await isRecording()
@@ -177,6 +183,12 @@ public struct ScreenStep: Sendable {
             return s
         }
         // A screen deleted before this run or during it is not in the answer, so this run's summary does not get its text.
+        // A picture that is gone cannot be read again; its text still can have a number.
+        let existing = hidesNumbers ? existing.map { s in
+            var s = s
+            s.text = SensitiveNumbers.hide(s.text).text
+            return s
+        } : existing
         screens += existing.filter { !gone.contains($0.file) && !listed.contains($0.file) && !FileManager.default.fileExists(atPath: FrameIndex.folder(in: dir).appendingPathComponent($0.file).path) }
         screens.sort { $0.offset < $1.offset }
         return Result(screens: screens, gaps: ScreenGap.shown(index.gaps ?? [], screens: screens))

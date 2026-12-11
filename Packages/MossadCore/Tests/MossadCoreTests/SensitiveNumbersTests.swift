@@ -260,4 +260,29 @@ extension SensitiveNumbersTests {
         XCTAssertEqual(SensitiveNumbers.hide("SSN 078\u{2013}05\u{2013}1120").text, "SSN [Social Security number]")
         for text in ["4,111,111,111,111,111 atoms", "Host 192.168.1.1", "Issue #4512 and 1234.56"] { XCTAssertEqual(SensitiveNumbers.hide(text).text, text) }
     }
+
+    func testACodeInAWholeSentenceIsHidden() {
+        XCTAssertEqual(hidden(say("What's the security code?", at: 0, .them), say("Yeah, that's going to be 432.", at: 3)),
+                       ["What's the security code?", "Yeah, that's going to be [security code]."])
+        XCTAssertEqual(hidden(say("What's the security code?", at: 0, .them), say("Hold on, let me turn the card over, I see 432.", at: 3)).last,
+                       "Hold on, let me turn the card over, I see [security code].")
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111", at: 0), say("Yeah, that's going to be 432.", at: 6)).last, "Yeah, that's going to be [security code].")
+        XCTAssertEqual(hidden(say("What's the security code?", at: 0, .them), say("432", at: 3), say("Good, and for the order we need 350.", at: 9)).last,
+                       "Good, and for the order we need 350.")
+    }
+
+    func testASocialInOtherGroupsIsHidden() {
+        for text in ["078 05 11 20, okay, one second", "078 0 5 1120, okay, one second", "oh, 078 05 11 20"] {
+            XCTAssertEqual(hidden(say("My social security number is " + text, at: 0)).first?.contains("078"), false, text)
+            XCTAssertEqual(hidden(say("My social security number is " + text, at: 0)).first?.contains("20"), false, text)
+        }
+    }
+
+    /// The second pass reads the labels of the first, also with a mark before one.
+    func testALabelAfterAMarkIsALabel() throws {
+        let once = SensitiveNumbers.hide([say("Card #4111 1111 1111 1111", at: 0, .them)]).utterances
+        let twice = SensitiveNumbers.hide(once + [say("123", at: 4)]).utterances
+        XCTAssertEqual(twice.map(\.text), ["Card #[card number]", "[security code]"])
+        XCTAssertNotNil(twice[0].words)
+    }
 }

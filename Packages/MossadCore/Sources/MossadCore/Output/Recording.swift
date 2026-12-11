@@ -54,13 +54,44 @@ public enum Recording {
         for dir in missing(audioRoot: audioRoot) { makeIfMissing(in: dir) }
     }
 
+    private static let settings: [String: any Sendable] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: TrackWriter.sampleRate,
+                                                           AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: bitRate]
+
+    /// Writes the recording again with silence over the spans (seconds). The old file goes only when the new one is whole.
+    static func silence(_ spans: [ClosedRange<TimeInterval>], in dir: URL) throws {
+        let url = url(in: dir), temp = dir.appendingPathComponent("recording.partial.m4a")
+        try? FileManager.default.removeItem(at: temp)
+        let length: AVAudioFramePosition
+        do {
+            let file = try AVAudioFile(forReading: url), format = file.processingFormat
+            length = file.length
+            let out = try AVAudioFile(forWriting: temp, settings: settings.merging([AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: Int(format.channelCount)]) { $1 },
+                                      commonFormat: .pcmFormatFloat32, interleaved: false)
+            let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160_000)!
+            while file.framePosition < length {
+                let start = Double(file.framePosition)
+                try file.read(into: buffer)
+                guard buffer.frameLength > 0 else { break }
+                for span in spans {
+                    let from = max(0, Int(span.lowerBound * format.sampleRate - start)), to = min(Int(buffer.frameLength), Int(span.upperBound * format.sampleRate - start))
+                    guard from < to else { continue }
+                    for c in 0..<Int(format.channelCount) { memset(buffer.floatChannelData![c] + from, 0, (to - from) * MemoryLayout<Float>.size) }
+                }
+                try out.write(from: buffer)
+            }
+        }
+        let made = try AVAudioFile(forReading: temp).length
+        guard abs(made - length) < 16_000 else { throw NotWhole() }
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: temp)
+    }
+
+    struct NotWhole: Error {}
+
     @discardableResult
     public static func make(in dir: URL) throws -> URL {
         let tracks = [Track.me, .them].compactMap { try? AVAudioFile(forReading: dir.appendingPathComponent($0.fileName)) }
         guard !tracks.isEmpty else { throw NoTracks() }
         let format = AVAudioFormat(standardFormatWithSampleRate: TrackWriter.sampleRate, channels: 1)!
-        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: TrackWriter.sampleRate,
-                                       AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: bitRate]
         // Written under a temporary name so a crash never leaves a half file that looks finished.
         let temp = dir.appendingPathComponent("recording.partial.m4a")
         try? FileManager.default.removeItem(at: temp)

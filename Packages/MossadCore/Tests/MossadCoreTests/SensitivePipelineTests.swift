@@ -172,14 +172,69 @@ final class SensitivePipelineTests: XCTestCase {
         XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
     }
 
-    /// With one track gone, a new recording would lose that side.
-    func testARecordingThatCannotBeMadeWholeStays() async throws {
+    /// The tracks of a joined meeting can be silent for a part that only the recording has: only the number goes.
+    func testTheRecordingKeepsWhatOnlyItHas() async throws {
         let dir = try makeCall()
         await pipeline(hides: false).process("a")
-        try FileManager.default.removeItem(at: dir.appendingPathComponent("them.caf"))
-        let before = try Data(contentsOf: Recording.url(in: dir))
+        let length = try AVAudioFile(forReading: Recording.url(in: dir)).length
+        for track in ["me.caf", "them.caf"] {
+            try FileManager.default.removeItem(at: dir.appendingPathComponent(track))
+            try writeSegments(dir.appendingPathComponent(track), total: 30, [(0, 18, 200)])
+        }
         _ = await pipeline().transcribeAgain("a", speakers: nil)
-        XCTAssertEqual(try Data(contentsOf: Recording.url(in: dir)), before)
+        XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
+        XCTAssertGreaterThan(try peak(Recording.url(in: dir), 20, 21), 0.8, "the part that the tracks do not have")
+        XCTAssertEqual(Double(try AVAudioFile(forReading: Recording.url(in: dir)).length), Double(length), accuracy: 3200)
+    }
+
+    /// The tracks of a joined meeting can be silent for a part whose sound is only in the backup.
+    func testAJoinedMeetingKeepsItsOnlyBackup() async throws {
+        let dir = try makeCall()
+        let first = pipeline(hides: false)
+        await first.process("a")
+        let object = ArchivedObject(key: "a.m4a", kind: .bucket)
+        await first.setArchived(callID: "a", object, size: 1234)
+        var r = try CallRecord.load(from: dir)
+        r.parts = [CallPart(start: r.start, end: r.end, offset: 0)]
+        try r.save(to: dir)
+        try FileManager.default.removeItem(at: Recording.url(in: dir))
+        _ = await pipeline().transcribeAgain("a", speakers: nil)
+        XCTAssertEqual(try CallRecord.load(from: dir).archived, object)
+    }
+
+    func testUndoKeepsTheBackupOfNow() async throws {
+        let dir = try makeCall()
+        let first = pipeline(hides: false)
+        await first.process("a")
+        await first.setArchived(callID: "a", ArchivedObject(key: "old.m4a", kind: .bucket), size: 1234)
+        let p = pipeline()
+        _ = await p.transcribeAgain("a", speakers: nil)
+        let new = ArchivedObject(key: "new.m4a", kind: .bucket)
+        await p.setArchived(callID: "a", new, size: 99, sha256: "h")
+        let back = await p.restorePreviousTranscript("a")
+        XCTAssertTrue(back)
+        let r = try CallRecord.load(from: dir)
+        XCTAssertEqual(r.archived, new)
+        XCTAssertEqual(r.cloudSize, 99)
+        XCTAssertEqual(r.cloudHash, "h")
+        XCTAssertEqual(r.cloudLeftovers?.map(\.key), ["old.m4a"])
+    }
+
+    func testAnOldRecordLosesItsNumbersEverywhere() {
+        var r = CallRecord(id: "a", platform: .meet, bundleID: "", start: start, end: start, status: .written)
+        let card = "4111 1111 1111 1111"
+        r.meUtterances = [line(.me, at: 5, "123 right")]
+        r.themUtterances = [line(.them, at: 0, card)]
+        r.headline = "Sam read " + card
+        r.generatedTitle = "Card " + card
+        r.gemini = GeminiNotesRef(docID: "d", title: "Notes", url: nil, eventID: nil, imported: start, notes: card)
+        r.screens = [SharedScreen(offset: 1, file: "f", text: card)]
+        XCTAssertTrue(r.hideNumbers())
+        XCTAssertEqual(r.meUtterances?.map(\.text), ["[security code] right"])
+        XCTAssertEqual(r.themUtterances?.map(\.text), ["[card number]"])
+        XCTAssertEqual([r.headline, r.generatedTitle, r.gemini?.notes, r.screens?[0].text],
+                       ["Sam read [card number]", "Card [card number]", "[card number]", "[card number]"])
+        XCTAssertFalse(r.hideNumbers())
     }
 
     func testGeminiNotesAreFiltered() async throws {
@@ -239,6 +294,18 @@ final class SensitivePipelineTests: XCTestCase {
         XCTAssertLessThan(try light(url, 0.34, 0.55), 40)
         XCTAssertLessThan(try light(url, 0.64, 0.55), 40)
         XCTAssertGreaterThan(try light(url, 0.15, 0.55), 220, "the other words stay")
+    }
+
+    /// Screens that were read before the filter: the next run covers them too.
+    func testAScreenThatWasReadBeforeIsHiddenToo() async throws {
+        let dir = try makeCall()
+        let url = try addFrame(dir, "Pay for the plan of the whole team before the end of the month\nCard 4111 1111 1111 1111")
+        reader.words = (0..<4).map { ScreenWord(text: $0 == 0 ? "4111" : "1111", x: 0.3 + Double($0) * 0.1, y: 0.5, width: 0.08, height: 0.1) }
+        await pipeline(hides: false).process("a")
+        XCTAssertGreaterThan(try light(url, 0.34, 0.55), 220)
+        _ = await pipeline().transcribeAgain("a", speakers: nil)
+        XCTAssertLessThan(try light(url, 0.34, 0.55), 40)
+        XCTAssertFalse(try texts(in: dir).contains("1111"))
     }
 
     func testAPictureWhoseNumberCannotBeFoundGoes() async throws {
