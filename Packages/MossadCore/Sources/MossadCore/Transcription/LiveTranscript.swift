@@ -52,7 +52,31 @@ public struct LiveTranscript: Codable, Equatable, Sendable {
     /// Names found from the voice library during the call, by speaker key.
     public var names: [String: String] = [:]
 
+    /// "Hide sensitive numbers". Not saved: the reader of the file gets the lines as they are.
+    public var hidesNumbers = false
+    /// The newest lines as they were heard, by line ID, in memory only. A number goes on in the next turn, and a draft
+    /// that was hidden comes again in clear, so each look starts from what was heard.
+    private var heard: [String: String] = [:]
+    /// Lines this old do not change any more.
+    static let settledAfter: TimeInterval = 90
+
+    private enum CodingKeys: String, CodingKey { case lines, session, clock, names }
+
     public init() {}
+
+    private mutating func hideNumbers() {
+        let newest = lines.last?.time ?? 0
+        // The settled lines of the last minutes are read too: the number before this code may be in one.
+        let recent = lines.indices.filter { lines[$0].time >= newest - 2 * Self.settledAfter }
+        let kept = Set(recent.map { lines[$0].id })
+        heard = heard.filter { kept.contains($0.key) }
+        let spoken = recent.map { i -> Utterance in
+            let l = lines[i], text = heard[l.id] ?? l.text
+            // The turn's words have no times here that count in the recording's seconds; people say about 150 in a minute.
+            return Utterance(track: l.source, speakerLabel: "\(l.session)\(l.speaker ?? "")", start: l.time, end: l.time + Double(text.split(separator: " ").count) * 0.4, text: text)
+        }
+        for (i, u) in zip(recent, SensitiveNumbers.hide(spoken).utterances) where lines[i].time >= newest - Self.settledAfter { lines[i].text = u.text }
+    }
 
     /// Applies one server message from a source's stream. Returns whether the lines changed.
     /// `audioOffset` is where this session's audio starts in the track file.
@@ -72,6 +96,13 @@ public struct LiveTranscript: Codable, Equatable, Sendable {
         }
         guard let turn = try? JSONDecoder().decode(Turn.self, from: message), turn.type == "Turn",
               let order = turn.turn_order, let text = turn.transcript, !text.isEmpty else { return false }
+        defer {
+            if hidesNumbers, let line = lines.first(where: { $0.source == source && $0.session == session && $0.order == order }) {
+                // Only a new text is what was heard: a late draft of a final line changes nothing.
+                if line.text == text { heard[line.id] = text }
+                hideNumbers()
+            }
+        }
         // A turn with under a second of audio comes back PENDING; keep the label it already had.
         let speaker = turn.speaker_label.flatMap { $0.count <= 2 ? $0 : nil }
         let final = (turn.words ?? []).filter { $0.word_is_final == true }
@@ -92,7 +123,11 @@ public struct LiveTranscript: Codable, Equatable, Sendable {
         return true
     }
 
-    public mutating func reset() { self = LiveTranscript() }
+    public mutating func reset() {
+        let hides = hidesNumbers
+        self = LiveTranscript()
+        hidesNumbers = hides
+    }
 
     public mutating func newSession() { session += 1 }
 

@@ -71,8 +71,17 @@ public enum Pricing {
             return tokens(e, claude.first { e.model?.hasPrefix($0.prefix) == true }?.price ?? defaultClaude)
         case .assemblyai:
             if e.purpose == .live { return hours * streamingPerHour }
-            return hours * ((batchModels[e.model ?? ""] ?? batchModels[defaultBatchModel]!) + speakerLabelsPerHour)
+            return hours * ((batchModels[e.model ?? ""] ?? batchModels[defaultBatchModel]!) + speakerLabelsPerHour
+                + (e.hidesNumbers == true ? hidingPerHour : 0))
         }
+    }
+
+    /// AssemblyAI's "PII Text Redaction", for each hour of audio (list price of 2026-12-11).
+    static let hidingPerHour = 0.08
+
+    /// The line under the switch for AssemblyAI's own filter.
+    public static var assemblyAIHidesNote: String {
+        "AssemblyAI also hides numbers, and passwords that are said. It costs about \(dollars(2 * hidingPerHour)) more for each hour of a call, for its two tracks."
     }
 
     /// What AssemblyAI bills for each hour of a call with the live transcript on: one streaming session for each

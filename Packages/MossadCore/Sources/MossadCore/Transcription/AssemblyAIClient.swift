@@ -65,14 +65,17 @@ public struct AssemblyAIClient: Transcribing {
     private let usage: UsageLog?
     /// The model asked for by its id, such as "assemblyai-stt-3-7"; empty sends no model, and the account's default runs.
     let model: String
+    /// AssemblyAI's own filter for sensitive numbers, which it bills by the hour.
+    let hidesNumbers: Bool
     /// The longest wait for one job; nil uses three times the audio's length, at least half an hour.
     private let maxWait: TimeInterval?
     /// Polls per status check: one dropped connection (the Mac sleeps after a call) must not fail a paid job.
     static let pollTries = 5
 
     public init(apiKey: String, model: String = "", session: URLSession = .shared, pollInterval: Duration = .seconds(5), usage: UsageLog? = nil,
-                retryPause: Duration = .seconds(10), maxWait: TimeInterval? = nil) {
+                retryPause: Duration = .seconds(10), maxWait: TimeInterval? = nil, hidesNumbers: Bool = false) {
         self.model = model
+        self.hidesNumbers = hidesNumbers
         self.maxWait = maxWait
         self.retryPause = retryPause
         self.usage = usage
@@ -100,7 +103,8 @@ public struct AssemblyAIClient: Transcribing {
         while true {
             switch job.status {
             case "completed":
-                usage?.record(service: .assemblyai, purpose: .transcription, model: job.modelThatRan ?? model.nonBlank, audioSeconds: job.audio_duration)
+                usage?.record(service: .assemblyai, purpose: .transcription, model: job.modelThatRan ?? model.nonBlank, audioSeconds: job.audio_duration,
+                              hidesNumbers: hidesNumbers ? true : nil)
                 return (job.utterances ?? []).flatMap { Self.split($0, track: track) }
             case "error":
                 await jobs?.save(nil)
@@ -151,12 +155,12 @@ public struct AssemblyAIClient: Transcribing {
     private func create(file: URL, track: Track, speakers: Int?, progress: @escaping @Sendable (TranscriptionStage) -> Void) async throws -> TranscriptResponse {
         progress(.uploading(0))
         let uploadURL = try await upload(file, progress: progress)
-        let create = try Self.createBody(audioURL: uploadURL.upload_url, track: track, speakers: speakers, model: model)
+        let create = try Self.createBody(audioURL: uploadURL.upload_url, track: track, speakers: speakers, model: model, hidesNumbers: hidesNumbers)
         return try await send(request("transcript", method: "POST", json: true), body: create)
     }
 
     /// The body that starts a job, with its keys sorted so the same choices always send the same bytes.
-    static func createBody(audioURL: String, track: Track, speakers: Int?, model: String) throws -> Data {
+    static func createBody(audioURL: String, track: Track, speakers: Int?, model: String, hidesNumbers: Bool = false) throws -> Data {
         var body: [String: Any] = [
             "audio_url": audioURL,
             "speaker_labels": true,
@@ -172,6 +176,12 @@ public struct AssemblyAIClient: Transcribing {
         }
         // The list field: the singular `speech_model` is deprecated, and AssemblyAI can refuse a current model in it.
         if !model.isEmpty { body["speech_models"] = [model] }
+        if hidesNumbers {
+            body["redact_pii"] = true
+            body["redact_pii_policies"] = SensitiveNumbers.assemblyAIPolicies.map(\.policy)
+            // The kind in place of the words; the other choice, "#" signs, does not say what was there.
+            body["redact_pii_sub"] = "entity_name"
+        }
         return try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
     }
 
@@ -261,7 +271,8 @@ public struct AssemblyAIClient: Transcribing {
     /// Times come from the words: an utterance's own start can include the silence before it.
     static func split(_ u: RawUtterance, track: Track) -> [Utterance] {
         guard let words = u.words, !words.isEmpty else {
-            return [Utterance(track: track, speakerLabel: u.speaker, start: Double(u.start) / 1000, end: Double(u.end) / 1000, text: u.text)]
+            return [Utterance(track: track, speakerLabel: u.speaker, start: Double(u.start) / 1000, end: Double(u.end) / 1000,
+                              text: SensitiveNumbers.ownLabels(u.text))]
         }
         var groups: [[RawWord]] = [[words[0]]]
         for (previous, word) in zip(words, words.dropFirst()) {
@@ -269,9 +280,9 @@ public struct AssemblyAIClient: Transcribing {
             groups[groups.count - 1].append(word)
         }
         return groups.map { g in
-            Utterance(track: track, speakerLabel: u.speaker, start: Double(g.first!.start) / 1000, end: Double(g.last!.end) / 1000,
-                      text: g.map(\.text).joined(separator: " "),
-                      words: g.map { Word(text: $0.text, start: Double($0.start) / 1000, end: Double($0.end) / 1000) })
+            let words = SensitiveNumbers.ownLabels(g.map { Word(text: $0.text, start: Double($0.start) / 1000, end: Double($0.end) / 1000) })
+            return Utterance(track: track, speakerLabel: u.speaker, start: Double(g.first!.start) / 1000, end: Double(g.last!.end) / 1000,
+                             text: words.map(\.text).joined(separator: " "), words: words)
         }
     }
 

@@ -81,7 +81,8 @@ extension AppController {
         Pricing.hourCost(transcription: transcriptionProvider, transcriptionModel: transcriptionModel, ai: aiProvider, model: aiModel,
                          // The live transcript opens its sessions only with an AssemblyAI key.
                          liveTranscript: liveTranscriptEnabled && hasKey(.assemblyai),
-                         coach: coachEnabled, coachEmail: coachEmailEnabled || coachMonthlyEmail)
+                         coach: coachEnabled, coachEmail: coachEmailEnabled || coachMonthlyEmail,
+                         assemblyAIHides: hidesNumbers && assemblyAIHides)
     }
 }
 

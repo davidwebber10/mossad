@@ -103,6 +103,31 @@ public enum SensitiveNumbers {
         max(0, start - margin)...(max(start, end) + margin)
     }
 
+    // MARK: AssemblyAI's labels
+
+    /// What AssemblyAI's own filter is asked to hide, and the label it puts there.
+    static let assemblyAIPolicies: [(policy: String, kind: SensitiveKind)] = [
+        ("credit_card_number", .card), ("credit_card_expiration", .expiry), ("credit_card_cvv", .code),
+        ("us_social_security_number", .socialSecurity), ("password", .password),
+    ]
+
+    static func ownLabels(_ text: String) -> String {
+        guard text.contains("[") else { return text }
+        return assemblyAIPolicies.reduce(text) { $0.replacingOccurrences(of: "[\($1.policy.uppercased())]", with: $1.kind.label) }
+    }
+
+    /// The words with Mossad's labels, and a row of one label as one word.
+    static func ownLabels(_ words: [Word]) -> [Word] {
+        var out: [Word] = []
+        for w in words {
+            let word = Word(text: ownLabels(w.text), start: w.start, end: w.end)
+            if let last = out.last, let kind = SensitiveKind.allCases.first(where: { $0.label == last.text }), word.text.hasPrefix(kind.label) {
+                out[out.count - 1] = Word(text: word.text, start: last.start, end: word.end)
+            } else { out.append(word) }
+        }
+        return out
+    }
+
     // MARK: Cards
 
     /// The lengths each network uses, by the first digits.

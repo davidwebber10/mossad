@@ -4,6 +4,9 @@ import Foundation
 /// `@AppStorage` lines, and the factories that the app used to hold. The app and a worker use the same code, so a
 /// worker transcribes and writes with what the window app of the same profile chose.
 public struct ServiceSettings: Equatable, Sendable {
+    public static let hidesNumbersKey = "hideSensitiveNumbers"
+    public static let assemblyAIHidesKey = "assemblyAIHidesNumbers"
+
     public enum MissingKey: String, Sendable { case transcription, notes }
 
     /// The sync stores of this profile: the main one by the sync choice, and the server's copy while iCloud syncs.
@@ -19,6 +22,9 @@ public struct ServiceSettings: Equatable, Sendable {
     public var ownerName: String
     public var organization: String
     public var voiceFingerprints: Bool
+    /// "Hide sensitive numbers", and AssemblyAI's own filter with it.
+    public var hidesNumbers: Bool
+    public var assemblyAIHides: Bool
     public var transcriptionProvider: TranscriptionProvider
     public var transcriptionModel: String
     public var aiProvider: AIProvider
@@ -53,6 +59,8 @@ public struct ServiceSettings: Equatable, Sendable {
             ownerName: typed.trimmingCharacters(in: .whitespaces).isEmpty ? fullUserName : typed,
             organization: string("organization", "").trimmingCharacters(in: .whitespaces),
             voiceFingerprints: bool("voiceFingerprints", true),
+            hidesNumbers: bool(hidesNumbersKey, true),
+            assemblyAIHides: bool(assemblyAIHidesKey, false),
             transcriptionProvider: d.string(forKey: "transcriptionProvider").flatMap(TranscriptionProvider.init(rawValue:)) ?? .assemblyai,
             transcriptionModel: string("transcriptionModel", ""),
             aiProvider: d.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .anthropic,
@@ -86,7 +94,7 @@ public struct ServiceSettings: Equatable, Sendable {
     public func transcriber(key: (APIKey) -> String?, usage: UsageLog?) -> Transcribing {
         let provider = transcriptionProvider
         if let apiKey = provider.key {
-            return key(apiKey).map { provider.transcriber(model: transcriptionModel, apiKey: $0, usage: usage) } ?? MissingKeyTranscriber(service: provider.displayName)
+            return key(apiKey).map { provider.transcriber(model: transcriptionModel, apiKey: $0, usage: usage, hidesNumbers: hidesNumbers && assemblyAIHides) } ?? MissingKeyTranscriber(service: provider.displayName)
         }
         return provider.transcriber(model: transcriptionModel, apiKey: "", usage: usage)
     }
@@ -104,7 +112,7 @@ public struct ServiceSettings: Equatable, Sendable {
 
     public func configuration(key: (APIKey) -> String?, usage: UsageLog?) -> Pipeline.Configuration {
         Pipeline.Configuration(transcriber: transcriber(key: key, usage: usage), summarizer: summarizer(key: key, usage: usage),
-                               ownerName: ownerName, voiceFingerprints: voiceFingerprints)
+                               ownerName: ownerName, voiceFingerprints: voiceFingerprints, hidesNumbers: hidesNumbers)
     }
 
     /// The owner's server, when an address and a secret are both set.

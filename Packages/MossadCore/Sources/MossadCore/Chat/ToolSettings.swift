@@ -18,6 +18,7 @@ public struct ToolSettings: Sendable, Equatable {
     public var liveTranscript = true
     public var captureScreens = false
     public var voiceFingerprints = true
+    public var hidesNumbers = true
     public var sync: SyncChoice = .icloud
     /// "local" keeps the recordings on this Mac only; anything else has a backup.
     public var backup = "local"
@@ -44,6 +45,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.liveTranscript = d.object(forKey: "liveTranscript") as? Bool ?? true
         s.captureScreens = d.bool(forKey: "captureScreens")
         s.voiceFingerprints = d.object(forKey: "voiceFingerprints") as? Bool ?? true
+        s.hidesNumbers = d.object(forKey: ServiceSettings.hidesNumbersKey) as? Bool ?? true
         s.sync = d.string(forKey: "syncWith").flatMap(SyncChoice.init(rawValue:)) ?? .icloud
         s.backup = d.string(forKey: "storage") ?? "local"
         s.recordingDays = d.object(forKey: "recordingDays") as? Int ?? 90

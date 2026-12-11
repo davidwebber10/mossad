@@ -55,6 +55,43 @@ final class LiveAPITests: XCTestCase {
         XCTAssertEqual(log.all().first?.model?.hasPrefix("assemblyai-stt-3-7"), true, String(describing: log.all().first?.model))
     }
 
+    /// What the filters make of real speech: AssemblyAI's own with its labels, and Mossad's on the plain answer.
+    func testSensitiveNumbersInRealSpeechAreHidden() async throws {
+        guard let key = APIKey.assemblyai.value(in: ProcessInfo.processInfo.environment) else { throw XCTSkip("ASSEMBLYAI_API_KEY not set") }
+        let dir = tempDirectory()
+        let aiff = dir.appendingPathComponent("speech.aiff")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", aiff.path, """
+            Sure, let me read you my credit card. The card number is 4 2 4 2, 4 2 4 2, 4 2 4 2, 4 2 4 2. \
+            It expires 11 27, and the security code is 3 1 9. \
+            The password for the account is blue giraffe 77. Then we ship the cushions on Friday.
+            """]
+        try say.run()
+        say.waitUntilExit()
+        let caf = dir.appendingPathComponent("me.caf")
+        let input = try AVAudioFile(forReading: aiff)
+        let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length))!
+        try input.read(into: buffer)
+        let writer = try TrackWriter(url: caf, startTime: Date(), clock: { Date() })
+        try writer.append(buffer)
+        writer.close()
+
+        for (model, filter) in [("", false), ("", true), ("assemblyai-stt-3-7", true)] {
+            let client = AssemblyAIClient(apiKey: key, model: model, pollInterval: .seconds(2), hidesNumbers: filter)
+            let heard = try await client.transcribe(file: caf, track: .me)
+            let hidden = SensitiveNumbers.hide(heard).utterances
+            let text = hidden.map(\.text).joined(separator: " ")
+            print("model '\(model)', AssemblyAI's filter \(filter): \(heard.map(\.text).joined(separator: " ")) -> \(text)")
+            XCTAssertTrue(text.contains(SensitiveKind.card.label), text)
+            XCTAssertFalse(text.contains("4242"), text)
+            XCTAssertFalse(text.contains("319"), text)
+            XCTAssertTrue(text.lowercased().contains("cushions"), text)
+            XCTAssertFalse(SensitiveNumbers.spans(in: hidden).isEmpty)
+            if filter { XCTAssertFalse(text.lowercased().contains("giraffe"), text) }
+        }
+    }
+
     /// Same synthetic voice should score well above the match threshold; different voices below it.
     func testFluidEmbeddingsSeparateVoices() async throws {
         guard ProcessInfo.processInfo.environment["ASSEMBLYAI"] != nil else { throw XCTSkip("live tests not enabled") }

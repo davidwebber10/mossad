@@ -257,7 +257,7 @@ extension ChatTools {
         lines.append("Transcription: \(s.transcriptionProvider.displayName)" + (s.transcriptionModel.nonBlank.map { ", \($0)" } ?? ""))
         lines.append("Notes and Chat: \(s.aiProvider.displayName)" + (s.aiModel.nonBlank.map { ", \($0)" } ?? ""))
         lines.append("Coach: \(on(s.coach)); reads of how people think: \(on(s.coach && s.personaReads)); given to other AI apps: \(on(s.coach && s.personaReads && s.personaInMCP)); weekly email: \(on(s.coachEmail))")
-        lines.append("Live transcript: \(on(s.liveTranscript)); shared screen capture: \(on(s.captureScreens)); voice recognition: \(on(s.voiceFingerprints))")
+        lines.append("Live transcript: \(on(s.liveTranscript)); shared screen capture: \(on(s.captureScreens)); voice recognition: \(on(s.voiceFingerprints)); sensitive numbers hidden: \(on(s.hidesNumbers))")
         let sync = switch s.sync {
         case .icloud: "iCloud"
         case .server: "the owner's own server"
