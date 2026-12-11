@@ -54,6 +54,17 @@ final class SensitiveLiveTests: XCTestCase {
         XCTAssertEqual(l.lines.map(\.text), ["4111 1111 1111 1111"])
     }
 
+    /// Off and on again during a call: the lines keep the text they got in between.
+    func testALineThatWentOnWhileItWasOffKeepsItsText() {
+        var l = live()
+        l.apply(turn(0, "We should", final: false), source: .me, at: 10)
+        l.hidesNumbers = false
+        l.apply(turn(0, "We should ship on Friday."), source: .me, at: 12)
+        l.hidesNumbers = true
+        l.apply(turn(1, "Yes."), source: .me, at: 15)
+        XCTAssertEqual(l.lines.map(\.text), ["We should ship on Friday.", "Yes."])
+    }
+
     func testAResetKeepsTheChoice() {
         var l = live()
         l.reset()

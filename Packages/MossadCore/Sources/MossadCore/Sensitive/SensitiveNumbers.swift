@@ -247,8 +247,18 @@ extension SensitiveNumbers {
         private static let spoken = ["zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
                                      "seven": "7", "eight": "8", "nine": "9"]
         private static let fillers: Set<String> = ["uh", "um", "er", "ah", "mm", "and", "then", "okay", "ok", "so", "dash", "space", "hyphen", "yeah"]
-        private static let months: Set<String> = ["january", "february", "march", "april", "june", "july", "august", "september", "october",
-                                                  "november", "december"]
+        /// What stands between the groups of one number, next to "-".
+        private static let joints: Set<Character> = ["\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2212}", ".", ",", "_", "\u{B7}"]
+
+        /// The groups of a number such as "4111.1111.1111.1111" or "078–05–1120"; nil for "4,111", "11.5", "192.168.1.1".
+        static func groups(_ c: some StringProtocol) -> [Int]? {
+            guard c.allSatisfy({ ($0.isASCII && $0.isNumber) || $0 == "-" || joints.contains($0) }) else { return nil }
+            let sizes = c.split(omittingEmptySubsequences: false) { $0 == "-" || joints.contains($0) }.map(\.count)
+            if !c.contains(where: joints.contains) { return sizes }
+            return [[4, 6, 5], [4, 6, 4], [4, 4, 4, 4, 3], [3, 2, 4]].contains(sizes) || (sizes.count > 1 && sizes.allSatisfy { $0 == 4 }) ? sizes : nil
+        }
+        private static let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+                                                  "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"]
 
         private static func read(_ text: String, _ r: Range<String.Index>) -> (core: Range<String.Index>, role: Token.Role, key: String) {
             let s = text[r]
@@ -263,8 +273,10 @@ extension SensitiveNumbers {
             if months.contains(key) { return (core, .month, key) }
             guard c.contains(where: \.isNumber) else { return (core, .word, key) }
             let before = text[r.lowerBound..<first], after = text[core.upperBound..<r.upperBound]
-            if before.contains(where: { "$€£#+".contains($0) }) || after.contains("%") { return (core, .otherNumber, key) }
-            if c.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "-") }) { return (core, .digits(c.filter(\.isNumber)), key) }
+            // "#350" is an order; "#4111" can start a card.
+            let isNumbered = before.contains("#") && c.filter(\.isNumber).count < 4
+            if isNumbered || before.contains(where: { "$€£+".contains($0) }) || after.contains("%") { return (core, .otherNumber, key) }
+            if groups(c) != nil { return (core, .digits(c.filter(\.isNumber)), key) }
             let halves = c.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             if halves.count == 2, let month = Int(halves[0]), (1...12).contains(month), halves[1].count == 2 || halves[1].count == 4, Int(halves[1]) != nil {
                 return (core, .monthYear, key)
@@ -324,6 +336,7 @@ extension SensitiveNumbers {
         private(set) var hits: [Hit] = []
         private(set) var kinds: [SensitiveKind: Int] = [:]
         private var taken: Set<At> = []
+        private var codes: Set<At> = []
         /// When each card number was said, also one that was hidden before.
         private var cards: [(time: ClosedRange<TimeInterval>, track: Track)] = []
         /// When each expiry date was said: a date that was asked for and given is not asked for any more.
@@ -403,8 +416,17 @@ extension SensitiveNumbers {
         }
 
         static func speaksOfCard(_ l: Line) -> Bool { has(l, ["card", "visa", "mastercard", "amex", "debit"]) || has(l, ["american"], then: ["express"]) }
-        static func speaksOfCode(_ l: Line) -> Bool { has(l, ["cvv", "cvc", "cvv2", "cvc2", "csc"]) || has(l, ["security"], then: ["code"]) }
-        static func speaksOfExpiry(_ l: Line) -> Bool { has(l, ["expires", "expiry", "expiration", "expire", "expiring", "exp"]) }
+        /// Where a line names the code of a card.
+        static func codeCues(_ l: Line) -> [Int] {
+            l.tokens.indices.filter { i in
+                ["cvv", "cvc", "cvv2", "cvc2", "csc"].contains(l.tokens[i].key) || (l.tokens[i].key == "code" && i > 0 && l.tokens[i - 1].key == "security")
+            }
+        }
+        /// After a card, fewer words name it: "the code", "the three digits on the back".
+        static func nearCodeCues(_ l: Line) -> [Int] {
+            l.tokens.indices.filter { ["code", "back"].contains(l.tokens[$0].key) } + codeCues(l)
+        }
+        static func speaksOfExpiry(_ l: Line) -> Bool { has(l, ["expires", "expiry", "expiration", "expire", "expiring", "exp"]) || has(l, ["good"], then: ["through", "thru", "until", "till"]) }
         static func speaksOfSocial(_ l: Line) -> Bool {
             has(l, ["ssn"]) || has(l, ["social"], then: ["security", "number"])
                 || l.tokens.indices.dropFirst().contains { i in
@@ -437,6 +459,7 @@ extension SensitiveNumbers {
                 hits.append(Hit(line: line, range: lines[line].tokens[ids.min()!].core.lowerBound..<lines[line].tokens[ids.max()!].core.upperBound, kind: kind))
             }
             taken.formUnion(places)
+            if kind == .code { codes.formUnion(places) }
             kinds[kind, default: 0] += 1
             let start = self[stream[from]].start
             if kind == .card { cards.append((start...max(start, self[stream[to]].end), lines[stream[from].line].track)) }
@@ -479,23 +502,45 @@ extension SensitiveNumbers {
                 let all = digits(stream, run)
                 let written = run.first { i in
                     let t = self[stream[i]]
-                    return lines[stream[i].line].text[t.core].split(separator: "-").map(\.count) == [3, 2, 4] && Self.isSocialForm(all: t.digits ?? "")
+                    return Line.groups(lines[stream[i].line].text[t.core]) == [3, 2, 4] && Self.isSocialForm(all: t.digits ?? "")
                 }
-                if let written {
-                    hide(stream, written, written, .socialSecurity)
-                } else if all.count == 9, isNamed(at: stream[run[0]], reach: SensitiveNumbers.cueReach, Self.speaksOfSocial) {
-                    hide(stream, run[0], run[run.count - 1], .socialSecurity)
-                } else if all.count == 4, isNamed(at: stream[run[0]], reach: 20, { Self.speaksOfSocial($0) && Self.speaksOfLastFour($0) }) {
-                    hide(stream, run[0], run[run.count - 1], .socialSecurity)
+                if let written { hide(stream, written, written, .socialSecurity) }
+                if all.count >= 9, isNamed(at: stream[run[0]], reach: SensitiveNumbers.cueReach, Self.speaksOfSocial) {
+                    // Other digits can stand next to it ("okay, one second"), or the number again.
+                    let sizes = run.map { self[stream[$0]].digits?.count ?? 0 }
+                    var i = 0, found = written != nil
+                    while i < run.count {
+                        if let form = [[3, 2, 4], [9], [3, 6], [5, 4]].first(where: { Array(sizes[i...].prefix($0.count)) == $0 }) {
+                            hide(stream, run[i], run[i + form.count - 1], .socialSecurity)
+                            (i, found) = (i + form.count, true)
+                        } else { i += 1 }
+                    }
+                    // Said digit by digit there are no groups: all of it goes.
+                    if !found, all.count == 9 || (all.count <= 20 && sizes.allSatisfy { $0 <= 2 }) { hide(stream, run[0], run[run.count - 1], .socialSecurity) }
+                } else if isNamed(at: stream[run[0]], reach: 20, { Self.speaksOfSocial($0) && Self.speaksOfLastFour($0) }), let four = firstFour(stream, run) {
+                    hide(stream, run[four.lowerBound], run[four.upperBound], .socialSecurity)
                 }
             }
+        }
+
+        /// The first place in the run with exactly four digits.
+        private func firstFour(_ stream: [At], _ run: [Int]) -> ClosedRange<Int>? {
+            for i in run.indices {
+                var count = 0
+                for j in i..<run.count where count < 4 {
+                    count += self[stream[run[j]]].digits?.count ?? 0
+                    if count == 4 { return i...j }
+                }
+            }
+            return nil
         }
 
         private static func isSocialForm(all: String) -> Bool {
             all.count == 9 && !all.hasPrefix("000") && !all.hasPrefix("666") && !all.hasPrefix("9")
         }
 
-        /// The card's echo on the other track, its expiry date, and its code.
+        /// The card's echo on the other track, its expiry date, and its code. A code that nobody names must come right
+        /// after the card or the date: other numbers are said in that minute too.
         private mutating func hideNearCards(_ stream: [At]) {
             guard !cards.isEmpty else { return }
             let cards = cards
@@ -510,28 +555,127 @@ extension SensitiveNumbers {
                     l.start <= t.start && l.end >= t.start - 10 && Self.speaksOfExpiry(l) && !expiries.contains { $0 >= l.start && $0 <= t.start }
                 }
             }
-            for i in stream.indices where self[stream[i]].role == .monthYear && after(self[stream[i]]) { hide(stream, i, i, .expiry) }
+            for i in stream.indices where self[stream[i]].role == .monthYear {
+                let t = self[stream[i]]
+                if after(t), asked(t) || Self.isCardYear(String(t.key.drop { $0 != "/" }.dropFirst())) { hide(stream, i, i, .expiry) }
+            }
             for run in runs(stream) {
                 let first = run[0], last = run[run.count - 1], t = self[stream[first]], all = digits(stream, run)
                 guard after(t) || during(t) else { continue }
                 if !isText, all.count >= 4, during(t), during(self[stream[last]]), run.count > 1 || all.count > 4 {
                     hide(stream, first, last, .card)
-                } else if after(t), (3...8).contains(all.count), asked(t) {
-                    hide(stream, first, last, .expiry)
-                } else if after(t), first > 0, self[stream[first - 1]].role == .month, all.count == 2 || all.count == 4 {
-                    hide(stream, first - 1, last, .expiry)
-                } else if after(t), (3...4).contains(all.count), !(run.count == 1 && isYear(all)) {
-                    hide(stream, first, last, .code)
+                    continue
                 }
+                guard after(t) else { continue }
+                var i = 0, found = false
+                while i < run.count {
+                    let at = run[i], wasAsked = asked(self[stream[at]])
+                    let month = at > 0 && self[stream[at - 1]].role == .month ? at - 1 : nil
+                    if let month, let end = endOfYear(stream, run, i), wasAsked || isNext(stream, month, run[end]) {
+                        hide(stream, month, run[end], .expiry)
+                        (i, found) = (end + 1, true)
+                    } else if let end = endOfDate(stream, run, i, asked: wasAsked), wasAsked || isNext(stream, at, run[end]) {
+                        hide(stream, at, run[end], .expiry)
+                        (i, found) = (end + 1, true)
+                    } else if let end = endOfCode(stream, run, i), isNext(stream, at, run[end]) || answers(stream, at, run[end], Self.nearCodeCues) {
+                        hide(stream, at, run[end], .code)
+                        (i, found) = (end + 1, true)
+                    } else { i += 1 }
+                }
+                // A date heard wrong, or an old one.
+                if !found, (3...8).contains(all.count), asked(t), !(run.count == 1 && isYear(all)) { hide(stream, first, last, .expiry) }
             }
         }
 
         private func isYear(_ d: String) -> Bool { d.count == 4 && (d.hasPrefix("19") || d.hasPrefix("20")) }
 
+        /// The years that a card can have on it, "27" or "2027".
+        private static func isCardYear(_ d: String) -> Bool { d.wholeMatch(of: /(20)?(2[4-9]|3[0-9])/) != nil }
+
+        /// The last place of a year that starts at `i` of the run.
+        private func endOfYear(_ stream: [At], _ run: [Int], _ i: Int) -> Int? {
+            var all = ""
+            for j in i..<run.count {
+                all += self[stream[run[j]]].digits ?? ""
+                guard all.count <= 4 else { return nil }
+                if Self.isCardYear(all) { return j }
+            }
+            return nil
+        }
+
+        /// The last place of a date that starts at `i` of the run: "11 27", "1 1 2 7", "8 2028", "1127".
+        private func endOfDate(_ stream: [At], _ run: [Int], _ i: Int, asked: Bool) -> Int? {
+            let first = self[stream[run[i]]].digits?.count ?? 0
+            var all = ""
+            for j in i..<run.count {
+                let size = self[stream[run[j]]].digits?.count ?? 0
+                all += self[stream[run[j]]].digits ?? ""
+                guard all.count <= 6 else { return nil }
+                guard all.wholeMatch(of: /(0?[1-9]|1[0-2])(20)?(2[4-9]|3[0-9])/) != nil else { continue }
+                // "3 2 8" with no word for a date is a code; "8 28" and "8 2028" are dates.
+                if all.count % 2 == 1, first != 1 || (size == 1 && !asked) { continue }
+                return j
+            }
+            return nil
+        }
+
+        /// The last place of 3 or 4 digits that start at `i` of the run, in one piece or one by one.
+        private func endOfCode(_ stream: [At], _ run: [Int], _ i: Int) -> Int? {
+            var count = 0, end: Int?
+            for j in i..<run.count {
+                let d = self[stream[run[j]]].digits ?? ""
+                if j == i, (3...4).contains(d.count) { return isYear(d) ? nil : j }
+                guard d.count <= 2, count + d.count <= 4 else { break }
+                count += d.count
+                if count >= 3 { end = j }
+            }
+            return end
+        }
+
+        private static let closings: Set<String> = ["right", "correct", "thanks", "thank", "yes", "please", "perfect", "great", "is"]
+
+        /// Whether this comes right after a hidden thing: with only fillers between, or soon after it in a line that
+        /// says little else ("It's 123.", not "We have 350 chairs.").
+        private func isNext(_ stream: [At], _ from: Int, _ to: Int) -> Bool {
+            let t = self[stream[from]]
+            var i = from - 1
+            while i >= 0, !taken.contains(stream[i]), self[stream[i]].role == .filler { i -= 1 }
+            if i >= 0, t.start - self[stream[i]].end <= SensitiveNumbers.maxPause {
+                if taken.contains(stream[i]) { return true }
+                if case .hidden = self[stream[i]].role { return true }
+            }
+            guard cards.contains(where: { t.start >= $0.time.lowerBound && t.start <= $0.time.upperBound + 20 }) || expiries.contains(where: { t.start >= $0 && t.start <= $0 + 20 })
+            else { return false }
+            let line = lines[stream[from].line], next = to + 1 < stream.count && stream[to + 1].line == stream[to].line ? self[stream[to + 1]] : nil
+            if let next, next.role == .word, !Self.closings.contains(next.key) { return false }
+            return line.tokens.filter { $0.role == .word && !Self.closings.contains($0.key) }.count <= 2
+        }
+
+        /// Whether these digits are what a word such as "CVV" speaks of: a few words after it, right before "is the
+        /// CVV", or a short line in the seconds after it was said.
+        private func answers(_ stream: [At], _ from: Int, _ to: Int, _ cues: (Line) -> [Int]) -> Bool {
+            let a = stream[from], b = stream[to], line = lines[a.line], own = cues(line)
+            func between(_ cue: Int) -> Bool {
+                let part = (cue + 1)..<a.token
+                // A number that was hidden in between was the answer.
+                return part.filter { line.tokens[$0].role == .word }.count <= 4
+                    && !part.contains { codes.contains(At(line: a.line, token: $0)) || line.tokens[$0].role == .hidden(.code) }
+            }
+            if own.contains(where: { $0 < a.token && between($0) }) { return true }
+            if a.line == b.line, b.token + 1 < line.tokens.count, ["is", "was", "as", "for"].contains(line.tokens[b.token + 1].key),
+               own.contains(where: { $0 > b.token && $0 <= b.token + 5 }) { return true }
+            guard line.tokens.filter({ $0.role == .word }).count <= 3 else { return false }
+            let time = self[a].start
+            return lines.indices.contains { $0 != a.line && lines[$0].start <= time && lines[$0].end >= time - 15 && !cues(lines[$0]).isEmpty }
+        }
+
         private mutating func hideNamedCodes(_ stream: [At]) {
-            for run in runs(stream) where (3...4).contains(digits(stream, run).count) {
-                guard isNamed(at: stream[run[0]], reach: 15, Self.speaksOfCode) else { continue }
-                hide(stream, run[0], run[run.count - 1], .code)
+            for run in runs(stream) {
+                for i in run.indices {
+                    guard let end = endOfCode(stream, run, i), answers(stream, run[i], run[end], Self.codeCues) else { continue }
+                    hide(stream, run[i], run[end], .code)
+                    break
+                }
             }
         }
     }

@@ -53,7 +53,10 @@ public struct LiveTranscript: Codable, Equatable, Sendable {
     public var names: [String: String] = [:]
 
     /// "Hide sensitive numbers". Not saved: the reader of the file gets the lines as they are.
-    public var hidesNumbers = false
+    public var hidesNumbers = false {
+        // What was heard before is old once a line goes on without it.
+        didSet { if hidesNumbers != oldValue { heard = [:] } }
+    }
     /// The newest lines as they were heard, by line ID, in memory only. A number goes on in the next turn, and a draft
     /// that was hidden comes again in clear, so each look starts from what was heard.
     private var heard: [String: String] = [:]

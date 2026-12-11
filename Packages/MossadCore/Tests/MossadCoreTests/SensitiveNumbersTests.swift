@@ -200,3 +200,64 @@ extension SensitiveNumbersTests {
         XCTAssertNil(out.words, "Words that do not fit the line could still hold the digits")
     }
 }
+
+/// What a review of the first version found.
+extension SensitiveNumbersTests {
+    func testTheDateAndTheCodeInOneBreathAfterTheCardAreHidden() {
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111, 11 27, 123.", at: 0)), ["[card number], [expiry date], [security code]."])
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111", at: 0), say("one one two seven, one two three", at: 4)),
+                       ["[card number]", "[expiry date], [security code]"])
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111 expires 11 27 123", at: 0)), ["[card number] expires [expiry date] [security code]"])
+    }
+
+    func testTheCodeBeforeAPostalCodeIsHidden() {
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111, 123, 46567", at: 0)), ["[card number], [security code], 46567"])
+    }
+
+    func testAMonthInWordsIsHidden() {
+        for month in ["May", "Nov", "Sept", "November"] {
+            XCTAssertEqual(hidden(say("4111 1111 1111 1111, expires \(month) 27", at: 0)), ["[card number], expires [expiry date]"])
+            XCTAssertEqual(hidden(say("4111 1111 1111 1111, \(month) 2027, 123", at: 0)), ["[card number], [expiry date], [security code]"])
+        }
+        let text = "We may 27 times a year ship on May 27 to them."
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111", at: 0), say(text, at: 10)), ["[card number]", text])
+    }
+
+    func testASocialWithOtherDigitsNextToItIsHidden() {
+        XCTAssertEqual(hidden(say("My social security number is 078 05 1120. Okay, one second.", at: 0)),
+                       ["My social security number is [Social Security number]. Okay, one second."])
+        XCTAssertEqual(hidden(say("My social is oh, 078 05 1120", at: 0)), ["My social is oh, [Social Security number]"])
+        XCTAssertEqual(hidden(say("My social security number is 078 05 1120, 078 05 1120", at: 0)).first?.contains("1120"), false)
+        XCTAssertEqual(hidden(say("My social security number is zero seven eight zero five one one two zero okay one second", at: 0)).first?.contains("eight"), false)
+        XCTAssertEqual(hidden(say("The last four of my social are 1120, okay, one second", at: 0)),
+                       ["The last four of my social are [Social Security number], okay, one second"])
+    }
+
+    func testAPhoneNumberAfterASocialStays() {
+        XCTAssertEqual(hidden(say("My social security number is 078 05 1120.", at: 0), say("My phone is 260 555 0142.", at: 8)),
+                       ["My social security number is [Social Security number].", "My phone is 260 555 0142."])
+    }
+
+    func testNumbersThatDoNotAnswerStay() {
+        for text in ["The security code review is planned for 2027, and we have 350 tests.", "Security code changes in 2027."] {
+            XCTAssertEqual(hidden(say(text, at: 0)), [text])
+        }
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111", at: 0), say("And your order number is 4512, with 350 chairs.", at: 9)),
+                       ["[card number]", "And your order number is 4512, with 350 chairs."])
+        XCTAssertEqual(hidden(say("The code is 123, and the order has 350 chairs. The CVV is 123.", at: 0)),
+                       ["The code is 123, and the order has 350 chairs. The CVV is [security code]."])
+    }
+
+    func testTheCodeBeforeItsNameIsHidden() {
+        XCTAssertEqual(hidden(say("123 is the security code", at: 0)), ["[security code] is the security code"])
+    }
+
+    func testOtherMarksInANumber() {
+        XCTAssertEqual(hidden(say("Card #4111 1111 1111 1111", at: 0)), ["Card #[card number]"])
+        for mark in ["\u{2013}", "\u{2011}", ".", ",", "_"] {
+            XCTAssertEqual(SensitiveNumbers.hide("Pay " + ["4111", "1111", "1111", "1111"].joined(separator: mark)).text, "Pay [card number]")
+        }
+        XCTAssertEqual(SensitiveNumbers.hide("SSN 078\u{2013}05\u{2013}1120").text, "SSN [Social Security number]")
+        for text in ["4,111,111,111,111,111 atoms", "Host 192.168.1.1", "Issue #4512 and 1234.56"] { XCTAssertEqual(SensitiveNumbers.hide(text).text, text) }
+    }
+}

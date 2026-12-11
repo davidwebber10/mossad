@@ -139,6 +139,49 @@ final class SensitivePipelineTests: XCTestCase {
         XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
     }
 
+    /// The copy for Undo is a file too, and Undo puts it back into the note.
+    func testTheCopyForUndoAndTheUndoHaveNoNumber() async throws {
+        let dir = try makeCall()
+        await pipeline(hides: false).process("a")
+        var r = try CallRecord.load(from: dir)
+        r.summary = "The card is 4111 1111 1111 1111."
+        try r.save(to: dir)
+        let p = pipeline()
+        _ = await p.transcribeAgain("a", speakers: nil)
+        XCTAssertTrue(Pipeline.hasPreviousTranscript(dir))
+        XCTAssertFalse(try texts(in: dir).contains("1111"))
+        let back = await p.restorePreviousTranscript("a")
+        XCTAssertTrue(back)
+        XCTAssertFalse(try texts(in: dir).contains("1111"))
+        XCTAssertEqual(try CallRecord.load(from: dir).summary, "The card is [card number].")
+    }
+
+    /// The backup has the recording with the number: the record gives it up, so the new recording goes up in its place.
+    func testABackedUpRecordingIsMadeNewAndSentAgain() async throws {
+        let dir = try makeCall()
+        let first = pipeline(hides: false)
+        await first.process("a")
+        let object = ArchivedObject(key: "a.m4a", kind: .bucket)
+        await first.setArchived(callID: "a", object, size: 1234)
+        _ = await pipeline().transcribeAgain("a", speakers: nil)
+        let r = try CallRecord.load(from: dir)
+        XCTAssertEqual(r.status, .written)
+        XCTAssertNil(r.cloudKey)
+        XCTAssertNil(r.cloudSize)
+        XCTAssertEqual(r.cloudLeftovers, [object])
+        XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
+    }
+
+    /// With one track gone, a new recording would lose that side.
+    func testARecordingThatCannotBeMadeWholeStays() async throws {
+        let dir = try makeCall()
+        await pipeline(hides: false).process("a")
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("them.caf"))
+        let before = try Data(contentsOf: Recording.url(in: dir))
+        _ = await pipeline().transcribeAgain("a", speakers: nil)
+        XCTAssertEqual(try Data(contentsOf: Recording.url(in: dir)), before)
+    }
+
     func testGeminiNotesAreFiltered() async throws {
         var r = CallRecord(id: "g", platform: .meet, bundleID: "", start: start, end: start.addingTimeInterval(1800), status: .identified)
         r.source = CallRecord.geminiNotesSource
