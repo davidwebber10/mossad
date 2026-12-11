@@ -805,7 +805,7 @@ public actor Pipeline {
         let them = dir.appendingPathComponent(Track.them.fileName)
         let meWords = try meResult.get(), themWords = try themResult.get()
         if configuration.hidesNumbers {
-            await silenceRecording(of: r, SensitiveNumbers.spans(in: meWords + themWords), in: dir)
+            try await silenceRecording(of: r, SensitiveNumbers.spans(in: meWords + themWords), in: dir)
             carryOwnerEdits(into: &r, dir: dir)
         }
         let plan = await clearance(r.id, .trackJoin)
@@ -831,13 +831,16 @@ public actor Pipeline {
     /// A recording from before (a meeting that is transcribed again) still says the number, here and in the backup.
     /// The recording itself goes silent there: the tracks may not have all of its sound. Without the backup mark, the
     /// next pass sends it in the old one's place.
-    private func silenceRecording(of r: CallRecord, _ spans: [ClosedRange<TimeInterval>], in dir: URL) async {
+    private func silenceRecording(of r: CallRecord, _ spans: [ClosedRange<TimeInterval>], in dir: URL) async throws {
         let fm = FileManager.default, archived = r.archived, url = Recording.url(in: dir)
         guard !spans.isEmpty, archived != nil || fm.fileExists(atPath: url.path) else { return }
         if fm.fileExists(atPath: url.path) {
-            do {
-                try await runHeavy(r.id, .trackJoin, await clearance(r.id, .trackJoin)) { try Recording.silence(spans, in: dir) }
-            } catch { return Log.error("The recording of \(r.id) still has a hidden number: \(error)") }
+            // A file that cannot be read plays no number, and no later try would read it.
+            guard (try? AVAudioFile(forReading: url)) != nil else { return Log.error("The recording of \(r.id) cannot be read, so nothing was silenced in it") }
+            let plan = await clearance(r.id, .trackJoin)
+            do { try await runHeavy(r.id, .trackJoin, plan) { try Recording.silence(spans, in: dir) } } catch is CancellationError {
+                throw CancellationError()
+            } catch { throw HiddenAudio.NotSilenced(underlying: error.localizedDescription) }
         } else {
             // Only in the backup: the write step makes a new one, when the tracks surely have all of it. A joined
             // meeting's tracks can be silent for a part that was only a recording.

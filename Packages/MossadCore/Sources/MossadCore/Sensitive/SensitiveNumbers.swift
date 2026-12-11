@@ -244,7 +244,11 @@ extension SensitiveNumbers {
                 while j < text.endIndex, !text[j].isWhitespace {
                     // A label with its space is one word, as it is in the words of the line, also in "#[card number]".
                     let label = text[j] == "[" ? SensitiveKind.allCases.first { text[j...].hasPrefix($0.label) } : nil
+                    let mark = text[j]
                     j = text.index(j, offsetBy: label?.label.count ?? 1)
+                    // "SSN:078-05-1120" on a screen is a name and a number. Spoken words keep their own places.
+                    if words == nil, j < text.endIndex, (":=|".contains(mark) && (text[j].isNumber || "\"'".contains(text[j])) && text[i..<j].contains(where: \.isLetter))
+                        || (mark == "," && text[j] == "\"") { break }
                 }
                 ranges.append(i..<j)
                 i = j
@@ -252,8 +256,10 @@ extension SensitiveNumbers {
             // Word times only when the words are the line's own; else the place in the line gives a time.
             let timed = words.flatMap { w in w.count == ranges.count && zip(w, ranges).allSatisfy { $0.text == text[$1] } ? w : nil }
             let step = ranges.isEmpty ? 0 : max(0, end - start) / Double(ranges.count)
+            var read = ranges.map { Self.read(text, $0) }
+            joinSpoken(&read)
             return ranges.enumerated().map { n, r in
-                let (core, role, key) = read(text, r)
+                let (core, role, key) = read[n]
                 return Token(range: r, core: core, role: role, key: key, start: timed?[n].start ?? start + step * Double(n),
                              end: timed?[n].end ?? start + step * Double(n + 1))
             }
@@ -261,6 +267,25 @@ extension SensitiveNumbers {
 
         private static let spoken = ["zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
                                      "seven": "7", "eight": "8", "nine": "9"]
+        private static let tens = ["ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14", "fifteen": "15", "sixteen": "16",
+                                   "seventeen": "17", "eighteen": "18", "nineteen": "19", "twenty": "20", "thirty": "30", "forty": "40", "fifty": "50",
+                                   "sixty": "60", "seventy": "70", "eighty": "80", "ninety": "90"]
+
+        /// "double one" is 1 1, "triple one" is 1 1 1, "twenty seven" is 2 7: the first word gets the digits that the
+        /// next one does not have.
+        private static func joinSpoken(_ read: inout [(core: Range<String.Index>, role: Token.Role, key: String)]) {
+            for i in read.indices.dropLast() {
+                guard case .digits(let next) = read[i + 1].role, next.count == 1 else { continue }
+                switch read[i].key {
+                case "double": read[i].role = .digits(next)
+                case "triple": read[i].role = .digits(next + next)
+                case "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety":
+                    if next != "0", let ten = tens[read[i].key] { read[i].role = .digits(String(ten.prefix(1))) }
+                default: break
+                }
+            }
+        }
+
         private static let fillers: Set<String> = ["uh", "um", "er", "ah", "mm", "and", "then", "okay", "ok", "so", "dash", "space", "hyphen", "yeah"]
         /// What stands between the groups of one number, next to "-".
         private static let joints: Set<Character> = ["\u{2010}", "\u{2011}", "\u{2012}", "\u{2013}", "\u{2014}", "\u{2212}", ".", ",", "_", "\u{B7}"]
@@ -283,7 +308,10 @@ extension SensitiveNumbers {
             func isPart(_ c: Character) -> Bool { c.isLetter || c.isNumber }
             guard let first = s.firstIndex(where: isPart), let last = s.lastIndex(where: isPart) else { return (r, .filler, "") }
             let core = first..<text.index(after: last), c = text[core], key = c.lowercased()
-            if let d = spoken[key] { return (core, .digits(d), key) }
+            if let d = spoken[key] ?? tens[key] { return (core, .digits(d), key) }
+            // "twenty-seven".
+            let pair = key.split(separator: "-").map(String.init)
+            if pair.count == 2, let ten = tens[pair[0]], ten.hasSuffix("0"), let one = spoken[pair[1]], one != "0" { return (core, .digits(String(ten.prefix(1)) + one), key) }
             if fillers.contains(key) { return (core, .filler, key) }
             if months.contains(key) { return (core, .month, key) }
             guard c.contains(where: \.isNumber) else { return (core, .word, key) }
@@ -355,7 +383,7 @@ extension SensitiveNumbers {
         /// When each code was said: a code that was asked for and given is not asked for any more.
         private var codeTimes: [TimeInterval] = []
         /// When each card number was said, also one that was hidden before.
-        private var cards: [(time: ClosedRange<TimeInterval>, track: Track)] = []
+        private var cards: [(time: ClosedRange<TimeInterval>, voice: String)] = []
         /// When each expiry date was said: a date that was asked for and given is not asked for any more.
         private var expiries: [TimeInterval] = []
 
@@ -371,16 +399,25 @@ extension SensitiveNumbers {
             guard lines.contains(where: { $0.tokens.contains { $0.digits != nil || $0.role == .monthYear } }) else { return }
             for line in lines {
                 for t in line.tokens {
-                    if t.role == .hidden(.card) { cards.append((t.start...max(t.start, t.end), line.track)) }
+                    if t.role == .hidden(.card) { cards.append((t.start...max(t.start, t.end), Self.voice(line))) }
                     if t.role == .hidden(.expiry) { expiries.append(t.start) }
                     if t.role == .hidden(.code) { codeTimes.append(t.start) }
                 }
             }
             // By voice first; then by track, for a number whose halves got two voices.
-            let voices = streams { "\($0.track.rawValue):\($0.label)" }
+            let voices = streams(Self.voice)
             let tracks = isText ? [] : streams { $0.track.rawValue }
             for s in voices + tracks { hideCards(s) }
             for s in voices + tracks { hideSocial(s) }
+            if !isText {
+                for s in voices {
+                    hideBroken(s, .card, named: Self.speaksOfCard) { g in
+                        let all = g.joined()
+                        return SensitiveNumbers.isCardForm(all) && SensitiveNumbers.passesCheckDigit(all)
+                    }
+                    hideBroken(s, .socialSecurity, named: Self.speaksOfSocial) { $0.map(\.count) == [3, 2, 4] }
+                }
+            }
             for s in voices { hideNearCards(s) }
             for s in voices { hideNamedCodes(s, inSentences: false) }
             // After all the sure ones, so a question that has its answer takes no other number.
@@ -388,6 +425,8 @@ extension SensitiveNumbers {
         }
 
         // MARK: Reading
+
+        private static func voice(_ l: Line) -> String { "\(l.track.rawValue):\(l.label)" }
 
         private func streams(_ key: (Line) -> String) -> [[At]] {
             let groups = Dictionary(grouping: lines.indices, by: { key(lines[$0]) })
@@ -482,7 +521,7 @@ extension SensitiveNumbers {
             if kind == .code { codes.formUnion(places) }
             kinds[kind, default: 0] += 1
             let start = self[stream[from]].start
-            if kind == .card { cards.append((start...max(start, self[stream[to]].end), lines[stream[from].line].track)) }
+            if kind == .card { cards.append((start...max(start, self[stream[to]].end), Self.voice(lines[stream[from].line]))) }
             if kind == .expiry { expiries.append(start) }
             if kind == .code { codeTimes.append(start) }
         }
@@ -503,12 +542,57 @@ extension SensitiveNumbers {
                         i = end + 1
                     } else { i += 1 }
                 }
-                // One digit heard wrong: the check fails, but the talk is of a card.
+                // One digit heard wrong: the check fails, but the talk is of a card. First the part with a card's form:
+                // the date, the code, or an "oh" can stand next to it.
+                if !found, isNamed(at: stream[run[0]], reach: SensitiveNumbers.cueReach, Self.speaksOfCard), let part = cardForm(stream, run) {
+                    hide(stream, run[part.lowerBound], run[part.upperBound], .card)
+                    found = true
+                }
                 let count = digits(stream, run).count
                 if !found, (13...24).contains(count), let first = digits(stream, run).first, "3456".contains(first),
                    isNamed(at: stream[run[0]], reach: SensitiveNumbers.cueReach, Self.speaksOfCard) {
                     hide(stream, run[0], run[run.count - 1], .card)
                 }
+            }
+        }
+
+        /// The first groups in a row with the first digits and the length of a card.
+        private func cardForm(_ stream: [At], _ run: [Int]) -> ClosedRange<Int>? {
+            for i in run.indices {
+                var all = "", ends: [Int: Int] = [:]
+                for j in i..<run.count {
+                    all += self[stream[run[j]]].digits ?? ""
+                    guard all.count <= 19 else { break }
+                    if SensitiveNumbers.isCardForm(all) { ends[all.count] = j }
+                }
+                if let end = [16, 15, 14, 19, 18, 17, 13].lazy.compactMap({ ends[$0] }).first { return i...end }
+            }
+            return nil
+        }
+
+        /// A number with other words in it: "4111 1111, did you get that? 1111 1111". Only when the talk is of one, and
+        /// the digits are surely it.
+        private mutating func hideBroken(_ stream: [At], _ kind: SensitiveKind, named: (Line) -> Bool, isWhole: ([String]) -> Bool) {
+            let runs = runs(stream)
+            var i = 0
+            search: while i < runs.count {
+                var groups: [String] = []
+                for j in i..<runs.count {
+                    if j > i {
+                        let before = runs[j - 1].last!, next = runs[j][0]
+                        let between = stream[(before + 1)..<next]
+                        guard self[stream[next]].start - self[stream[before]].end <= SensitiveNumbers.maxPause,
+                              between.allSatisfy({ !taken.contains($0) && self[$0].role != .otherNumber }), between.filter({ self[$0].role == .word }).count <= 6 else { break }
+                    }
+                    groups += runs[j].map { self[stream[$0]].digits ?? "" }
+                    guard groups.reduce(0, { $0 + $1.count }) <= 19 else { break }
+                    if j > i, isWhole(groups), isNamed(at: stream[runs[i][0]], reach: SensitiveNumbers.cueReach, named) {
+                        for part in runs[i...j] { hide(stream, part[0], part[part.count - 1], kind) }
+                        i = j + 1
+                        continue search
+                    }
+                }
+                i += 1
             }
         }
 
@@ -570,8 +654,8 @@ extension SensitiveNumbers {
         private mutating func hideNearCards(_ stream: [At]) {
             guard !cards.isEmpty else { return }
             let cards = cards
-            let track = stream.first.map { lines[$0.line].track }
-            func during(_ t: Token) -> Bool { cards.contains { $0.track != track && t.end >= $0.time.lowerBound - 2 && t.start <= $0.time.upperBound + 2 } }
+            let voice = stream.first.map { Self.voice(lines[$0.line]) }
+            func during(_ t: Token) -> Bool { cards.contains { $0.voice != voice && t.end >= $0.time.lowerBound - 2 && t.start <= $0.time.upperBound + 2 } }
             func after(_ t: Token) -> Bool {
                 cards.contains { t.start >= $0.time.lowerBound && t.start <= $0.time.upperBound + SensitiveNumbers.afterCard }
             }
@@ -588,7 +672,8 @@ extension SensitiveNumbers {
             for run in runs(stream) {
                 let first = run[0], last = run[run.count - 1], t = self[stream[first]], all = digits(stream, run)
                 guard after(t) || during(t) else { continue }
-                if !isText, all.count >= 4, during(t), during(self[stream[last]]), run.count > 1 || all.count > 4 {
+                // Also one group, with "got it" after it: the other side repeats the number as it is read.
+                if !isText, all.count >= 4, during(t), during(self[stream[last]]) {
                     hide(stream, first, last, .card)
                     continue
                 }

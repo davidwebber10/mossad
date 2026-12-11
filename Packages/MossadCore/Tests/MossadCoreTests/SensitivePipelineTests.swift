@@ -187,6 +187,22 @@ final class SensitivePipelineTests: XCTestCase {
         XCTAssertEqual(Double(try AVAudioFile(forReading: Recording.url(in: dir)).length), Double(length), accuracy: 3200)
     }
 
+    /// A recording that cannot be written again (a full disk) is tried again: the note must not say that it is done.
+    func testARecordingThatCannotBeSilencedIsTriedAgain() async throws {
+        let dir = try makeCall()
+        await pipeline(hides: false).process("a")
+        // A folder in the way of the new file.
+        let temp = dir.appendingPathComponent("recording.partial.m4a")
+        try FileManager.default.createDirectory(at: temp.appendingPathComponent("x"), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: temp.path)
+        _ = await pipeline().transcribeAgain("a", speakers: nil)
+        XCTAssertNotEqual(try CallRecord.load(from: dir).status, .written)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: temp.path)
+        await pipeline().retry("a")
+        XCTAssertEqual(try CallRecord.load(from: dir).status, .written)
+        XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
+    }
+
     /// The tracks of a joined meeting can be silent for a part whose sound is only in the backup.
     func testAJoinedMeetingKeepsItsOnlyBackup() async throws {
         let dir = try makeCall()

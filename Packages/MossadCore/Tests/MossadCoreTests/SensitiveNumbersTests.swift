@@ -285,4 +285,44 @@ extension SensitiveNumbersTests {
         XCTAssertEqual(twice.map(\.text), ["Card #[card number]", "[security code]"])
         XCTAssertNotNil(twice[0].words)
     }
+
+    func testALabelWithNoSpaceBeforeTheNumber() {
+        XCTAssertEqual(SensitiveNumbers.hide("SSN:078-05-1120").text, "SSN:[Social Security number]")
+        XCTAssertEqual(SensitiveNumbers.hide("SSN=078051120").text, "SSN=[Social Security number]")
+        XCTAssertEqual(SensitiveNumbers.hide("Card:4111 1111 1111 1111 CVV:123").text, "Card:[card number] CVV:[security code]")
+        XCTAssertEqual(SensitiveNumbers.hide(#"{"card":"4111111111111111","n":5}"#).text, #"{"card":"[card number]","n":5}"#)
+    }
+
+    func testACardHeardWrongWithOtherDigitsNextToIt() {
+        XCTAssertEqual(hidden(say("What is the card number?", at: 0, .them), say("Oh, 4111 1111 1111 1112.", at: 3)).last, "Oh, [card number].")
+        XCTAssertEqual(hidden(say("My card is 4111 1111 1111 1112, 11 27, 123, 46567", at: 0)), ["My card is [card number], [expiry date], [security code], 46567"])
+    }
+
+    func testWordsInTheMiddleOfANumber() {
+        XCTAssertEqual(hidden(say("My card is 4111 1111, did you get that? 1111 1111.", at: 0)), ["My card is [card number], did you get that? [card number]."])
+        XCTAssertEqual(hidden(say("My social is 078, let me see, 05 1120.", at: 0)), ["My social is [Social Security number], let me see, [Social Security number]."])
+        let text = "The card has 4111 points, and 1111 more, then 1111 and 1112 left."
+        XCTAssertEqual(hidden(say(text, at: 0)), [text])
+    }
+
+    func testTheOtherSideRepeatsEachGroup() {
+        for (track, label) in [(Track.them, "A"), (.me, "B")] {
+            var lines: [Utterance] = []
+            for (i, group) in ["4111", "1111", "1111", "1111"].enumerated() {
+                lines.append(say(group, at: Double(i) * 4))
+                lines.append(say(group + ", got it.", at: Double(i) * 4 + 1.5, track, label))
+            }
+            let out = SensitiveNumbers.hide(lines).utterances.map(\.text).joined(separator: " ")
+            XCTAssertFalse(out.contains("1111") || out.contains("4111"), out)
+        }
+    }
+
+    func testDoubleTripleAndTens() {
+        XCTAssertEqual(hidden(say("My card is four one double one, triple one one, one one one one, one one one one", at: 0)), ["My card is [card number]"])
+        XCTAssertEqual(hidden(say("My card is four double 1 1 1111 1111 1111", at: 0)), ["My card is [card number]"])
+        XCTAssertEqual(hidden(say("The last four of my social are eleven twenty", at: 0)), ["The last four of my social are [Social Security number]"])
+        XCTAssertEqual(hidden(say("4111 1111 1111 1111 expires eleven twenty-seven", at: 0)), ["[card number] expires [expiry date]"])
+        let text = "We double the order, twenty chairs and eleven tables."
+        XCTAssertEqual(hidden(say(text, at: 0)), [text])
+    }
 }
