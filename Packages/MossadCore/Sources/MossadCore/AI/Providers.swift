@@ -148,10 +148,11 @@ public enum TranscriptionProvider: String, CaseIterable, Sendable, Identifiable 
         }
     }
 
-    public func transcriber(model: String, apiKey: String, usage: UsageLog?) -> Transcribing {
+    /// `hidesNumbers` is AssemblyAI's own filter; the other providers ignore it.
+    public func transcriber(model: String, apiKey: String, usage: UsageLog?, hidesNumbers: Bool = false) -> Transcribing {
         let model = model.isEmpty ? (models.first?.id ?? "") : model
         return switch self {
-        case .assemblyai: AssemblyAIClient(apiKey: apiKey, model: AssemblyAIModel.known(model), usage: usage)
+        case .assemblyai: AssemblyAIClient(apiKey: apiKey, model: AssemblyAIModel.known(model), usage: usage, hidesNumbers: hidesNumbers)
         case .deepgram: DeepgramTranscriber(apiKey: apiKey, model: model, usage: usage)
         case .elevenlabs: ElevenLabsTranscriber(apiKey: apiKey, model: model, usage: usage)
         case .openai: OpenAITranscriber(apiKey: apiKey, model: model, usage: usage)

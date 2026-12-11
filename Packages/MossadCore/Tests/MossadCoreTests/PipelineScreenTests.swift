@@ -14,6 +14,9 @@ final class FakeScreenReader: ScreenTextReading, @unchecked Sendable {
     var onRead: (@Sendable (String) -> Void)?
     /// Files that cannot be read, as when Vision fails.
     var unreadable: Set<String> = []
+    /// The text and the words of a file that is a real picture.
+    var texts: [String: String] = [:]
+    var words: [ScreenWord]?
 
     func read(_ url: URL) -> (text: String, words: [ScreenWord])? {
         lock.withLock {
@@ -22,8 +25,8 @@ final class FakeScreenReader: ScreenTextReading, @unchecked Sendable {
         }
         if let hook = lock.withLock({ onRead }) { hook(url.lastPathComponent) }
         if unreadable.contains(url.lastPathComponent) { return nil }
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return (text, [ScreenWord(text: text, x: 0.1, y: 0.1, width: 0.5, height: 0.05)])
+        guard let text = texts[url.lastPathComponent] ?? (try? String(contentsOf: url, encoding: .utf8)) else { return nil }
+        return (text, words ?? [ScreenWord(text: text, x: 0.1, y: 0.1, width: 0.5, height: 0.05)])
     }
 }
 

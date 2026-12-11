@@ -127,7 +127,7 @@ public actor ProfileWorker {
         let archive = services.archive
         pipeline = Pipeline(paths: paths, transcriber: services.transcriber, library: library, embeddings: services.embeddings,
                             calendar: calendar, summarizer: services.summarizer, notify: { _ in }, now: now,
-                            ownerName: settings.ownerName, voiceFingerprints: settings.voiceFingerprints,
+                            ownerName: settings.ownerName, voiceFingerprints: settings.voiceFingerprints, hidesNumbers: settings.hidesNumbers,
                             onStep: { _ in Self.writeStatus(paths: paths, settings: settings, key: key, failures: failures, now: now()) },
                             titles: { OrgChart.titleLines(for: $0, paths: paths, library: library) },
                             onDiscard: { record in Self.forget(record, paths: paths, archive: archive) },

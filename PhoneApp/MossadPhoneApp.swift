@@ -12,6 +12,7 @@ struct MossadPhoneApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        WebCache.turnOff(removing: WebCache.folder)
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
     }
 
