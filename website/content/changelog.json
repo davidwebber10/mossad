@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.30.0",
+      "date": "2026-12-14",
+      "notes": [
+        "Mossad hides card numbers, Social Security numbers, security codes, and secret keys that are said or shown in a call. They become a label such as [card number] in the transcript before the notes are made, and those seconds go silent in the saved recording. Turn it off in Settings > Recording."
+      ]
+    },
+    {
       "version": "2.29.7",
       "date": "2026-12-10",
       "notes": [
