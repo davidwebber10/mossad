@@ -553,6 +553,8 @@ final class AppController: ObservableObject {
     @AppStorage("ownerName") var ownerName = NSFullUserName()
     @AppStorage("organization") var organization = ""
     @AppStorage("voiceFingerprints") var voiceFingerprints = true
+    @AppStorage(ServiceSettings.hidesNumbersKey) var hidesNumbers = true
+    @AppStorage(ServiceSettings.assemblyAIHidesKey) var assemblyAIHides = false
     /// The provider and model for each job. Keys stay in the Keychain; these names are not secret.
     @AppStorage("transcriptionProvider") var transcriptionProvider = TranscriptionProvider.assemblyai
     @AppStorage("transcriptionModel") var transcriptionModel = ""
@@ -1189,6 +1191,7 @@ final class AppController: ObservableObject {
         refreshLatestModels()
         updateSharedAIKey()
         updateSharedServer()
+        live.hidesNumbers = hidesNumbers
         let owner = ownerName.trimmingCharacters(in: .whitespaces).isEmpty ? NSFullUserName() : ownerName
         // A new name in Settings renames the owner as a person. The old name stays one of the owner's names, so the
         // owner's lines in old meetings are still the owner's.
@@ -1203,13 +1206,13 @@ final class AppController: ObservableObject {
         let notifier = notifier
         if let pipeline {
             pipeline.configure(Pipeline.Configuration(transcriber: transcriber, summarizer: summarizer, ownerName: owner,
-                                                      voiceFingerprints: voiceFingerprints))
+                                                      voiceFingerprints: voiceFingerprints, hidesNumbers: hidesNumbers))
             return
         }
         pipeline = Pipeline(paths: paths, transcriber: transcriber, library: library, embeddings: embeddings,
                             calendar: calendar, summarizer: summarizer, notify: { record in
                                 Task { @MainActor in notifier.postNewVoices(record) }
-                            }, ownerName: owner, voiceFingerprints: voiceFingerprints,
+                            }, ownerName: owner, voiceFingerprints: voiceFingerprints, hidesNumbers: hidesNumbers,
                             onStep: { [weak self] record in
                                 Task { @MainActor in self?.update(record) }
                             },
@@ -2527,6 +2530,12 @@ final class LiveTranscriptModel: ObservableObject {
 
     var snapshot: LiveTranscript { pending }
 
+    /// "Hide sensitive numbers". A change during a call counts from the next line.
+    var hidesNumbers: Bool {
+        get { pending.hidesNumbers }
+        set { pending.hidesNumbers = newValue }
+    }
+
     func newSession() { pending.newSession() }
 
     /// A saved transcript, shown as is: for a preview's screenshots.
@@ -2588,7 +2597,7 @@ final class LiveTranscriptModel: ObservableObject {
     }
 
     func reset() {
-        pending = LiveTranscript()
+        pending.reset()
         transcript = pending
         visibleLines = []
         echoMemo = LiveTranscript.EchoMemo()

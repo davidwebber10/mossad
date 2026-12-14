@@ -15,6 +15,23 @@ public struct ScreenWord: Codable, Equatable, Sendable {
         self.width = width
         self.height = height
     }
+
+    /// The words that spell `text` one after the other, each time it is there, whatever marks and spaces are between.
+    static func places(of text: String, in words: [ScreenWord]) -> Set<Int> {
+        func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let target = plain(text), parts = words.map { plain($0.text) }
+        guard !target.isEmpty else { return [] }
+        var out: Set<Int> = []
+        for i in parts.indices where !parts[i].isEmpty {
+            var rest = target[...], j = i
+            while j < parts.count, rest.hasPrefix(parts[j]), !rest.isEmpty {
+                rest = rest.dropFirst(parts[j].count)
+                j += 1
+            }
+            if rest.isEmpty { out.formUnion(i..<j) }
+        }
+        return out
+    }
 }
 
 /// A moment the capture of the shared screen stopped having a live picture (`paused`), or had one again.

@@ -231,6 +231,26 @@
           "icon": "arrow.triangle.2.circlepath",
           "comingSoon": false,
           "sources": ["Packages/MossadCore/Sources/MossadCore/Pipeline/Pipeline.swift", "App/TranscribeAgainSheet.swift"]
+        },
+        {
+          "id": "sensitive-numbers",
+          "title": "Card numbers stay out",
+          "body": "A card number that someone says or shows becomes a label in the transcript, before the notes are made.",
+          "details": [
+            "Also Social Security numbers, security codes, and secret keys",
+            "Those seconds go silent in the saved recording",
+            "AssemblyAI's own filter can also hide passwords, for a small extra cost",
+            "No filter finds everything, and your transcription provider still hears the call"
+          ],
+          "icon": "creditcard",
+          "comingSoon": false,
+          "sources": [
+            "Packages/MossadCore/Sources/MossadCore/Sensitive/SensitiveNumbers.swift",
+            "Packages/MossadCore/Sources/MossadCore/Sensitive/HiddenAudio.swift",
+            "Packages/MossadCore/Sources/MossadCore/Pipeline/Pipeline.swift",
+            "Packages/MossadCore/Sources/MossadCore/Transcription/AssemblyAIClient.swift",
+            "App/SettingsRecording.swift"
+          ]
         }
       ]
     },

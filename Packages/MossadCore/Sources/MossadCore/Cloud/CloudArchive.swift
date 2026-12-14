@@ -332,4 +332,12 @@ extension CallRecord {
         // which server is then not known, so the copy is not trusted and the recording is sent again.
         return ArchivedObject(key: key, kind: ServerArchive.name(of: key) != nil ? .server : .bucket, server: cloudServer)
     }
+
+    mutating func clearArchived() {
+        cloudKey = nil
+        cloudSize = nil
+        cloudBackend = nil
+        cloudServer = nil
+        cloudHash = nil
+    }
 }

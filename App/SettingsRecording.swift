@@ -20,6 +20,16 @@ struct RecordingSettings: View {
                 SettingsSwitchRow(title: "Live transcript while recording", detail: Pricing.liveTranscriptNote, isOn: $controller.liveTranscriptEnabled)
                     .help("Shows what is said as the call runs, with AssemblyAI streaming. AssemblyAI bills the time a call records with this on. The note still uses the full transcription after the call.")
             }
+            SettingsGroup(label: "Sensitive numbers", footer: "Mossad looks for card numbers with their dates and codes, Social Security numbers, and secret keys. No filter finds everything, and the transcription provider still hears the call.") {
+                SettingsSwitchRow(title: "Hide sensitive numbers",
+                                  detail: "Puts a label such as [card number] in the transcript before it is saved or sent for the notes, and makes those seconds silent in the saved recording.",
+                                  isOn: $controller.hidesNumbers)
+                    .onChange(of: controller.hidesNumbers) { _, _ in controller.rebuildPipeline() }
+                if controller.hidesNumbers, controller.transcriptionProvider == .assemblyai {
+                    SettingsSwitchRow(title: "Also use AssemblyAI's filter", detail: Pricing.assemblyAIHidesNote, isOn: $controller.assemblyAIHides)
+                        .onChange(of: controller.assemblyAIHides) { _, _ in controller.rebuildPipeline() }
+                }
+            }
             if !Rehearsal.isOn {
                 SettingsGroup(label: "Shared screens", footer: "Mossad keeps frames of the meeting window only, when its picture changes, and reads their text on this Mac. The frames stay on this Mac. Get consent before you capture what other people share. macOS shows its screen recording mark during a call.") {
                     SettingsSwitchRow(title: "Capture shared screens",

@@ -566,22 +566,7 @@ final class HeldPixels: HeldPicture {
                                   space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { return false }
-        // Written beside the final name and moved, so a reader never sees half a picture.
-        let temp = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".tmp")
-        guard let destination = CGImageDestinationCreateWithURL(temp as CFURL, UTType.heic.identifier as CFString, 1, nil) else { return false }
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: Self.quality] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: temp)
-            return false
-        }
-        do {
-            try? FileManager.default.removeItem(at: url)
-            try FileManager.default.moveItem(at: temp, to: url)
-            return true
-        } catch {
-            try? FileManager.default.removeItem(at: temp)
-            return false
-        }
+        return FrameImage.writeHEIC(image, to: url, quality: Self.quality)
     }
 }
 #endif

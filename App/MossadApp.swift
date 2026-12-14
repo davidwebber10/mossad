@@ -19,6 +19,11 @@ struct MossadEntry {
             FileHandle.standardError.write(Data("Mossad: \(whose) could not use its own settings; not starting.\n".utf8))
             exit(2)
         }
+        // Before the first request. Only the window app removes what an older build kept; a preview has the app's
+        // bundle id and leaves the app's files alone.
+        let isWindowApp = !identity.isPreview && !WorkerLaunch.isWorker(CommandLine.arguments)
+            && !CommandLine.arguments.contains(where: AppIdentity.commands.contains)
+        WebCache.turnOff(removing: isWindowApp ? WebCache.folder : nil)
         // An instance started by a switch waits, 10 s in all, for the old one to let go of the Mac-wide lock and then
         // of this profile's folder, so its hot keys and its folder are free. Before the app object exists.
         let wait = ProfileSwitch.waitSeconds(CommandLine.arguments)
