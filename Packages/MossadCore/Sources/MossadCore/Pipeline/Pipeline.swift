@@ -415,7 +415,17 @@ public actor Pipeline {
         let dir = paths.callDirectory(id)
         guard let current = try? CallRecord.load(from: dir), current.status == .written || current.status == .failed, current.moveTo == nil,
               var r = try? CallRecord.load(from: dir, fileName: Self.previousFileName), !inFlight.contains(id) else { return false }
-        if configuration.hidesNumbers { r.hideNumbers() }
+        // The old transcript's labels are its own: the run being undone may not have found those numbers, so the
+        // tracks go silent there before the old text is saved, and the recording after.
+        var spans: [ClosedRange<TimeInterval>] = []
+        if configuration.hidesNumbers {
+            r.hideNumbers()
+            spans = SensitiveNumbers.spans(in: r.utterances + (r.meUtterances ?? []) + (r.themUtterances ?? []))
+            do { try HiddenAudio.silence(spans, in: dir) } catch {
+                Log.error("Could not silence the numbers of the old transcript of \(id): \(error)")
+                return false
+            }
+        }
         // The backup is of the recording as it is now: the old one may be gone from its place.
         (r.cloudKey, r.cloudSize, r.cloudBackend, r.cloudServer, r.cloudHash) =
             (current.cloudKey, current.cloudSize, current.cloudBackend, current.cloudServer, current.cloudHash)
@@ -432,6 +442,15 @@ public actor Pipeline {
         r.deletedScreens = current.deletedScreens
         r.status = .summarized
         do { try store(r, dir: dir) } catch { return false }
+        // The run being undone already silenced its own spans in the recording: encode it again (and send the backup
+        // again) only for a number that only the old transcript has.
+        let done = SensitiveNumbers.spans(in: current.utterances + (current.meUtterances ?? []) + (current.themUtterances ?? []))
+        let new = spans.filter { s in !done.contains { $0.contains(s.lowerBound) && $0.contains(s.upperBound) } }
+        if !new.isEmpty {
+            do { try await silenceRecording(of: r, new, in: dir) } catch {
+                Log.error("Could not silence the numbers in the recording of \(id): \(error)")
+            }
+        }
         try? FileManager.default.removeItem(at: dir.appendingPathComponent(Self.previousFileName))
         Log.info("Restored the previous transcript of \(id)")
         await process(id)

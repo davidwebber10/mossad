@@ -156,6 +156,23 @@ final class SensitivePipelineTests: XCTestCase {
         XCTAssertEqual(try CallRecord.load(from: dir).summary, "The card is [card number].")
     }
 
+    /// Undo brings back a transcript whose labels the new run did not find: the audio must go silent there too.
+    func testUndoSilencesTheNumbersOfTheTranscriptItBringsBack() async throws {
+        let dir = try makeCall()
+        await pipeline(hides: false).process("a")
+        XCTAssertGreaterThan(try peak(dir.appendingPathComponent("me.caf"), 3, 3.5), 0.4)
+        let p = pipeline()
+        transcriber.result[.me] = [line(.me, at: 2, "Fine, four one one"), line(.me, at: 8, "and so on thanks")]
+        _ = await p.transcribeAgain("a", speakers: nil)
+        XCTAssertGreaterThan(try peak(dir.appendingPathComponent("me.caf"), 3, 3.5), 0.4, "the new run found no number")
+        let back = await p.restorePreviousTranscript("a")
+        XCTAssertTrue(back)
+        XCTAssertEqual(try CallRecord.load(from: dir).meUtterances?.first?.text, "Fine, [card number]")
+        for name in ["me.caf", "them.caf"] { XCTAssertEqual(try peak(dir.appendingPathComponent(name), 3, 3.5), 0, name) }
+        XCTAssertLessThan(try peak(Recording.url(in: dir), 3.1, 3.4), 0.02)
+        XCTAssertGreaterThan(try peak(Recording.url(in: dir), 5, 7), 0.4)
+    }
+
     /// The backup has the recording with the number: the record gives it up, so the new recording goes up in its place.
     func testABackedUpRecordingIsMadeNewAndSentAgain() async throws {
         let dir = try makeCall()
