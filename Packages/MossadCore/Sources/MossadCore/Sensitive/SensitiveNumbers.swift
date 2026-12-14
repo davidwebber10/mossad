@@ -101,12 +101,29 @@ public enum SensitiveNumbers {
     }
 
     /// The seconds of the recording where a hidden thing was said, from the labels: so a run that stopped between the
-    /// transcript and the silence finds them again. A line with no word times counts whole.
+    /// transcript and the silence finds them again. A line with no word times counts whole when it is short; in a long
+    /// one, only `guessWindow` around each label's place in the text goes, so the rest of what was said stays.
     public static func spans(in utterances: [Utterance]) -> [ClosedRange<TimeInterval>] {
         utterances.flatMap { u -> [ClosedRange<TimeInterval>] in
             guard hasLabel(u.text) else { return [] }
-            guard let words = u.words else { return [span(u.start, u.end)] }
+            guard let words = u.words else { return guessedSpans(u) }
             return words.filter { hasLabel($0.text) }.map { span($0.start, $0.end) }
+        }
+    }
+
+    /// Long enough for a card number with its date and code said slowly.
+    static let guessWindow: TimeInterval = 16
+
+    private static func guessedSpans(_ u: Utterance) -> [ClosedRange<TimeInterval>] {
+        let length = max(0, u.end - u.start), count = Double(max(1, u.text.count))
+        guard length > guessWindow else { return [span(u.start, u.end)] }
+        return SensitiveKind.allCases.flatMap { kind in
+            u.text.ranges(of: kind.label).map { r -> ClosedRange<TimeInterval> in
+                let lo = Double(u.text.distance(from: u.text.startIndex, to: r.lowerBound)), hi = Double(u.text.distance(from: u.text.startIndex, to: r.upperBound))
+                let middle = u.start + length * (lo + hi) / 2 / count
+                let from = min(max(u.start, middle - guessWindow / 2), u.end - guessWindow)
+                return span(from, from + guessWindow)
+            }
         }
     }
 

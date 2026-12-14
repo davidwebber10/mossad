@@ -156,7 +156,7 @@ final class SensitiveNumbersTests: XCTestCase {
         XCTAssertEqual(spans[0].upperBound, 12.3 + SensitiveNumbers.margin, accuracy: 0.001)
     }
 
-    /// A transcriber with no word times: the whole line is silenced, since the place in it is not known.
+    /// A transcriber with no word times: a short line is silenced whole, since the place in it is not known.
     func testALineWithNoWordTimesIsOneSpan() {
         let line = Utterance(track: .me, speakerLabel: "A", start: 5, end: 9, text: "It is 4111 1111 1111 1111")
         let hidden = SensitiveNumbers.hide([line]).utterances
@@ -324,5 +324,27 @@ extension SensitiveNumbersTests {
         XCTAssertEqual(hidden(say("4111 1111 1111 1111 expires eleven twenty-seven", at: 0)), ["[card number] expires [expiry date]"])
         let text = "We double the order, twenty chairs and eleven tables."
         XCTAssertEqual(hidden(say(text, at: 0)), [text])
+    }
+
+    /// With no word times, only the part of the line around the label goes silent, not the whole line.
+    func testALineWithNoWordTimesLosesOnlyThePartNearTheLabel() {
+        let text = "We spoke about the plan for the spring and the budget, and then my card is [card number] and that was all for today"
+        let u = Utterance(track: .me, speakerLabel: "A", start: 100, end: 130, text: text)
+        let spans = SensitiveNumbers.spans(in: [u])
+        XCTAssertEqual(spans.count, 1)
+        let s = spans[0]
+        XCTAssertLessThanOrEqual(s.upperBound - s.lowerBound, SensitiveNumbers.guessWindow + 2 * SensitiveNumbers.margin)
+        let at = 100 + 30 * Double(text.distance(from: text.startIndex, to: text.range(of: "[card number]")!.lowerBound)) / Double(text.count)
+        XCTAssertTrue(s.contains(at), "\(s) has the label's place \(at)")
+        XCTAssertGreaterThan(s.lowerBound, 100)
+        XCTAssertLessThan(s.upperBound, 130)
+    }
+
+    /// A short line with no word times still goes silent whole.
+    func testAShortLineWithNoWordTimesGoesWhole() {
+        let u = Utterance(track: .me, speakerLabel: "A", start: 10, end: 16, text: "It is [card number]")
+        let s = SensitiveNumbers.spans(in: [u])[0]
+        XCTAssertLessThanOrEqual(s.lowerBound, 10)
+        XCTAssertGreaterThanOrEqual(s.upperBound, 16)
     }
 }
