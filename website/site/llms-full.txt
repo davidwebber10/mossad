@@ -4,7 +4,7 @@
 
 Mossad is work intelligence for your Mac. It records your calls without a bot, then keeps meeting notes, transcripts that know who spoke, decisions, action items, the promises you made, and a page for each person you meet. Before a meeting, it shows who is coming, what happened last time, and what you still owe. It is free and open source under the MIT License.
 
-- Latest version: 2.29.7
+- Latest version: 2.30.0
 - Requires: macOS 26 or later on Apple silicon
 - Price: free. Cloud AI providers that you connect bill you directly; models on your Mac cost nothing.
 - Website: https://getmossad.com/
@@ -70,6 +70,11 @@ Each call becomes one plain Markdown file that you own.
 - **Nothing gets lost.** Each step saves its result, so a sleep, a lost network, or a quit picks up where it stopped.
   - Failed steps try again with backoff
   - Transcribe a meeting again, with one undo
+- **Card numbers stay out.** A card number that someone says or shows becomes a label in the transcript, before the notes are made.
+  - Also Social Security numbers, security codes, and secret keys
+  - Those seconds go silent in the saved recording
+  - AssemblyAI's own filter can also hide passwords, for a small extra cost
+  - No filter finds everything, and your transcription provider still hears the call
 
 ### People and voices
 
