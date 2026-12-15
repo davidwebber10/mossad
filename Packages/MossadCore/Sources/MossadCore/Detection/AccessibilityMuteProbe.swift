@@ -69,8 +69,8 @@ public final class AccessibilityMuteProbe: MuteProbing, @unchecked Sendable {
 
     public func labels(bundleID: String, platform: Platform, meetingID: String?, pace: MuteReadPace) -> [String]? {
         guard AXIsProcessTrusted() else { return nil }
-        // Every copy of the app: a second, hidden copy of Chrome (a test tool's) has the same ID.
-        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier)
+        // Every copy of the app that is the owner's: a test tool's copy of Chrome has the same ID.
+        let pids = AutomatedBrowser.ownersCopies(bundleID: bundleID).map(\.processIdentifier)
         guard !pids.isEmpty else { return nil }
         let key = "\(bundleID)|\(meetingID ?? "")|\(pids.sorted())"
         if let labels = cachedLabels(bundleID: bundleID, key: key) { return labels }
