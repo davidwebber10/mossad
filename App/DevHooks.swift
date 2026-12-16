@@ -207,6 +207,14 @@ enum DevHooks {
         c.liveOff = MoveAfterCall.liveOff(choice)
     }
 
+    /// `MOSSAD_LIVE_CHANGE=<title>` in a preview: the line of a recording that shows another meeting now ("-" for one
+    /// with no name). `MOSSAD_STOPPED=1`: the menu after a Stop while the call goes on. Nothing records.
+    static func liveChange(_ c: AppController) {
+        guard preview else { return }
+        if let title = env["MOSSAD_LIVE_CHANGE"] { c.liveChange = LiveMeetingChange(since: Date(), title: title == "-" ? nil : title) }
+        if env["MOSSAD_STOPPED"] != nil { c.stoppedCall = StoppedCall(bundleID: "com.google.Chrome", platform: .meet) }
+    }
+
     /// `MOSSAD_ASK_POINTS=open|closed` in a preview: the quick panel's points row shown open or closed, without
     /// the owner's saved choice.
     static var askPoints: Bool? { preview ? env["MOSSAD_ASK_POINTS"].map { $0 == "open" } : nil }

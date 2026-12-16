@@ -6,6 +6,7 @@ extension AppController {
     /// A preview's look at the menu bar panel: its content in a window of its own, on a desktop-like ground, so
     /// it can be captured without opening the menu bar. Never in a normal run.
     func openPanelPreview() {
+        DevHooks.liveChange(self)
         let content = PanelPreviewBackdrop {
             MenuContent(controller: self, permissions: permissions)
                 .fixedSize(horizontal: false, vertical: true)
@@ -27,6 +28,7 @@ extension AppController {
     /// status, the controls, and "This call is for". Nothing records. Never in a normal run.
     func openCallPanelPreview() {
         DevHooks.callFor(self)
+        DevHooks.liveChange(self)
         let since = Date().addingTimeInterval(-1500)
         let content = PanelPreviewBackdrop {
             RecordingStatus(platform: .meet, since: since)
