@@ -89,8 +89,8 @@ public enum MeetingMatcher {
     }
 
     /// Meet keeps the same URL on its post-call page; in a call the title carries the meeting code or name.
-    /// With more than one copy of a browser running (a test tool's hidden Chrome has the same app ID), the question
-    /// can reach the wrong copy, so a list with no meeting in it says nothing about the owner's call.
+    /// With more than one copy of a browser running (two of the owner's, or a test tool's that `AutomatedBrowser` does
+    /// not know), the question can reach the wrong copy, so a list with no meeting in it says nothing about the owner's call.
     public static func trustedTabs(_ tabs: [BrowserTab], browserCopies: Int) -> [BrowserTab]? {
         guard browserCopies > 1, !tabs.contains(where: { platform(forTabURL: $0.url) != nil }) else { return tabs }
         return nil

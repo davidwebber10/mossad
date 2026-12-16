@@ -13,19 +13,53 @@ public final class BrowserTabProbe: BrowserTabProbing, @unchecked Sendable {
     private var skipUntil: [String: Date] = [:]
     private var failures: [String: Int] = [:]
     private var blocked: Set<String> = []
+    /// Browsers whose owner's copy is asked by its process, because a test tool's copy runs too.
+    private var direct: Set<String> = []
 
     public init() {}
 
     public func tabs(browserBundleID: String) -> [BrowserTab]? {
-        guard !NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID).isEmpty,
+        let copies = NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID)
+        guard !copies.isEmpty,
               lock.withLock({ (skipUntil[browserBundleID] ?? .distantPast) <= Date() }) else { return nil }
         let allowed = Self.canAutomate(browserBundleID)
         // Log only when the state changes, so a missing grant shows once instead of on every tick.
         let changed = lock.withLock { allowed ? blocked.remove(browserBundleID) != nil : blocked.insert(browserBundleID).inserted }
         if changed { Log.info("Automation for \(browserBundleID) \(allowed ? "allowed" : "not allowed; its tabs are unknown")") }
         guard allowed else { return nil }
-        let source = Self.script(browserBundleID: browserBundleID)
+        let owners = AutomatedBrowser.owners(copies) { ProcessArguments.read(pid: $0.processIdentifier) }
+        let direct = DirectTabRead.target(browserBundleID: browserBundleID, copies: copies.map(\.processIdentifier),
+                                          owners: owners.map(\.processIdentifier))
         let began = Date()
+        let read = Self.read(direct: direct.map { pid in { DirectTabRead.tabs(pid: pid, timeout: Self.slowRead) } },
+                             scripted: { scriptedTabs(browserBundleID) })
+        noteRead(browserBundleID, failed: read.tabs == nil || Date().timeIntervalSince(began) > Self.slowRead)
+        if direct != nil, !read.isOwners { Log.debug("The owner's copy of \(browserBundleID) did not answer by its process") }
+        guard let list = read.tabs else { return nil }
+        noteDirect(browserBundleID, read.isOwners)
+        if read.isOwners { return list }
+        // Counted after the read: a copy that started meanwhile may be the one that answered.
+        let count = max(copies.count, NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID).count)
+        let trusted = MeetingMatcher.trustedTabs(list, browserCopies: count)
+        if trusted == nil { Log.debug("\(count) copies of \(browserBundleID) are running; a list with no meeting is unknown") }
+        return trusted
+    }
+
+    /// The owner's copy by its process when there is one to ask, else the script. A direct read that failed at once
+    /// (a tab opened between two questions) is tried once more, then the script asks; a slow one is not asked again.
+    /// `isOwners` is true when the list is surely the owner's copy's.
+    static func read(direct: (() -> [BrowserTab]?)?, scripted: () -> [BrowserTab]?,
+                     now: () -> Date = { Date() }) -> (tabs: [BrowserTab]?, isOwners: Bool) {
+        guard let direct else { return (scripted(), false) }
+        let began = now()
+        func isQuick() -> Bool { now().timeIntervalSince(began) < 1 }
+        if let tabs = direct() ?? (isQuick() ? direct() : nil) { return (tabs, true) }
+        return (isQuick() ? scripted() : nil, false)
+    }
+
+    /// Asks by app ID. With more than one copy running, any of them may answer.
+    private func scriptedTabs(_ browserBundleID: String) -> [BrowserTab]? {
+        let source = Self.script(browserBundleID: browserBundleID)
         let output = onMain { () -> String? in
             // Compiled once per browser, so each later read costs the main thread only the Apple events.
             let script = CompiledScripts.shared[browserBundleID] ?? NSAppleScript(source: source)
@@ -35,9 +69,12 @@ public final class BrowserTabProbe: BrowserTabProbing, @unchecked Sendable {
             CompiledScripts.shared[browserBundleID] = error == nil ? script : nil
             return result?.stringValue
         } ?? nil
-        let slow = Date().timeIntervalSince(began) > Self.slowRead
+        return output.map(Self.parse)
+    }
+
+    private func noteRead(_ browserBundleID: String, failed: Bool) {
         lock.withLock {
-            if output == nil || slow {
+            if failed {
                 let n = (failures[browserBundleID] ?? 0) + 1
                 failures[browserBundleID] = n
                 skipUntil[browserBundleID] = Date().addingTimeInterval(Self.backoff[min(n, Self.backoff.count) - 1])
@@ -45,12 +82,11 @@ public final class BrowserTabProbe: BrowserTabProbing, @unchecked Sendable {
                 failures[browserBundleID] = nil
             }
         }
-        guard let output else { return nil }
-        let list = Self.parse(output)
-        let copies = NSRunningApplication.runningApplications(withBundleIdentifier: browserBundleID).count
-        let trusted = MeetingMatcher.trustedTabs(list, browserCopies: copies)
-        if trusted == nil { Log.debug("\(copies) copies of \(browserBundleID) are running; a list with no meeting is unknown") }
-        return trusted
+    }
+
+    private func noteDirect(_ browserBundleID: String, _ isDirect: Bool) {
+        let changed = lock.withLock { isDirect ? direct.insert(browserBundleID).inserted : direct.remove(browserBundleID) != nil }
+        if changed { Log.info("\(browserBundleID) is read by \(isDirect ? "the process of the owner's copy, since a test tool's copy runs too" : "its app ID again")") }
     }
 
     public func automationDenied(browserBundleID: String) -> Bool {

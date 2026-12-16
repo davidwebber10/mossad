@@ -23,7 +23,7 @@ public struct PresenterProbe: Sendable {
         guard AXIsProcessTrusted(), let windowTitle else { return .unknown }
         AccessibilityTimeout.apply()
         var complete = false
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
+        for app in AutomatedBrowser.ownersCopies(bundleID: bundleID) {
             let windows = AXWalk.windows(of: app.processIdentifier)
             // The title is the window server's; a browser's Accessibility title has more at its end.
             guard let at = WindowTitle.pick(title: windowTitle, frame: nil, among: windows.map(\.1), frameOf: { _ in nil }) else { continue }

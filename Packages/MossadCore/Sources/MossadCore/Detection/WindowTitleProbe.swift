@@ -20,7 +20,7 @@ public final class WindowTitleProbe: WindowTitleProbing {
     }
 
     private func perProcess(_ bundleID: String) -> [[String]?] {
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map { app -> [String]? in
+        AutomatedBrowser.ownersCopies(bundleID: bundleID).map { app -> [String]? in
             let element = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(element, 0.5)
             var windows: CFTypeRef?
