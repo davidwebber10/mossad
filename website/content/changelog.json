@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.31.0",
+      "date": "2026-12-16",
+      "notes": [
+        "After you stop a recording, another meeting in your browser records by itself, and the menu has Record this call for the call you are in. During a recording, a line says when the call moved to the next meeting, so you do not need to stop it: Mossad splits the two. A call now ends when you leave it, also while a test tool runs its own copy of Chrome."
+      ]
+    },
+    {
       "version": "2.30.0",
       "date": "2026-12-14",
       "notes": [
