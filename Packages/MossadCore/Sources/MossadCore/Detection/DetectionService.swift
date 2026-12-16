@@ -3,6 +3,17 @@
 import CoreAudio
 import Foundation
 
+/// A call that goes on while nothing records, because the owner pressed Stop.
+public struct StoppedCall: Equatable, Sendable {
+    public var bundleID: String
+    public var platform: Platform
+
+    public init(bundleID: String, platform: Platform) {
+        self.bundleID = bundleID
+        self.platform = platform
+    }
+}
+
 /// Polls the probes, builds snapshots, and feeds the call detector.
 /// Not thread-safe: `tick` runs on the service's own serial queue. The mute check runs on a queue of its own, so
 /// a slow Accessibility walk never delays a tick, and a tick never delays an unmute.
@@ -90,6 +101,29 @@ public final class DetectionService: @unchecked Sendable {
     /// The current call's meeting ID from its browser tab, for matching the calendar invite.
     public private(set) var meetingID: String?
 
+    /// The owner stopped the recording of the current call. The call goes on for the detector, so it does not start
+    /// again by itself, but a sure change to another meeting is a new call, and the owner's Record starts one.
+    private var stopped: StoppedCall?
+    /// The meetings the current recording held: the link at its start and each sure change.
+    private var callLinks: Set<String> = []
+    /// The meetings the owner stopped, until the app's call really ends: a look at another meeting and back does not
+    /// record them again.
+    private var stoppedLinks: Set<String> = []
+    /// After a Stop: the other meeting the call shows now. It starts once the mic is in use.
+    private var nextCall: (link: String, platform: Platform)?
+    /// When the current recording's start went out: a Stop names the recording it is for.
+    private var recordingSince: Date?
+    /// The time of a Stop until the next sure reading of the tabs, which shows the meeting the owner was in then: a
+    /// change that the tabs had not shown yet is what the owner stopped, not a new meeting.
+    private var stopCheck: Date?
+    static let stopCheckTime: TimeInterval = 5
+    /// The call that records went back to a meeting the owner had stopped, since this time.
+    private var backInStopped: Date?
+    /// The platform of the last sure change: a Meet call can go on as a Teams web meeting.
+    private var linkPlatform: Platform?
+    /// The windows showed another meeting that the tabs did not confirm: the link of the watch may be the old one.
+    private var linkInDoubt = false
+
     private struct MuteTarget: Equatable {
         var call: Int
         var bundleID: String
@@ -138,6 +172,9 @@ public final class DetectionService: @unchecked Sendable {
     /// last seen", and a later sure "unmuted" clears it though the tracker did not change. Runs on the mute queue,
     /// after `onMuteChange`.
     public var onShownMute: (ShownMute) -> Void = { _ in }
+    /// The call that goes on without a recording since the owner's Stop, and nil once it ended or records again. Runs on
+    /// the detection queue, before the events of that change.
+    public var onStoppedCall: (StoppedCall?) -> Void = { _ in }
     /// Called once per mic session when an app seems to be in a call that Mossad cannot confirm, so nothing records.
     public var onUnconfirmed: (UnconfirmedCall) -> Void = { _ in }
 
@@ -214,6 +251,9 @@ public final class DetectionService: @unchecked Sendable {
         suspects = []
         callSignSeen = false
         callIsForced = false
+        stoppedLinks = []
+        recordingSince = nil
+        setStopped(nil)
         lastIdleControlsRead = .distantPast
         lastLogged = [:]
         watch.reset()
@@ -231,7 +271,7 @@ public final class DetectionService: @unchecked Sendable {
         guard !isSuspended else { return }
         let snapshot = snapshot(at: time)
         // The marks go out before the detector's event of this tick, while the call they belong to still goes on.
-        if detector.isInCall {
+        if detector.isInCall, stopped == nil {
             // A title change waits 10 s, and as long as the tabs still check a change: a sure mark replaces it.
             if let change = titleChange, time.timeIntervalSince(change.at) > CallTitleWatch.readingGap, !linkWatch.isPending(at: time) {
                 Log.info("The window of the call shows another Meet meeting; marked as not sure, and the recording goes on")
@@ -240,6 +280,7 @@ public final class DetectionService: @unchecked Sendable {
                 marks.append(.marked(link: nil, platform: .meet, source: .title, sure: false, at: change.at, titleKey: change.key,
                                      ownLinkInMeeting: own))
                 titleChange = nil
+                if own != true { linkInDoubt = true }
             }
             if let key = firstTitleKey { onFirstTitleKey(key) }
             if let code = titleLink { onTitleLink(code) }
@@ -249,7 +290,16 @@ public final class DetectionService: @unchecked Sendable {
         firstTitleKey = nil
         titleLink = nil
         marks = []
-        if let event = detector.process(snapshot) {
+        if let since = backInStopped {
+            // The one change that ends a recording: the owner stopped this very meeting before.
+            backInStopped = nil
+            Log.info("The call is back in a meeting that the owner stopped; the recording ends")
+            stopRecording()
+            onEvent(.ended(at: since, trimTo: since))
+        } else if stopped != nil, let next = nextCall, snapshot.candidates.contains(where: { $0.bundleID == detector.currentBundleID && $0.micActive }) {
+            Log.info("The call that the owner stopped is another meeting now; it records as a new call")
+            restart(platform: next.platform, link: next.link, byOwner: false, at: time)
+        } else if let event = detector.process(snapshot) {
             switch event {
             case .started(let platform, let bundleID, _):
                 currentPlatform = platform
@@ -257,12 +307,16 @@ public final class DetectionService: @unchecked Sendable {
                 watchMarks(from: meetingID, at: time)
                 callSignSeen = signAtStart.contains(bundleID)
                 callIsForced = false
+                recordingSince = time
             case .ended:
                 currentPlatform = nil
                 meetingID = nil
                 watchMarks(from: nil, at: .distantPast)
                 callSignSeen = false
                 callIsForced = false
+                stoppedLinks = []
+                recordingSince = nil
+                setStopped(nil)
                 muteLock.withLock {
                     muteTarget = nil
                     lastLabels = nil
@@ -281,6 +335,72 @@ public final class DetectionService: @unchecked Sendable {
         }
         if detector.isInCall {
             onCallProcesses(audioProcessIDs)
+        }
+    }
+
+    private func setStopped(_ call: StoppedCall?) {
+        nextCall = nil
+        stopCheck = nil
+        guard stopped != call else { return }
+        stopped = call
+        onStoppedCall(call)
+    }
+
+    /// The owner's Stop, or Skip, of the recording that started at `since`: it is over while the call may go on.
+    public func ownerStopped(recordingSince since: Date) {
+        queue.async { [weak self] in self?.ownerStoppedNow(recordingSince: since, at: Date()) }
+    }
+
+    func ownerStoppedNow(recordingSince since: Date, at time: Date) {
+        // That recording ended by itself meanwhile, and another call may have begun.
+        guard recordingSince == since, let bundleID = detector.currentBundleID else { return }
+        stoppedLinks.formUnion(callLinks)
+        stopRecording()
+        stopCheck = time
+        tabCache[bundleID] = nil
+    }
+
+    private func stopRecording() {
+        guard let bundleID = detector.currentBundleID, let platform = linkPlatform ?? currentPlatform else { return }
+        recordingSince = nil
+        moveCall(to: platform)
+        setStopped(StoppedCall(bundleID: bundleID, platform: platform))
+    }
+
+    /// A stopped call follows the platform its tabs show, or the detector would end it and the same meeting would start
+    /// again as a new call.
+    private func moveCall(to platform: Platform) {
+        currentPlatform = platform
+        detector.move(to: platform)
+    }
+
+    /// Records the stopped call from now on, for the owner's Record: it wins over the do-not-record list.
+    public func recordStoppedCall() {
+        queue.async { [weak self] in self?.recordStoppedCallNow(at: Date()) }
+    }
+
+    func recordStoppedCallNow(at time: Date) {
+        guard !isSuspended, let call = stopped else { return }
+        Log.info("The owner chose to record \(call.bundleID) again")
+        // The meeting the call shows now; a link that is not sure is none, and the calendar decides after the call.
+        let unsure = linkWatch.isAdopted || linkWatch.isPending(at: time) || linkInDoubt || titleChange != nil || titleWatch.pendingSince != nil
+        let link = unsure ? nil : linkWatch.link
+        if let link { stoppedLinks.remove(link) } else { stoppedLinks = [] }
+        restart(platform: (link == nil ? nil : linkPlatform) ?? currentPlatform ?? call.platform, link: link, byOwner: true, at: time)
+    }
+
+    /// Ends the stopped call and starts a new one at the same time, in the same app.
+    private func restart(platform: Platform, link: String?, byOwner: Bool, at time: Date) {
+        let events = detector.restart(platform: platform, sameMeeting: byOwner, at: time)
+        setStopped(nil)
+        currentPlatform = platform
+        meetingID = link
+        watchMarks(from: link, at: time)
+        callIsForced = byOwner
+        recordingSince = time
+        for event in events {
+            onEvent(event)
+            if case .started(let platform, let bundleID, _) = event { watchMute(bundleID: bundleID, platform: platform) }
         }
     }
 
@@ -308,12 +428,14 @@ public final class DetectionService: @unchecked Sendable {
 
     func recordBlockedCallNow(bundleID: String, platform: Platform, at time: Date) {
         guard !isSuspended else { return }
+        if stopped?.bundleID == bundleID { return recordStoppedCallNow(at: time) }
         guard detector.currentBundleID == bundleID, let current = currentPlatform else {
             forceStartNow(bundleID: bundleID, platform: platform, at: time)
             return
         }
         Log.info("The owner chose to record \(bundleID), which was kept off the record")
         callIsForced = true
+        recordingSince = time
         onEvent(.started(platform: current, bundleID: bundleID, at: time))
         // The recorder starts unmuted, so the current mute state must go out again.
         watchMute(bundleID: bundleID, platform: current)
@@ -333,6 +455,7 @@ public final class DetectionService: @unchecked Sendable {
         watchMarks(from: nil, at: time)
         callSignSeen = false
         callIsForced = true
+        recordingSince = time
         onEvent(event)
         watchMute(bundleID: bundleID, platform: platform)
     }
@@ -514,6 +637,10 @@ public final class DetectionService: @unchecked Sendable {
     /// Starts the watch of a call's marks again: at each start and end of a call.
     private func watchMarks(from link: String?, at start: Date) {
         linkWatch = CallLinkWatch(link: link)
+        callLinks = link.map { [$0] } ?? []
+        linkInDoubt = false
+        linkPlatform = nil
+        backInStopped = nil
         titleWatch = CallTitleWatch()
         lastSureMark = nil
         titleChange = nil
@@ -537,6 +664,13 @@ public final class DetectionService: @unchecked Sendable {
             ownLinkRead = (tickTime, list.flatMap { list in
                 linkWatch.link.map { own in CallLinkWatch.meetings(in: list).contains { $0.id == own } }
             })
+            if ownLinkRead?.inMeeting == true { linkInDoubt = false }
+            if let stop = stopCheck, let list {
+                stopCheck = nil
+                let shown = Set(CallLinkWatch.meetings(in: list).compactMap(\.id))
+                // The stopped meetings are gone, so the one that is there now is the one the owner stopped.
+                if tickTime.timeIntervalSince(stop) <= Self.stopCheckTime, shown.isDisjoint(with: stoppedLinks) { stoppedLinks.formUnion(shown) }
+            }
             // A mark is at the first reading of its change.
             let since = linkWatch.pendingSince(at: tickTime) ?? tickTime
             switch linkWatch.observe(list, at: tickTime) {
@@ -547,6 +681,25 @@ public final class DetectionService: @unchecked Sendable {
             case .newCall(let link, let platform):
                 // A link taken during the call was not read from the call's own tab at its start.
                 let sure = !linkWatch.isAdopted
+                if sure {
+                    linkInDoubt = false
+                    linkPlatform = platform
+                }
+                if stopped != nil {
+                    // Nothing records, so there is nothing to mark. A meeting the owner stopped stays stopped.
+                    nextCall = sure && !stoppedLinks.contains(link) ? (link, platform) : nil
+                    if sure, nextCall == nil { moveCall(to: platform) }
+                    titleChange = nil
+                    titleWatch = CallTitleWatch()
+                    break
+                }
+                if sure, stoppedLinks.contains(link) {
+                    backInStopped = since
+                    titleChange = nil
+                    titleWatch = CallTitleWatch()
+                    break
+                }
+                callLinks.insert(link)
                 Log.info("The call in \(group) shows another meeting now; marked as \(sure ? "sure" : "not sure"), and the recording goes on")
                 // A title change of the same change that waits is its earlier sign.
                 let at = min(since, titleChange?.at ?? since)
@@ -671,7 +824,8 @@ public final class DetectionService: @unchecked Sendable {
 
     /// The tabs, and whether they were read now (not from a cache).
     private func readTabs(_ group: String, isCurrent: Bool) -> (tabs: [BrowserTab]?, fresh: Bool) {
-        let refresh = linkWatch.isPending(at: tickTime) ? Self.tabRefreshWhileChangeWaits : Self.tabRefreshDuringCall
+        // After the owner's Stop nothing records, so another meeting must be seen soon.
+        let refresh = linkWatch.isPending(at: tickTime) || stopped != nil ? Self.tabRefreshWhileChangeWaits : Self.tabRefreshDuringCall
         if isCurrent, let cached = tabCache[group], tickTime.timeIntervalSince(cached.time) < refresh {
             return (cached.tabs, false)
         }

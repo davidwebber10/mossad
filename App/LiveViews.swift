@@ -16,6 +16,7 @@ struct LiveBand: View {
                 LivePeopleLine(model: controller.live, record: record, names: controller.choice(forCall: record.id) == .here)
             }
             .padding(.top, Space.m)
+            if let change = controller.liveChange { LiveChangeLine(change: change).padding(.top, Space.m) }
             if controller.shownMute.shows, !controller.isPaused, !room {
                 MutedBanner(mute: controller.shownMute, platform: record.platform).padding(.top, Space.l)
             }
@@ -25,6 +26,21 @@ struct LiveBand: View {
             .padding(.top, 18)
             CallControls(callID: record.id, start: record.start).padding(.top, 18)
         }
+    }
+}
+
+/// "Now in “Weekly check-in”, since 11:30 AM…": the recording holds a second meeting, which Mossad splits by itself.
+struct LiveChangeLine: View {
+    let change: LiveMeetingChange
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "rectangle.split.2x1").foregroundStyle(Palette.accent).accessibilityHidden(true)
+            Text(change.line(time: shortTime(change.since))).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: Rhythm.secondarySize))
+        .foregroundStyle(Palette.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
 

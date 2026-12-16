@@ -91,9 +91,13 @@ final class AppController: ObservableObject {
             }
             // The Now card's id, made once per change: the sidebar reads it at each of its updates.
             if case .recording(_, let since) = status {
-                if nowStart?.since != since { nowStart = NowCall(id: CallRecorder.callID(for: since), since: since) }
+                if nowStart?.since != since {
+                    nowStart = NowCall(id: CallRecorder.callID(for: since), since: since)
+                    liveChange = nil
+                }
             } else {
                 nowStart = nil
+                liveChange = nil
             }
             let room = if case .recording(.inPerson, _) = status { true } else { false }
             detection.isSuspended = room
@@ -208,6 +212,10 @@ final class AppController: ObservableObject {
     /// in it again with the call's times so far, as the pipeline will.
     private var liveCalendar: (callID: String, platform: Platform, meetingID: String?, start: Date, events: [CalendarEventInfo], titleKey: String?,
                                whole: Bool)?
+    /// The call that records shows another meeting now: the recording goes on and is split after the call.
+    @Published var liveChange: LiveMeetingChange?
+    /// A call goes on and nothing records it, because the owner pressed Stop: the menu offers to record it.
+    @Published var stoppedCall: StoppedCall?
     /// A code or a title key the call's window showed before its calendar read answered.
     private var liveTitleWaiting: (link: String?, key: String?) = (nil, nil)
     /// One namer for the call, across its pauses and new connections, so it does not fingerprint every voice again.
@@ -821,6 +829,7 @@ final class AppController: ObservableObject {
                         recorder.addCallMark(link: link, platform: platform, source: source, sure: sure, at: at, titleKey: titleKey,
                                              ownLinkInMeeting: ownLinkInMeeting)
                     }
+                    Task { @MainActor in self?.showChange(link: link, platform: platform, sure: sure, at: at, callLink: meetingID) }
                     return
                 }
                 guard let self else { return }
@@ -852,6 +861,9 @@ final class AppController: ObservableObject {
                 // the detector's order relative to the process updates below. The UI follows on the main actor.
                 CaptureQueue.queue.async { self.capture(event, processIDs: ids, meetingID: meetingID, recorder: recorder) }
                 Task { @MainActor in self.show(event, meetingID: meetingID) }
+            }
+            detection.onStoppedCall = { @Sendable [weak self] call in
+                Task { @MainActor in self?.stoppedCall = call }
             }
             detection.onUnconfirmed = { @Sendable [weak self] call in
                 Task { @MainActor in
@@ -1286,6 +1298,7 @@ final class AppController: ObservableObject {
             recorder.skip()
             Task { @MainActor in self.refresh() }
         }
+        noteStop()
         status = .idle
         isPaused = false
         shownMute = .none
@@ -1294,8 +1307,20 @@ final class AppController: ObservableObject {
         summarizeLiveChats()
     }
 
-    /// Ends the recording now and processes it. The detector still sees this call, so it does not start a
-    /// new recording until the call really ends.
+    /// After the recorder got its end, so a start that detection sends now comes behind it. An in-person recording is
+    /// not the detector's call.
+    private func noteStop() {
+        if case .recording(let platform, let since) = status, platform != .inPerson { detection.ownerStopped(recordingSince: since) }
+    }
+
+    /// "Record this call" after a Stop.
+    func recordStoppedCall() {
+        guard case .idle = status, stoppedCall != nil else { return }
+        detection.recordStoppedCall()
+    }
+
+    /// Ends the recording now and processes it. The detector still sees this call, so the same meeting does not start
+    /// again until the call really ends; another meeting does, and the menu offers "Record this call".
     func stopCurrentCall() {
         let recorder = recorder
         CaptureQueue.queue.async {
@@ -1310,6 +1335,7 @@ final class AppController: ObservableObject {
             Task { @MainActor in self.update(record); self.refresh() }
             Task { @MainActor in self.endOfCall(record) }
         }
+        noteStop()
         shownMute = .none
         status = .idle
         isPaused = false
@@ -2272,6 +2298,16 @@ final class AppController: ObservableObject {
         case .marked:
             break
         }
+    }
+
+    /// A mark in the recording, as a line for the owner. A call that is kept off the record has no marks to show.
+    private func showChange(link: String?, platform: Platform, sure: Bool, at: Date, callLink: String?) {
+        guard case .recording(let current, let since) = status, current != .inPerson else { return }
+        // The call's own read ends 90 minutes after its start; the app's list has the rest of the day.
+        let next = LiveMeetingChange.after(liveChange, link: link, platform: platform, sure: sure, at: at, callLink: callLink, callStart: since,
+                                           events: (liveCalendar?.events ?? []) + calendarEvents,
+                                           noRecord: NoRecordBook.forGate(own: noRecord, others: otherNoRecord.map(\.book)))
+        if next != liveChange { liveChange = next }
     }
 
     private func track(_ work: @escaping () async -> Void) async {

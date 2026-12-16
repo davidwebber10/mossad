@@ -157,8 +157,13 @@ struct MenuContent: View {
                 Button("Turn on") { controller.turnOn() }.buttonStyle(PanelCapsuleStyle(accent: true))
             }
         case .idle:
-            StatusRow(title: "Waiting for a call", detail: "Zoom, Google Meet, Teams, in person") {
-                Circle().fill(Palette.inPerson).frame(width: 8, height: 8)
+            StatusRow(title: controller.stoppedCall == nil ? "Waiting for a call" : "Not recording this call",
+                      detail: controller.stoppedCall != nil ? "You stopped it" : "Zoom, Google Meet, Teams, in person") {
+                if controller.stoppedCall == nil {
+                    Circle().fill(Palette.inPerson).frame(width: 8, height: 8)
+                } else {
+                    Circle().strokeBorder(Palette.ring, lineWidth: 1.5).frame(width: 8, height: 8)
+                }
             } action: {
                 TurnOffMenu {
                     HStack(spacing: Space.xs) {
@@ -167,6 +172,14 @@ struct MenuContent: View {
                     }
                     .panelCapsule()
                 }
+            }
+            if controller.stoppedCall != nil {
+                PanelRow(action: { controller.recordStoppedCall() }) {
+                    Image(systemName: "record.circle").font(.system(size: Rhythm.bodySize)).foregroundStyle(Palette.recording).frame(width: 16)
+                    Text("Record this call")
+                    Spacer()
+                }
+                .help("Starts a new recording of the call you are in now")
             }
             PanelRow(action: { controller.recordInPerson() }) {
                 Image(systemName: "mic").font(.system(size: Rhythm.bodySize)).foregroundStyle(Palette.accent).frame(width: 16)
@@ -301,6 +314,7 @@ struct RecordingStatus: View {
                     .help("End the recording now and write the note")
             }
             .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 10))
+            if let change = controller.liveChange { LiveChangeLine(change: change).padding(.horizontal, 12).padding(.bottom, 10) }
             TalkShareStrip(model: controller.live, owner: controller.ownerName)
             if controller.shownMute.shows, !controller.isPaused {
                 MutedBanner(mute: controller.shownMute, platform: platform, compact: true).padding(.horizontal, 6).padding(.bottom, 6)

@@ -107,6 +107,26 @@ public struct CallDetector: Sendable {
         return .started(platform: platform, bundleID: bundleID, at: time)
     }
 
+    /// The call that goes on is a new call from now on: after the owner's Stop, for another meeting in the same app or
+    /// for the owner's Record. The end and the start, or nothing outside a call. `sameMeeting`: a call that the owner forced
+    /// stays one, since its meeting was never seen.
+    public mutating func restart(platform: Platform, sameMeeting: Bool, at time: Date) -> [DetectorEvent] {
+        guard let bundleID = currentBundleID else { return [] }
+        let wasForced = forced
+        begin(platform: platform, bundleID: bundleID, at: time)
+        forced = sameMeeting && wasForced
+        return [.ended(at: time, trimTo: nil), .started(platform: platform, bundleID: bundleID, at: time)]
+    }
+
+    /// The call that goes on is on another platform now: its old platform's absence is no end.
+    public mutating func move(to platform: Platform) {
+        guard isInCall, currentPlatform != platform else { return }
+        currentPlatform = platform
+        goneCount = 0
+        goneSince = nil
+        lastGone = nil
+    }
+
     public mutating func process(_ snapshot: DetectionSnapshot) -> DetectorEvent? {
         guard let bundleID = currentBundleID else {
             guard let c = snapshot.candidates.first(where: { ($0.micActive && $0.meetingPresent != false) || $0.aliveWithoutMic })

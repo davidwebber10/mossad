@@ -63,6 +63,13 @@ final class ChangeBox: @unchecked Sendable {
     var changes: [Bool] = []
 }
 
+final class CallLog: @unchecked Sendable {
+    var events: [DetectorEvent] = []
+    var links: [String?] = []
+    var forced: [Bool] = []
+    var stopped: [StoppedCall?] = []
+}
+
 final class DetectionServiceTests: XCTestCase {
     let mic = FakeMic()
     let tabs = FakeTabs()
@@ -1014,6 +1021,338 @@ final class DetectionServiceTests: XCTestCase {
         let links = marks(events).map { event -> String? in if case .marked(let link, _, _, _, _, _, _) = event { return link } else { return nil } }
         XCTAssertEqual(links, ["klm-nopq-rst", "abc-defg-hij"])
         XCTAssertEqual(callEvents(events).count, 1)
+    }
+
+    // MARK: After the owner's Stop
+
+    private let chrome = "com.google.Chrome"
+
+    /// A Meet call that started at `now`, ticked for 20 s, with every event and every change of `onStoppedCall`.
+    private func runningCall(_ log: CallLog) -> DetectionService {
+        let service = DetectionService(mic: mic, tabs: tabs, windows: windows)
+        mic.list = [proc(2, "com.google.Chrome.helper", input: true)]
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true)]
+        service.onEvent = { [unowned service] in log.events.append($0); log.links.append(service.meetingID); log.forced.append(service.callIsForced) }
+        service.onStoppedCall = { log.stopped.append($0) }
+        tick(service, 0...10)
+        return service
+    }
+
+    private func tick(_ service: DetectionService, _ steps: ClosedRange<Int>) {
+        for i in steps { service.tick(at: now.addingTimeInterval(Double(i) * 2)) }
+    }
+
+    /// The owner's Stop at a step, for the recording that started at `start`.
+    private func stop(_ service: DetectionService, at step: Int, started start: Date? = nil) {
+        service.ownerStoppedNow(recordingSince: start ?? now, at: now.addingTimeInterval(Double(step) * 2))
+    }
+
+    private func proc(mic on: Bool) -> [AudioProcess] { [proc(2, "com.google.Chrome.helper", input: on)] }
+
+    private var stoppedMeet: StoppedCall { StoppedCall(bundleID: chrome, platform: .meet) }
+
+    /// Back to back: the owner stops the first call, then opens the next link with the mic in use the whole time.
+    func testAfterAStopAnotherMeetingIsANewCall() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        XCTAssertEqual(log.stopped, [stoppedMeet])
+        tick(service, 11...12)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 13...20)
+        XCTAssertEqual(log.events.count, 3, "\(log.events)")
+        guard log.events.count == 3, case .ended(let end, nil) = log.events[1], case .started(.meet, chrome, let start) = log.events[2] else { return XCTFail() }
+        XCTAssertEqual(end, start)
+        XCTAssertLessThanOrEqual(start, now.addingTimeInterval(36), "nothing records meanwhile, so the tabs are read often")
+        XCTAssertEqual(log.links.last, "klm-nopq-rst")
+        XCTAssertEqual(log.forced.last, false, "the do-not-record gate decides about it")
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil])
+    }
+
+    /// The meeting that the owner stopped stays stopped, also after a visit to another one, which is kept without the
+    /// seconds of the return.
+    func testAfterAStopTheSameMeetingDoesNotStartAgain() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tick(service, 11...60)
+        XCTAssertEqual(log.events.count, 1)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 61...110)
+        XCTAssertEqual(log.events.count, 3)
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true)]
+        tick(service, 111...160)
+        XCTAssertEqual(callEvents(log.events).count, 4, "\(log.events)")
+        guard case .ended(let end, let trim)? = callEvents(log.events).last else { return XCTFail() }
+        XCTAssertEqual(end, trim)
+        XCTAssertGreaterThanOrEqual(end, now.addingTimeInterval(222))
+        XCTAssertLessThanOrEqual(end, now.addingTimeInterval(232), "the first reading of the return")
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil, stoppedMeet])
+        service.recordStoppedCallNow(at: now.addingTimeInterval(321))
+        XCTAssertEqual(log.links.last, "abc-defg-hij", "the owner can still record it")
+        tick(service, 161...200)
+        XCTAssertEqual(callEvents(log.events).count, 6, "and then it is not stopped any more")
+    }
+
+    /// Stop is for the meeting the owner is in at that moment, also when the tabs had not shown the change yet.
+    func testAStopRightAfterTheChangeIsForTheNewMeeting() {
+        let log = CallLog()
+        let service = runningCall(log)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        stop(service, at: 11)
+        tick(service, 12...60)
+        XCTAssertEqual(callEvents(log.events).count, 1)
+        XCTAssertEqual(log.stopped, [stoppedMeet])
+    }
+
+    /// The next meeting's page was open already while the owner was still in the first one.
+    func testAnOpenNextMeetingIsNotTheOneThatWasStopped() {
+        let log = CallLog()
+        let service = runningCall(log)
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true), meetTab("klm-nopq-rst")]
+        stop(service, at: 10)
+        tick(service, 11...20)
+        XCTAssertEqual(callEvents(log.events).count, 1)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 21...30)
+        XCTAssertEqual(callEvents(log.events).count, 3)
+        XCTAssertEqual(log.links.last, "klm-nopq-rst")
+    }
+
+    /// The recording that the owner stopped ended by itself, and the next one began before the Stop arrived.
+    func testAStopOfAnEarlierRecordingDoesNotStopTheNextOne() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10, started: now.addingTimeInterval(-60))
+        XCTAssertEqual(log.stopped, [])
+    }
+
+    /// A call that started by the owner's Record was never seen as a meeting, so its absence ends nothing, also after a
+    /// Stop and a new Record.
+    func testRecordKeepsACallThatTheOwnerForced() {
+        let log = CallLog()
+        let zoom = "us.zoom.xos"
+        mic.list = [proc(3, zoom, input: true)]
+        windows.titles[zoom] = ["Zoom Workplace"]
+        service.onEvent = { log.events.append($0) }
+        service.forceStartNow(bundleID: zoom, platform: .zoom, at: now)
+        tick(service, 1...5)
+        stop(service, at: 5)
+        service.recordStoppedCallNow(at: now.addingTimeInterval(11))
+        XCTAssertEqual(log.events.count, 3)
+        mic.list = [proc(3, zoom, input: false)]
+        tick(service, 6...30)
+        XCTAssertEqual(log.events.count, 3, "the owner is muted")
+    }
+
+    /// A change that still waits for its second reading: the link may be the old one.
+    func testRecordWhileAChangeWaitsHasNoLink() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tick(service, 11...12)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 13...14)
+        service.recordStoppedCallNow(at: now.addingTimeInterval(29))
+        XCTAssertEqual(log.events.count, 3)
+        XCTAssertNil(log.links.last ?? nil)
+    }
+
+    func testRecordAfterAChangeOfPlatformStartsWithBoth() {
+        let log = CallLog()
+        let service = runningCall(log)
+        tabs.tabs[chrome] = [BrowserTab(url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_AbC%40thread.v2/0", title: "Planning", isActive: true)]
+        tick(service, 11...17)
+        XCTAssertEqual(marks(log.events).count, 1)
+        stop(service, at: 17)
+        let at = now.addingTimeInterval(35)
+        service.recordStoppedCallNow(at: at)
+        XCTAssertEqual(log.events.last, .started(platform: .teams, bundleID: chrome, at: at))
+        XCTAssertEqual(log.links.last, "meeting_AbC")
+    }
+
+    /// Record on an older notice, after a Stop: the stop is over, so the marks go out again.
+    func testRecordOnANoticeEndsTheStop() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        service.recordBlockedCallNow(bundleID: chrome, platform: .meet, at: now.addingTimeInterval(21))
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil])
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 11...30)
+        XCTAssertEqual(marks(log.events).count, 1)
+    }
+
+    /// The case of 2026-12-16: the call changed first, then the owner pressed Stop. Only the owner can say more.
+    func testAStopAfterTheChangeWaitsForTheOwnersRecord() {
+        let log = CallLog()
+        let service = runningCall(log)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 11...20)
+        XCTAssertEqual(marks(log.events).count, 1)
+        stop(service, at: 20)
+        tick(service, 21...40)
+        XCTAssertEqual(callEvents(log.events).count, 1)
+        let at = now.addingTimeInterval(81)
+        service.recordStoppedCallNow(at: at)
+        XCTAssertEqual(Array(callEvents(log.events).dropFirst()), [.ended(at: at, trimTo: nil), .started(platform: .meet, bundleID: chrome, at: at)])
+        XCTAssertEqual(log.links.last, "klm-nopq-rst", "the meeting the call shows now")
+        XCTAssertEqual(log.forced.last, true, "the owner's Record wins over the do-not-record list")
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil])
+        service.recordStoppedCallNow(at: at)
+        tick(service, 41...50)
+        XCTAssertEqual(callEvents(log.events).count, 3, "one new call")
+    }
+
+    /// Only the window title showed the change (a test browser answers for the tabs): the old link must not go into the
+    /// new recording, or the two would be joined again.
+    func testRecordAfterAChangeThatOnlyTheTitleShowedHasNoLink() {
+        let log = CallLog()
+        windows.titles[chrome] = ["Meet - Planning"]
+        let service = runningCall(log)
+        tick(service, 11...40)
+        tabs.unreadable = [chrome]
+        windows.titles[chrome] = ["Meet - Weekly check-in"]
+        tick(service, 41...60)
+        XCTAssertEqual(marks(log.events).count, 1)
+        stop(service, at: 60)
+        service.recordStoppedCallNow(at: now.addingTimeInterval(121))
+        XCTAssertEqual(callEvents(log.events).count, 3)
+        XCTAssertNil(log.links.last ?? nil)
+    }
+
+    func testTheEndOfTheCallEndsTheStop() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        mic.list = [proc(2, "com.google.Chrome.helper", input: false)]
+        tick(service, 11...16)
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil])
+        mic.list = [proc(2, "com.google.Chrome.helper", input: true)]
+        tick(service, 17...20)
+        XCTAssertEqual(log.events.count, 3, "joined again after leaving: a new call, as before")
+    }
+
+    /// The mic stops for a moment while the owner moves over: the new meeting is kept until it is in use again.
+    func testAChangeWithTheMicOffStartsWhenTheMicIsBack() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tick(service, 11...12)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 13...14)
+        var i = 15
+        mic.list = [proc(2, "com.google.Chrome.helper", input: false)]
+        tick(service, i...(i + 1)); i += 2
+        mic.list = [proc(2, "com.google.Chrome.helper", input: true)]
+        tick(service, i...(i + 10))
+        XCTAssertEqual(callEvents(log.events).count, 3)
+        XCTAssertEqual(log.links.last, "klm-nopq-rst")
+    }
+
+    private var teamsTab: BrowserTab {
+        BrowserTab(url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_AbC%40thread.v2/0", title: "Planning", isActive: true)
+    }
+
+    /// The call went on as a Teams web meeting and the owner stopped it there: no Meet tab is left, and that is no end.
+    func testAStopAfterAChangeOfPlatformHolds() {
+        let log = CallLog()
+        let service = runningCall(log)
+        tabs.tabs[chrome] = [teamsTab]
+        tick(service, 11...17)
+        XCTAssertEqual(marks(log.events).count, 1)
+        stop(service, at: 17)
+        tick(service, 18...80)
+        XCTAssertEqual(callEvents(log.events).count, 1, "\(log.events)")
+        XCTAssertEqual(log.stopped, [StoppedCall(bundleID: chrome, platform: .teams)])
+    }
+
+    func testAReturnToAStoppedMeetingOfAnotherPlatformHolds() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tabs.tabs[chrome] = [teamsTab]
+        tick(service, 13...50)
+        XCTAssertEqual(log.events.last, .started(platform: .teams, bundleID: chrome, at: startOfLast(log.events)))
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true)]
+        tick(service, 51...120)
+        XCTAssertEqual(callEvents(log.events).count, 4, "\(log.events)")
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil, stoppedMeet])
+    }
+
+    private func startOfLast(_ events: [DetectorEvent]) -> Date {
+        if case .started(_, _, let at)? = events.last { at } else { .distantPast }
+    }
+
+    /// The owner stopped A, never B: a short look back at A ends B's recording, and B records again after it.
+    func testALookBackAtAStoppedMeetingDoesNotStopTheOtherOne() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tick(service, 11...12)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 13...60)
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true)]
+        tick(service, 61...75)
+        XCTAssertEqual(callEvents(log.events).count, 4)
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 76...100)
+        XCTAssertEqual(callEvents(log.events).count, 6, "\(log.events)")
+        XCTAssertEqual(log.links.last, "klm-nopq-rst")
+    }
+
+    /// The window's title changes before the tabs do: it is the same return, not a second change.
+    func testRecordAfterAReturnKeepsTheLinkWithTitles() {
+        let log = CallLog()
+        windows.titles[chrome] = ["Meet - Planning"]
+        let service = runningCall(log)
+        stop(service, at: 10)
+        tick(service, 11...12)
+        windows.titles[chrome] = ["Meet - Weekly check-in"]
+        tabs.tabs[chrome] = [meetTab("klm-nopq-rst", active: true)]
+        tick(service, 13...60)
+        XCTAssertEqual(callEvents(log.events).count, 3)
+        windows.titles[chrome] = ["Meet - Planning"]
+        tick(service, 61...63)
+        tabs.tabs[chrome] = [meetTab("abc-defg-hij", active: true)]
+        tick(service, 64...75)
+        XCTAssertEqual(callEvents(log.events).count, 4)
+        XCTAssertEqual(marks(log.events), [])
+        service.recordStoppedCallNow(at: now.addingTimeInterval(151))
+        XCTAssertEqual(log.links.last, "abc-defg-hij")
+    }
+
+    /// A look at another meeting's page, while the tabs show the call's own link in its meeting, puts no doubt on it.
+    func testRecordAfterALookAtAnotherPageKeepsTheLink() {
+        let log = CallLog()
+        windows.titles[chrome] = ["Meet - Planning"]
+        let service = runningCall(log)
+        tick(service, 11...40)
+        windows.titles[chrome] = ["Meet - Weekly check-in"]
+        tick(service, 41...52)
+        XCTAssertEqual(marks(log.events).count, 1)
+        windows.titles[chrome] = ["Meet - Planning"]
+        tick(service, 53...70)
+        stop(service, at: 70)
+        tick(service, 71...75)
+        service.recordStoppedCallNow(at: now.addingTimeInterval(151))
+        XCTAssertEqual(log.links.last, "abc-defg-hij")
+    }
+
+    func testAStopOutsideACallSaysNothing() {
+        let log = CallLog()
+        service.onStoppedCall = { log.stopped.append($0) }
+        stop(service, at: 10)
+        service.recordStoppedCallNow(at: now)
+        XCTAssertEqual(log.stopped, [])
+    }
+
+    func testOffForgetsTheStop() {
+        let log = CallLog()
+        let service = runningCall(log)
+        stop(service, at: 10)
+        service.reset()
+        XCTAssertEqual(log.stopped, [stoppedMeet, nil])
     }
 
     /// The owner leaves the 1:1, its tab stays open, and the next call is in a new tab: a sure mark once the change
