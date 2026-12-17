@@ -13,6 +13,7 @@ struct ExportMenuItems: View {
             Section("Export") {
                 ForEach(offers) { offer in
                     Button(offer.title) { controller.export(offer) }
+                        .disabled(controller.exporting)
                 }
             }
             if divided { Divider() }
@@ -46,6 +47,7 @@ struct ExportCommands: View {
             ForEach(offers) { offer in
                 Button(offer.commandTitle) { controller.export(offer) }
                     .keyboardShortcut(offer.id == firstPDF ? KeyboardShortcut("e", modifiers: [.command, .shift]) : nil)
+                    .disabled(controller.exporting)
             }
         }
     }

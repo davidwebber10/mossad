@@ -649,6 +649,12 @@ final class AppController: ObservableObject {
     @Published var commitmentsVersion = 0
     /// Whether the lists kept in files have rows, for the export offers (`AppController+Export.swift`).
     @Published var exportLists = ExportLists()
+    /// From the click on an Export item until its file is written or the export ends: the items wait meanwhile.
+    @Published var exporting = false
+    /// The shares as the Shares page last read them from the server, for the Shares CSV; nil before any answer.
+    @Published var sharesRemote: [ServerShare]?
+    /// The people references of the window's place, made again only when the people store changes.
+    let navigationPeopleCache = VersionedCache<ObjectIdentifier, PersonReferences>()
     /// The recurring meetings and the owner's points for next time (`AppController+Series.swift`).
     let series = SeriesModel()
     var findingCommitments = false

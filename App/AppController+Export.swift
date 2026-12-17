@@ -22,14 +22,16 @@ extension AppController {
         case .meetings:
             if let id = place.item {
                 if let r = meetings.first(where: { $0.id == id }) {
-                    if r.status == .written { facts.meeting = .written(actionItems: !r.actionItems.isEmpty) }
+                    if r.status == .written { facts.meeting = .written(actionItems: !r.actionItems.isEmpty, transcript: !r.utterances.isEmpty) }
                 } else if calendarUpcoming.contains(where: { $0.id == id }) {
                     facts.meeting = .upcoming
                 }
             }
             facts.hasMeetings = meetings.contains { $0.status == .written }
         case .analytics:
-            facts.hasMeetings = meetings.contains { $0.status == .written }
+            // The report's own rule of the period's meetings (`AnalyticsReport`): a period with none has nothing to export.
+            let period = analyticsInterval
+            facts.hasMeetings = meetings.contains { $0.status == .written && period.contains($0.start) && $0.ownerPresent == true }
         case .people:
             facts.personFirstName = place.item.map { firstName(navigationPeople.name(of: $0) ?? $0) }
             facts.hasPeople = !library.profiles.isEmpty
@@ -41,7 +43,8 @@ extension AppController {
         case .bookmarks:
             facts.hasBookmarks = exportLists.bookmarks
         case .shares:
-            facts.hasShares = !shareBook.links.isEmpty
+            // A link that is stopping is not on the page.
+            facts.hasShares = shareBook.links.contains { $0.stopping != true } || !(sharesRemote ?? []).isEmpty
         case .coach:
             facts.hasWeekly = coachPage == .weekly && exportLists.weekly
             if coachPage == .goals {
@@ -83,6 +86,7 @@ extension AppController {
         case .analyticsReport, .analyticsMeetings: request.period = analyticsInterval
         case .meetingList: request.listed = shownMeetingIDs
         case .seriesList: request.listed = shownSeriesIDs
+        case .shares: request.remoteShares = sharesRemote
         default: break
         }
         return request
@@ -115,13 +119,17 @@ extension AppController {
         return ordered.filter { seen.insert($0).inserted }
     }
 
-    /// Makes the export, asks where to save it, and writes it. Nothing shows on success.
+    /// Makes the export, asks where to save it, and writes it. Nothing shows on success. One export at a time: the
+    /// items wait while `exporting` is set.
     func export(_ offer: ExportOffer) {
+        guard !exporting else { return }
+        exporting = true
         let request = exportRequest(offer)
         Task {
+            defer { exporting = false }
             guard let result = await makeExport(request) else {
                 Log.info("Export: \(offer.kind.rawValue) has nothing to export")
-                return exportAlert(reason: "There is nothing on this page to export.")
+                return exportAlert("There is nothing to export.", reason: "This page has nothing to put in the file now.")
             }
             let panel = NSSavePanel()
             let type: UTType = offer.kind.format == .pdf ? .pdf : .commaSeparatedText
@@ -135,7 +143,7 @@ extension AppController {
             } catch {
                 let e = error as NSError
                 Log.error("Export: \(offer.kind.rawValue) could not be written (\(e.domain) \(e.code))")
-                exportAlert(reason: error.localizedDescription)
+                exportAlert("Mossad could not save the file.", reason: error.localizedDescription)
             }
         }
     }
@@ -161,9 +169,9 @@ extension AppController {
         Log.info("Export: \(kind.rawValue) as \(kind.format.rawValue), \(line)")
     }
 
-    private func exportAlert(reason: String) {
+    private func exportAlert(_ title: String, reason: String) {
         let alert = NSAlert()
-        alert.messageText = "Mossad could not save the file."
+        alert.messageText = title
         alert.informativeText = reason
         alert.alertStyle = .warning
         if let window = mainWindow, window.isVisible { alert.beginSheetModal(for: window) } else { _ = alert.runModal() }
