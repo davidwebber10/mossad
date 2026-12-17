@@ -227,4 +227,24 @@ final class ExportListsTests: XCTestCase {
         try saveShares([])
         XCTAssertNil(tools().exportShares())
     }
+
+    // MARK: The app's name
+
+    func testNoExportNamesTheApp() throws {
+        try saveTasks(richTasks)
+        var link = MeetingLink(token: "tok-1", callID: "c1", title: "Budget review", options: ShareOptions(), created: now)
+        link.pin = "4821"
+        try saveShares([link])
+        let t = tools(bookmarked)
+        let results = [t.exportTasks(table: false), t.exportTasks(table: true), t.exportBookmarks(table: false), t.exportBookmarks(table: true), t.exportShares()]
+        for result in results {
+            let r = try XCTUnwrap(result)
+            XCTAssertFalse(r.name.localizedCaseInsensitiveContains("mossad"), r.name)
+            switch r.content {
+            case .document(let d): XCTAssertFalse(d.allText.contains { $0.localizedCaseInsensitiveContains("mossad") }, r.name)
+            case .table(let table): XCTAssertFalse(String(decoding: CSVWriter.data(table), as: UTF8.self).localizedCaseInsensitiveContains("mossad"), r.name)
+            }
+            XCTAssertFalse(String(decoding: r.data(), as: UTF8.self).localizedCaseInsensitiveContains("mossad"), "\(r.name): the file's bytes and metadata")
+        }
+    }
 }

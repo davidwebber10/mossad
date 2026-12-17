@@ -18,7 +18,7 @@ extension ChatTools {
         for group in groups {
             blocks.append(.section(group.kind.title))
             if group.kind == .noDate {
-                for person in Self.byPerson(group.items) {
+                for person in CommitmentPersonGroup.make(group.items) {
                     blocks.append(.subsection(person.name ?? "No one named"))
                     blocks.append(.list(person.items.map { taskItem($0, showPerson: false) }, .check))
                 }
@@ -47,45 +47,8 @@ extension ChatTools {
 
     /// A row as the Tasks page draws it: the task, then whom it is for and where, and when it is due on the right.
     private func taskItem(_ c: Commitment, showPerson: Bool) -> ExportItem {
-        var detail: [String] = []
-        if showPerson, let to = c.to?.nonBlank { detail.append(to) }
-        let day = (c.callTitle == nil ? c.created : c.madeAt).formatted(.dateTime.month(.abbreviated).day())
-        detail.append(c.callTitle.map { "\($0), \(day)" } ?? "Added \(day)")
-        let trailing = c.done.map { "Done \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? dueText(c)
-        return ExportItem(c.text, detail: detail.joined(separator: " · "), trailing: trailing, done: c.done != nil)
-    }
-
-    /// "15 days late", "Today", "Tomorrow", "Fri, Nov 8", as the page's due column says it.
-    private func dueText(_ c: Commitment) -> String? {
-        guard let due = c.due, c.done == nil else { return nil }
-        let calendar = Calendar.current
-        switch c.status(now: now, calendar: calendar) {
-        case .overdue:
-            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: due), to: calendar.startOfDay(for: now)).day ?? 0
-            return days == 1 ? "1 day late" : "\(days) days late"
-        case .dueToday: return "Today"
-        default:
-            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
-            return calendar.startOfDay(for: due) == tomorrow ? "Tomorrow" : due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        }
-    }
-
-    /// The tasks with no date by the person promised, the most first, then the ones with no one named: the page's
-    /// grouping.
-    private static func byPerson(_ list: [Commitment]) -> [(name: String?, items: [Commitment])] {
-        var order: [String] = []
-        var byKey: [String: (name: String?, items: [Commitment])] = [:]
-        for c in list {
-            let name = c.to?.trimmingCharacters(in: .whitespaces).nonBlank
-            let key = name?.lowercased() ?? ""
-            if byKey[key] == nil { order.append(key); byKey[key] = (name, []) }
-            byKey[key]?.items.append(c)
-        }
-        return order.compactMap { byKey[$0] }.sorted { a, b in
-            if (a.name == nil) != (b.name == nil) { return b.name == nil }
-            if a.items.count != b.items.count { return a.items.count > b.items.count }
-            return (a.name ?? "").localizedCompare(b.name ?? "") == .orderedAscending
-        }
+        ExportItem(c.text, detail: c.detailWords(showPerson: showPerson, showSource: true).nonBlank,
+                   trailing: c.doneWords() ?? c.dueWords(now: now), done: c.done != nil)
     }
 
     // MARK: Bookmarks

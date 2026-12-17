@@ -260,4 +260,24 @@ final class ExportCoachTests: XCTestCase {
         XCTAssertNil(tools([meeting("c1")]).exportChat(UUID().uuidString))
         XCTAssertNil(tools([meeting("c1")]).exportChat("not an id"))
     }
+
+    // MARK: The app's name
+
+    func testNoExportNamesTheApp() throws {
+        try saveDigest("weekly", start: now.addingTimeInterval(-10 * day),
+                       WeeklyDigest(subject: "A week of clear asks", intro: "You named a date.", improved: ["More questions."], toWork: ["Pause."], focus: "F"))
+        let records = oneOnOnes
+        var profile = CoachProfile()
+        profile.foci = [measuredGoal(records)]
+        try profile.save(to: paths.coach)
+        let chat = try saveChat(callID: "c1")
+        let t = tools(records + [meeting("c1")])
+        for result in [t.exportWeekly(), t.exportGoals(), t.exportChat(chat.id.uuidString)] {
+            let r = try XCTUnwrap(result)
+            guard case .document(let d) = r.content else { return XCTFail(r.name) }
+            XCTAssertFalse(r.name.localizedCaseInsensitiveContains("mossad"), r.name)
+            XCTAssertFalse(d.allText.contains { $0.localizedCaseInsensitiveContains("mossad") }, r.name)
+            XCTAssertFalse(String(decoding: r.data(), as: UTF8.self).localizedCaseInsensitiveContains("mossad"), "\(r.name): the file's bytes and metadata")
+        }
+    }
 }
