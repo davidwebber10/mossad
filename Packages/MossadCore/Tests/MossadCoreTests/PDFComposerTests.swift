@@ -241,6 +241,20 @@ final class PDFComposerTests: XCTestCase {
         ExportSamples.write(ExportResult(name: "Sam Carter - Profile", content: .document(ExportDocument(
             eyebrow: "Person profile", title: "Sam Carter", subtitle: ["Engineer"], monogram: "SC", blocks: [], footer: footer))),
             "empty.pdf")
+        let card = ExportBlock.card(title: "How to present to Ana", blocks: (0..<16).map { i in
+            i % 4 == 3 ? .list([ExportItem("Bring the table"), ExportItem("Say what is not known yet")], .bullet) : .text(Self.long(i), .body)
+        })
+        let stress = ExportDocument(eyebrow: "Meeting", title: "Quarterly planning 🎉 with the platform group, 王小明, and مرحبا / finance: the long one",
+                                    subtitle: ["Dec 12, 2026 · 2:05 PM · 1 h 12 min"],
+                                    blocks: [.section("Notes"), .text(String(repeating: "x", count: 400), .body),
+                                             .tags(["📈 growth", "数据", "مرحبا"]), card, .text("After the card.", .body)],
+                                    footer: "Quarterly planning 🎉 with the platform group, 王小明, and مرحبا / finance: the long one · Exported Dec 17, 2026")
+        ExportSamples.write(ExportResult(name: "stress", content: .document(stress)), "stress.pdf")
+    }
+
+    private static func long(_ seed: Int) -> String {
+        let pool = ["Ana", "reads", "the", "numbers", "first", "and", "asks", "what", "changed", "since", "the", "last", "review"]
+        return (0..<70).map { pool[($0 * 7 + seed) % pool.count] }.joined(separator: " ") + "."
     }
 
     // MARK: The sample
