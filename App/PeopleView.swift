@@ -180,13 +180,14 @@ struct PeopleView: View {
     /// List or org chart, and More. The org chart has no list column, so the row names the chart and holds its search.
     private var toolbar: some View {
         PageToolbar(title: mode == .org ? "People" : nil, subtitle: mode == .org ? subtitle : nil,
-                    search: mode == .org ? $search : nil, searchPrompt: "Search the org chart") {
+                    search: mode == .org ? $search : nil, searchPrompt: "Search the org chart", ownMore: true) {
             ToolbarSegmented(selection: Binding(get: { mode }, set: { mode = $0 }), options: [
                 .init(value: .list, label: "List", icon: .viewList),
                 .init(value: .org, label: "Org chart", icon: .viewOrg),
             ], accessibilityLabel: "View")
             ToolbarCapsule {
                 ToolbarMenuButton(icon: .more, label: "More", help: "More for People") {
+                    ExportMenuItems(divided: true)
                     Button("Import org chart…", systemImage: "square.and.arrow.down") { importing = true }
                     if !duplicates.isEmpty {
                         Button("Review possible duplicates…", systemImage: "person.2") { reviewingDuplicates = true }
