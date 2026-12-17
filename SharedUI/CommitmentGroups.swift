@@ -24,31 +24,6 @@ struct CommitmentSectionTitle: View {
     }
 }
 
-/// The commitments with no date for one person, most first; ones with no one named come last.
-struct CommitmentPersonGroup: Identifiable {
-    let name: String?
-    let items: [Commitment]
-    var id: String { name ?? "" }
-
-    static func make(_ list: [Commitment]) -> [CommitmentPersonGroup] {
-        var order: [String] = []
-        var byKey: [String: (name: String?, items: [Commitment])] = [:]
-        for c in list {
-            let trimmed = c.to?.trimmingCharacters(in: .whitespaces)
-            let name = trimmed?.isEmpty == false ? trimmed : nil
-            let key = name?.lowercased() ?? ""
-            if byKey[key] == nil { order.append(key); byKey[key] = (name, []) }
-            byKey[key]?.items.append(c)
-        }
-        return order.compactMap { byKey[$0].map { CommitmentPersonGroup(name: $0.name, items: $0.items) } }
-            .sorted { a, b in
-                if (a.name == nil) != (b.name == nil) { return b.name == nil }
-                if a.items.count != b.items.count { return a.items.count > b.items.count }
-                return (a.name ?? "").localizedCompare(b.name ?? "") == .orderedAscending
-            }
-    }
-}
-
 /// The person's mark, name, and count over their commitments.
 struct CommitmentPersonHeading: View {
     let group: CommitmentPersonGroup

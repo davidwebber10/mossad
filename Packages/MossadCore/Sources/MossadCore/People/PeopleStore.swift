@@ -149,6 +149,9 @@ public final class PeopleStore: @unchecked Sendable {
     static func version(of data: Data) -> Int? { (try? JSONDecoder().decode(VersionOnly.self, from: data))?.version }
 
     public var people: [Person] { lock.withLock { storage } }
+    /// Moves on with each change of the people, so what is made from them can be kept until the next change.
+    public var revision: Int { lock.withLock { changes } }
+    private var changes = 0
     /// Whether `people.json` is on disk: false before the first save.
     public var exists: Bool { lock.withLock { onDisk } }
     public var owner: Person? { people.first { $0.isOwner && $0.isLive } }
@@ -195,6 +198,7 @@ public final class PeopleStore: @unchecked Sendable {
             guard !entries.isEmpty || copy != storage else { return }
             try save(copy)
             storage = copy
+            changes += 1
             append(entries)
         }
     }

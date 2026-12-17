@@ -337,6 +337,19 @@
           "icon": "person.crop.rectangle",
           "comingSoon": false,
           "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaExtractor.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaCard.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaTraits.swift", "SharedUI/PersonaCardView.swift"]
+        },
+        {
+          "id": "person-pdf",
+          "title": "A profile you can print",
+          "body": "Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks.",
+          "details": [
+            "From the More menu at the top right of the page",
+            "The PDF does not name the app",
+            "Their meetings as a CSV for a sheet"
+          ],
+          "icon": "doc.richtext",
+          "comingSoon": false,
+          "sources": ["Packages/MossadCore/Sources/MossadCore/Export/ChatTools+ExportPerson.swift", "Packages/MossadCore/Sources/MossadCore/Export/PDFComposer.swift", "App/ExportMenu.swift"]
         }
       ]
     },
@@ -547,6 +560,20 @@
           "icon": "calendar",
           "comingSoon": false,
           "sources": ["App/CalendarPane.swift", "Packages/MossadCore/Sources/MossadCore/Records/CalendarLayout.swift"]
+        },
+        {
+          "id": "export",
+          "title": "Export any page",
+          "body": "Take a meeting, its transcript, a recurring series, your tasks, the Analytics page, or a chat out of Mossad as a PDF to read or hand on, and any list as a CSV that opens in Excel, Numbers, or Google Sheets.",
+          "details": [
+            "One Export group in the More menu of every page, and in the File menu",
+            "A meeting with or without its transcript",
+            "The meeting PDF holds nothing from the coach",
+            "Nothing leaves your Mac: the file goes where you save it"
+          ],
+          "icon": "square.and.arrow.up",
+          "comingSoon": false,
+          "sources": ["Packages/MossadCore/Sources/MossadCore/Export/ExportCatalog.swift", "Packages/MossadCore/Sources/MossadCore/Export/ExportTable.swift", "Packages/MossadCore/Sources/MossadCore/Export/PDFComposer.swift", "App/AppController+Export.swift"]
         }
       ]
     },

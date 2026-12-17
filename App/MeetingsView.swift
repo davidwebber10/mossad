@@ -210,9 +210,10 @@ struct MeetingsView: View {
     /// Calendar mode has no list column: its search and filter sit at the start of the toolbar row instead.
     private var calendarShown: Bool { mode == .calendar && opened == nil && openedUpcoming == nil && !controller.meetings.isEmpty }
 
-    /// List or calendar, then share, export, and more for the open meeting, then the search of everything.
+    /// List or calendar, then share and more for the open meeting (with the page's Export items), then the search of
+    /// everything. Calendar mode with no meeting open has no More of its own, so the row shows its Export menu.
     private var toolbar: some View {
-        PageToolbar(search: calendarShown ? search : nil, searchPrompt: Self.searchPrompt) {
+        PageToolbar(search: calendarShown ? search : nil, searchPrompt: Self.searchPrompt, ownMore: mode == .split || opened != nil) {
             if calendarShown {
                 MeetingFilterButton(edge: .bottom)
                 CalendarControls(state: calendarState).padding(.leading, Space.s)
@@ -226,11 +227,11 @@ struct MeetingsView: View {
                         if let record { controller.sharingCallID = record.id }
                     }
                     .disabled(record?.status != .written)
-                    ExportMenu(record: record)
                     ToolbarMenuButton(icon: .more, label: "More", help: "More for this meeting") {
+                        ExportMenuItems(divided: record != nil)
                         if let record { MeetingMenuItems(record: record, deleting: $deleting, sharing: false) }
                     }
-                    .disabled(record == nil)
+                    .disabled(record == nil && controller.exportOffers.isEmpty)
                 }
             }
         }
@@ -324,38 +325,6 @@ struct PaneBackBar: View {
             .padding(EdgeInsets(top: 14, leading: 24, bottom: 10, trailing: 24))
             Hairline()
         }
-    }
-}
-
-/// The note of the open meeting: open it, or show it in Finder. Share has its own button beside this one.
-private struct ExportMenu: View {
-    @EnvironmentObject var controller: AppController
-    let record: CallRecord?
-
-    var body: some View {
-        Menu {
-            if let record {
-                Button("Open note", systemImage: "doc.richtext") {
-                    if let path = record.markdownPath { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                }
-                .disabled(record.markdownPath == nil)
-                Button("Show note in Finder", systemImage: "folder") {
-                    if let path = record.markdownPath { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-                }
-                .disabled(record.markdownPath == nil)
-            }
-        } label: {
-            IconImage(.download, size: 15)
-                .frame(width: Chrome.iconCell.width, height: Chrome.iconCell.height)
-                .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(ChromeCellStyle())
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Export")
-        .disabled(record == nil || record?.status == .recording)
-        .help("Open this meeting's note")
     }
 }
 

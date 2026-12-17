@@ -24,6 +24,18 @@ final class PeopleStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testTheRevisionMovesOnlyWithAChange() throws {
+        let s = store()
+        let start = s.revision
+        let id = try s.ensure(voiceName: "Sam Carter", isOwner: false, origin: .voiceNaming)
+        let added = s.revision
+        XCTAssertGreaterThan(added, start)
+        try s.rename(id, to: "Sam Carter")
+        XCTAssertEqual(s.revision, added, "nothing changed, so a cache made from the people still holds")
+        try s.rename(id, to: "Samuel Carter")
+        XCTAssertGreaterThan(s.revision, added)
+    }
+
     func testASavedPersonReadsBackWithEachField() throws {
         let s = store()
         let id = try s.ensure(voiceName: "Sam Carter", isOwner: false, origin: .voiceNaming)

@@ -182,8 +182,8 @@ struct CommitmentsView: View {
 
     @ViewBuilder
     private func trailing(_ c: Commitment) -> some View {
-        if let done = c.done {
-            Text("Done \(done.formatted(.dateTime.month(.abbreviated).day()))")
+        if let done = c.doneWords() {
+            Text(done)
                 .font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary)
                 .fixedSize()
         } else {

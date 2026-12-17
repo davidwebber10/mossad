@@ -82,6 +82,8 @@ struct SharesView: View {
             }
         }
         .onChange(of: controller.shareBook) { _, _ in Task { await model.load(controller) } }
+        // The Shares CSV joins the server's rows as this page last read them; a page with no answer yet keeps the last one.
+        .onChange(of: model.remote) { _, remote in if let remote { controller.sharesRemote = remote } }
         .navigationPart(.shares, .init(item: selection, search: search.query)) { p in
             search.show(p.search)
             selection = p.item

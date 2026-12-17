@@ -17,8 +17,11 @@ extension AppController {
     }
 
     /// The people store as it is now, as `openPerson` reads it; the catalog's copy can be older.
-    private var navigationPeople: PersonReferences {
-        library.identity.map { PersonReferences(people: $0.people.people) } ?? series.people
+    /// Read in every body pass of the export menus, so kept until the people store changes: each one builds its
+    /// resolvers over all people.
+    var navigationPeople: PersonReferences {
+        guard let store = library.identity?.people else { return series.people }
+        return navigationPeopleCache.value(ObjectIdentifier(store), version: store.revision) { PersonReferences(people: store.people) }
     }
 
     var currentPlace: NavigationPlace {
