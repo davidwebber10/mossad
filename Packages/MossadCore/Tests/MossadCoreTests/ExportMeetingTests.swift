@@ -89,7 +89,7 @@ final class ExportMeetingTests: XCTestCase {
         XCTAssertTrue(d.subtitle.contains { $0.contains("Monthly update") && $0.contains("Budget") }, "\(d.subtitle)")
         XCTAssertEqual(d.tiles.map(\.label), ["Length", "People", "Action items", "Decisions"])
         XCTAssertEqual(d.tiles.map(\.value), ["30 min", "3", "3", "2"])
-        XCTAssertEqual(sections(d), ["Summary", "Topics", "Action items", "Decisions", "Bookmarks", "Talk share", "Invited"])
+        XCTAssertEqual(sections(d), ["Summary", "Topics", "Action items", "Decisions", "Bookmarks", "Invited"])
         XCTAssertEqual(blocks(d, in: "Summary").first, .text("The budget holds until the forecast lands.", .lead))
         XCTAssertTrue(blocks(d, in: "Summary").contains(.text("The team went over the budget.", .body)), "markdown is read, not shown")
         XCTAssertTrue(blocks(d, in: "Summary").contains(.list([ExportItem("Spend is on plan"), ExportItem("The forecast is late")], .bullet)))
@@ -98,9 +98,6 @@ final class ExportMeetingTests: XCTestCase {
         XCTAssertEqual(blocks(d, in: "Decisions"), [.list([ExportItem("Hold the budget", trailing: "5:00"), ExportItem("Review again in March")], .bullet)])
         XCTAssertTrue(d.allText.contains("Forecast date"))
         XCTAssertTrue(d.allText.contains("Sam Carter: When can we see the forecast?"), "\(d.allText)")
-        guard case .bars(let bars)? = blocks(d, in: "Talk share").first else { return XCTFail("talk share as bars") }
-        XCTAssertEqual(bars.map(\.label), ["Avery Webb", "Sam Carter", "Speaker A"])
-        XCTAssertTrue(bars[0].strong)
         guard case .list(let invited, _)? = blocks(d, in: "Invited").first else { return XCTFail("invited") }
         XCTAssertEqual(invited.map(\.text), ["Sam Carter", "Ana Ruiz"])
         XCTAssertEqual(invited.first?.detail, "sam@example.com")
@@ -329,20 +326,56 @@ final class ExportMeetingTests: XCTestCase {
 
     // MARK: Samples
 
-    func testSamples() throws {
+    func testTheMeetingPDFHoldsNoTalkTimeByPerson() throws {
+        for transcript in [false, true] {
+            let d = try document(tools().exportMeeting("c1", transcript: transcript))
+            XCTAssertFalse(d.blocks.contains { if case .bars = $0 { true } else { false } }, "talk time is analytics, not for the people of the meeting")
+            XCTAssertFalse(sections(d).contains("Talk share"))
+        }
+    }
+
+    func testTheTrendChartsNeedFiveEarlierMeetingsAndSayThisCallInTheCaption() throws {
+        func charts(earlier: Int) throws -> [ExportChart] {
+            let t = ChatTools(records: [richRecord()] + planning(earlier), owner: "Avery Webb", paths: paths, people: people, settings: ToolSettings(), now: now)
+            return try document(t.exportMeetingAnalytics("rich")).blocks.flatMap { block -> [ExportChart] in if case .charts(let c) = block { c } else { [] } }
+        }
+        XCTAssertTrue(try charts(earlier: 4).isEmpty, "a row of dots says little")
+        let shown = try charts(earlier: 7)
+        XCTAssertEqual(shown.map(\.title), ["Your talk share", "Length"])
+        for chart in shown {
+            let caption = try XCTUnwrap(chart.caption)
+            XCTAssertTrue(caption.hasPrefix("This call ") && caption.contains(", usually "), caption)
+        }
+    }
+
+    func testNoExportNamesTheApp() throws {
+        let s = try samples()
+        for result in [s.meeting, s.full, s.analytics, s.prep] {
+            XCTAssertFalse(try document(result).allText.contains { $0.localizedCaseInsensitiveContains("Mossad") }, result.name)
+        }
+        for result in [s.tools.exportTranscript("rich"), s.tools.exportActionItems("rich"), s.tools.exportMeetingList(nil)] {
+            XCTAssertFalse(csv(try table(result)).localizedCaseInsensitiveContains("Mossad"))
+        }
+    }
+
+    /// Earlier meetings of the rich record's series, a week apart.
+    private func planning(_ n: Int) -> [CallRecord] {
+        (0..<n).map { k -> CallRecord in
+            var r = record("h\(k)", days: Double(k + 1) * 7, title: "Quarterly planning")
+            r.utterances = (0..<40).map { i in Utterance(track: i % 3 == 0 ? .me : .them, speakerLabel: "A", start: Double(i) * 40, end: Double(i) * 40 + 35,
+                                                           text: "Line \(i) of an earlier planning meeting, with a question?") }
+            return r
+        }
+    }
+
+    private func samples() throws -> (tools: ChatTools, meeting: ExportResult, full: ExportResult, analytics: ExportResult, prep: ExportResult) {
         let rich = richRecord()
         var book = CommitmentBook()
         var done = Commitment(text: "Send the revised plan to Ana", to: "Ana Ruiz", callID: rich.id, callTitle: rich.title, madeAt: rich.start, due: nil, created: now)
         done.done = now
         book.items = [done, Commitment(text: "Book a room for the offsite", to: nil, callID: rich.id, callTitle: rich.title, madeAt: rich.start, due: nil, created: now)]
         try book.save(to: paths.commitments)
-        let history = (2...8).map { n -> CallRecord in
-            var r = record("h\(n)", days: Double(n) * 7, title: "Quarterly planning")
-            r.utterances = (0..<40).map { i in Utterance(track: i % 3 == 0 ? .me : .them, speakerLabel: "A", start: Double(i) * 40, end: Double(i) * 40 + 35,
-                                                           text: "Line \(i) of an earlier planning meeting, with a question?") }
-            return r
-        }
-        let t = ChatTools(records: [rich] + history + weekly(), owner: "Avery Webb", paths: paths, people: people, settings: ToolSettings(), now: now)
+        let t = ChatTools(records: [rich] + planning(7) + weekly(), owner: "Avery Webb", paths: paths, people: people, settings: ToolSettings(), now: now)
         let meeting = try XCTUnwrap(t.exportMeeting(rich.id, transcript: false))
         let full = try XCTUnwrap(t.exportMeeting(rich.id, transcript: true))
         let lines = try document(full).blocks.compactMap { if case .transcript(let l) = $0 { l.count } else { nil } }.first ?? 0
@@ -356,11 +389,15 @@ final class ExportMeetingTests: XCTestCase {
         _ = points.add("Agree who owns the launch email", series: series, at: now)
         try points.save(to: paths.nextTime)
         let prep = try XCTUnwrap(t.exportPrep("upcoming:\(Int(now.addingTimeInterval(86_400).timeIntervalSince1970)):Weekly sync"))
+        return (t, meeting, full, analytics, prep)
+    }
 
-        ExportSamples.write(meeting, "meeting.pdf")
-        ExportSamples.write(full, "meeting-with-transcript.pdf")
-        ExportSamples.write(analytics, "meeting-analytics.pdf")
-        ExportSamples.write(prep, "prep.pdf")
+    func testSamples() throws {
+        let s = try samples()
+        ExportSamples.write(s.meeting, "meeting.pdf")
+        ExportSamples.write(s.full, "meeting-with-transcript.pdf")
+        ExportSamples.write(s.analytics, "meeting-analytics.pdf")
+        ExportSamples.write(s.prep, "prep.pdf")
     }
 
     /// A long planning meeting with four voices, a summary with topics, decisions, items, and bookmarks.

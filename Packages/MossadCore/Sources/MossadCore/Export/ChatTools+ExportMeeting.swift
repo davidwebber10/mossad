@@ -40,16 +40,6 @@ extension ChatTools {
         if r.isNotesOnly, r.utterances.isEmpty, let notes = r.gemini?.notes?.nonBlank {
             blocks += [.section("Notes by Gemini")] + summaryBlocks(notes)
         }
-        // Gemini's notes give words, not times: no share by time.
-        let talkers = lanes(r).filter { $0.seconds > 0 }
-        let total = talkers.reduce(0) { $0 + $1.seconds }
-        if !r.isNotesOnly, total > 0 {
-            blocks += [.section("Talk share"), .bars(talkers.map { lane in
-                let share = lane.seconds / total
-                return ExportBar(lane.name, value: "\(MeetingFindings.span(lane.seconds)) · \(Self.percent(share))", fraction: share,
-                                 strong: isOwnerVoice(lane.key, in: r))
-            })]
-        }
         let invited = invitedRows(r)
         if !invited.isEmpty {
             blocks += [.section("Invited"), .list(invited.map { ExportItem($0.name, detail: $0.email) }, .bullet)]
@@ -279,15 +269,6 @@ private extension ChatTools {
         return [whenText(platform: r.platform.displayName, start: r.start, end: r.end)] + (about.isEmpty ? [] : [about.joined(separator: " · ")])
     }
 
-    func lanes(_ r: CallRecord) -> [SpeakerLanes.Lane] {
-        SpeakerLanes.make(r, names: MarkdownWriter.displayNames(r), ownerName: owner)
-    }
-
-    /// A voice is the owner's only when the owner named it so, under any name they have had.
-    func isOwnerVoice(_ key: String, in r: CallRecord) -> Bool {
-        r.speakerNames[key].map(ownerIdentity.isOwner) ?? false
-    }
-
     func transcriptLines(_ r: CallRecord) -> [ExportLine] {
         let names = MarkdownWriter.displayNames(r)
         let identity = ownerIdentity
@@ -492,21 +473,31 @@ private struct AnalyticsExport {
             let planned = (s.plannedStart..<s.plannedEnd).formatted(.interval.hour().minute())
             out.append(.text("Planned \(planned) · \(MeetingFindings.joined(s)) · \(MeetingFindings.ended(s))", .body))
         }
+        // A line needs history to say something: with fewer earlier meetings it is a row of dots.
         if let t = b.trends {
             var charts: [ExportChart] = []
-            if !t.talkShare.isEmpty {
-                charts.append(ExportChart(title: "Your talk share", points: t.talkShare.map { ExportPoint($0.date, $0.value * 100) }, unit: "%"))
+            let ownerShare = a.owner.flatMap { b.person($0.id)?[.talkShare]?.usual }
+            if let chart = trend("Your talk share", t.talkShare, usual: ownerShare, scale: 100, unit: "%", say: { ChatTools.percent($0 / 100) }) {
+                charts.append(chart)
             }
-            if !t.length.isEmpty {
-                charts.append(ExportChart(title: "Length", points: t.length.map { ExportPoint($0.date, $0.value / 60) }, unit: "min"))
+            if let chart = trend("Length", t.length, usual: b.meeting[.length]?.usual, scale: 1 / 60, unit: "min", say: { AnalyticsFindings.duration($0 * 60) }) {
+                charts.append(chart)
             }
-            if !charts.isEmpty {
-                let n = t.context.meetings
-                charts[0].caption = "\(n) earlier \(n == 1 ? "meeting" : "meetings") \(t.context.label) and this call, oldest first."
-                out.append(.charts(charts))
-            }
+            if !charts.isEmpty { out.append(.charts(charts)) }
         }
         return out.count > 1 ? out : []
+    }
+
+    static let chartEarlier = 5
+
+    /// The line over the earlier meetings with this call last; the caption says this call against the usual.
+    private func trend(_ title: String, _ points: [MeetingAnalytics.TrendPoint], usual: MeetingAnalytics.Usual?, scale: Double, unit: String,
+                       say: (Double) -> String) -> ExportChart? {
+        guard let this = points.last, points.count - 1 >= Self.chartEarlier else { return nil }
+        let earlier = points.dropLast().map { $0.value * scale }.sorted()
+        let median = usual.map { $0.median * scale } ?? earlier[earlier.count / 2]
+        return ExportChart(title: title, caption: "This call \(say(this.value * scale)), usually \(say(median))",
+                           points: points.map { ExportPoint($0.date, $0.value * scale) }, unit: unit)
     }
 
     private func value(_ metric: MeetingMetric, _ v: Double) -> String {
