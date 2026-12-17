@@ -8,15 +8,27 @@ extension ChatTools {
         all.first { $0.id == id } ?? all.first { $0.keys.contains(id) }
     }
 
-    private func seriesReport(_ s: MeetingSeries) -> SeriesReport {
-        SeriesReport(series: s, records: records, commitments: paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.items,
-                     owner: ownerIdentity, directory: fullDirectory, ownerEmails: [settings.ownerEmail])
+    /// What every report of one export reads from files, read once, as `recurring` does.
+    private struct SeriesReads {
+        var commitments: [Commitment]?
+        var owner: OwnerIdentity
+        var directory: PersonDirectory
+    }
+
+    private var seriesReads: SeriesReads {
+        SeriesReads(commitments: paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.items, owner: ownerIdentity, directory: fullDirectory)
+    }
+
+    private func seriesReport(_ s: MeetingSeries, _ reads: SeriesReads) -> SeriesReport {
+        SeriesReport(series: s, records: records, commitments: reads.commitments, owner: reads.owner, directory: reads.directory,
+                     ownerEmails: [settings.ownerEmail])
     }
 
     func exportSeriesReport(_ id: String) -> ExportResult? {
         let all = catalog(now: now).all
         guard let s = exportSeries(id, in: all) else { return nil }
-        let report = seriesReport(s)
+        let reads = seriesReads
+        let report = seriesReport(s, reads)
 
         var subtitle = [s.schedule.text() ?? (s.recurringInCalendar ? "Repeats in your calendar" : "Recurring")]
         if let next = s.next {
@@ -33,7 +45,7 @@ extension ChatTools {
         var blocks: [ExportBlock] = []
         if let line = report.line { blocks.append(.text(line, .lead)) }
         if !s.usualPeople.isEmpty { blocks.append(.tags(Array(s.usualPeople.prefix(12)))) }
-        blocks += nextTimeBlocks(s)
+        blocks += nextTimeBlocks(s, reads)
         blocks += historyBlocks(report)
         blocks += peopleBlocks(report)
         blocks += statsBlocks(s, report)
@@ -47,12 +59,11 @@ extension ChatTools {
     // MARK: The tabs
 
     /// Next time: the owner's points, the coach's suggestions apart from them, and what was discussed.
-    private func nextTimeBlocks(_ s: MeetingSeries) -> [ExportBlock] {
+    private func nextTimeBlocks(_ s: MeetingSeries, _ reads: SeriesReads) -> [ExportBlock] {
         let book = self.book ?? NextTimeBook()
         let points = book.points(of: s)
-        let commitments = paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.items
         let focus = profile.activeFocus
-        let suggestions = SeriesSuggestion.make(for: s, records: records, commitments: commitments, owner: ownerIdentity, points: points.open,
+        let suggestions = SeriesSuggestion.make(for: s, records: records, commitments: reads.commitments, owner: reads.owner, points: points.open,
                                                 answers: book.answers, goal: focus.map { (plan: $0.plan, oneOnOne: $0.goal?.measure == .oneOnOneTalkShare) },
                                                 now: now)
         var blocks: [ExportBlock] = []
@@ -153,7 +164,7 @@ extension ChatTools {
 
     func exportSeriesHistory(_ id: String) -> ExportResult? {
         guard let s = exportSeries(id, in: catalog(now: now).all) else { return nil }
-        let report = seriesReport(s)
+        let report = seriesReport(s, seriesReads)
         func number(_ v: Double?, _ decimals: Int = 0) -> ExportCell { v.map { .number($0, decimals: decimals) } ?? .empty }
         let columns = ["Start", "Title", "Headline", "Minutes", "Planned minutes", "Minutes late", "Minutes over", "Your talk share %", "People",
                        "Decisions", "Action items", "Source"].map { ExportColumn($0) }
@@ -183,13 +194,14 @@ extension ChatTools {
             }
         }
         guard !list.isEmpty else { return nil }
-        let book = self.book ?? NextTimeBook()
+        // A book that does not read is not known: its cells are empty, never 0.
+        let book = self.book, reads = seriesReads
         let columns = ["Title", "When", "Next", "Last", "Meetings", "Usual people", "Open points", "In one line"].map { ExportColumn($0) }
         let rows: [[ExportCell]] = list.map { s in
             [.text(s.title), .text(s.schedule.text() ?? "No fixed day"), s.next.map { .dateTime($0.start) } ?? .empty,
              s.last.map { .date($0.start) } ?? .empty, .number(Double(s.meetings.count), decimals: 0),
              s.usualPeople.isEmpty ? .empty : .text(s.usualPeople.joined(separator: ", ")),
-             .number(Double(book.points(of: s).open.count), decimals: 0), seriesReport(s).line.map { .text($0) } ?? .empty]
+             book.map { .number(Double($0.points(of: s).open.count), decimals: 0) } ?? .empty, seriesReport(s, reads).line.map { .text($0) } ?? .empty]
         }
         return ExportResult(name: ExportFileName.clean("Recurring meetings " + Self.seriesListDay(now)),
                             content: .table(ExportTable(columns: columns, rows: rows)))

@@ -212,6 +212,17 @@ final class ExportSeriesTests: XCTestCase {
         XCTAssertNil(t.export(ExportRequest(kind: .seriesList, listed: ["cal:gone"])))
     }
 
+    func testOpenPointsAreEmptyWhenThePointsBookDoesNotRead() throws {
+        let t = tools()
+        let known = try table(t.export(ExportRequest(kind: .seriesList)))
+        let column = try XCTUnwrap(known.columns.firstIndex { $0.title == "Open points" })
+        XCTAssertEqual(known.rows[0][column], .number(0, decimals: 0), "no book yet: no points, known")
+        try FileManager.default.createDirectory(at: paths.nextTime, withIntermediateDirectories: true)
+        try Data("not json".utf8).write(to: paths.nextTime.appendingPathComponent(NextTimeBook.fileName))
+        let unknown = try table(t.export(ExportRequest(kind: .seriesList)))
+        XCTAssertEqual(unknown.rows[0][column], .empty, "a book that does not read: not known, never 0")
+    }
+
     // MARK: A sample
 
     func testASampleOfARichSeries() throws {
