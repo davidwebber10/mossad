@@ -1,0 +1,304 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import MossadCore
+
+final class PDFComposerTests: XCTestCase {
+    private let footer = "Sam Carter · Exported Dec 17, 2026"
+
+    private func document(_ blocks: [ExportBlock], title: String = "Sam Carter") -> ExportDocument {
+        ExportDocument(eyebrow: "Person profile", title: title, blocks: blocks, footer: footer)
+    }
+
+    /// Text as PDFKit reads it and as the document holds it, compared with no case and no spaces: labels are drawn in
+    /// capitals and long text is broken into lines.
+    private func squeezed(_ text: String) -> String {
+        text.lowercased().filter { !$0.isWhitespace }
+    }
+
+    private func paragraph(_ words: Int, seed: Int = 0) -> String {
+        let pool = ["budget", "review", "launch", "the", "plan", "numbers", "quarter", "team", "a", "customer", "ship", "notes"]
+        return (0..<words).map { pool[($0 + seed) % pool.count] }.joined(separator: " ")
+    }
+
+    // MARK: Text
+
+    func testEveryTextOfTheSampleIsInThePDFInOrder() {
+        let sample = Self.allBlocks()
+        let text = squeezed(pdfText(PDFComposer.data(sample, page: .letter)))
+        for string in sample.allText {
+            XCTAssertTrue(text.contains(squeezed(string)), "missing: \(string)")
+        }
+        // PDFKit reads by position; the order a reader copies is the order the text is drawn in.
+        let layout = PDFComposer.layout(sample, page: .letter)
+        let marks = layout.pages.flatMap(\.marks)
+        for (index, block) in sample.blocks.enumerated() {
+            let drawn = squeezed(marks.filter { $0.block == index }.compactMap(\.text).joined())
+            var cursor = drawn.startIndex
+            for string in block.allText where !squeezed(string).isEmpty {
+                guard let found = drawn.range(of: squeezed(string), range: cursor..<drawn.endIndex) else {
+                    XCTFail("block \(index) out of order: \(string)")
+                    break
+                }
+                cursor = found.upperBound
+            }
+        }
+    }
+
+    func testTheMetadataIsOnlyTheTitle() {
+        let data = PDFComposer.data(document([.text("Hello", .body)]), page: .letter)
+        let raw = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(raw.contains("Mossad"))
+        let pdf = CGPDFDocument(CGDataProvider(data: data as CFData)!)!
+        XCTAssertEqual(pdf.page(at: 1)?.getBoxRect(.mediaBox).size, CGSize(width: 612, height: 792))
+    }
+
+    func testAnEmptyDocumentIsOnePageWithItsHeader() {
+        let empty = ExportDocument(eyebrow: "Person profile", title: "Sam Carter", monogram: "SC", blocks: [], footer: footer)
+        let data = PDFComposer.data(empty, page: .a4)
+        XCTAssertEqual(PDFComposer.pageCount(data), 1)
+        let text = squeezed(pdfText(data))
+        XCTAssertTrue(text.contains("samcarter"))
+        XCTAssertTrue(text.contains("personprofile"))
+        XCTAssertTrue(text.contains("1/1"))
+    }
+
+    // MARK: Pages
+
+    func testManyParagraphsGiveManyPagesAndTheFooterSaysTheTotal() {
+        let doc = document((0..<400).map { .text(paragraph(30, seed: $0), .body) })
+        let layout = PDFComposer.layout(doc, page: .letter)
+        let data = PDFComposer.data(doc, page: .letter)
+        let total = PDFComposer.pageCount(data)
+        XCTAssertGreaterThan(total, 10)
+        XCTAssertEqual(layout.pages.count, total)
+        XCTAssertTrue(layout.footers.last?.hasSuffix("\(total) / \(total)") == true)
+        XCTAssertTrue(layout.footers.first?.hasSuffix("1 / \(total)") == true)
+        XCTAssertTrue(pdfText(data).contains("\(total) / \(total)"))
+    }
+
+    func testNothingCrossesTheMargins() {
+        let layout = PDFComposer.layout(Self.allBlocks(), page: .letter)
+        for page in layout.pages {
+            for mark in page.content {
+                guard case .text(_, _, _, let baseline, _, _) = mark else { continue }
+                XCTAssertGreaterThan(baseline, PDFStyle.marginTop)
+                XCTAssertLessThanOrEqual(baseline, 792 - PDFStyle.marginBottom)
+            }
+        }
+    }
+
+    func testASectionLabelIsNeverLastOnAPage() {
+        var blocks: [ExportBlock] = []
+        for i in 0..<160 {
+            blocks.append(.section("Section \(i)"))
+            if i % 3 == 0 { blocks.append(.subsection("Part \(i)")) }
+            blocks.append(.text(paragraph(12 + (i % 5) * 9, seed: i), .body))
+        }
+        let layout = PDFComposer.layout(document(blocks), page: .letter)
+        XCTAssertGreaterThan(layout.pages.count, 5)
+        for page in layout.pages.dropLast() {
+            let last = page.content.last?.role
+            XCTAssertNotEqual(last, .sectionLabel)
+            XCTAssertNotEqual(last, .subsection)
+        }
+    }
+
+    func testTextNeverLeavesOneLineAloneAtTheFootOrTheHead() {
+        let blocks: [ExportBlock] = (0..<120).map { .text(paragraph(20 + ($0 * 7) % 90, seed: $0), .body) }
+        let layout = PDFComposer.layout(document(blocks), page: .letter)
+        var split = 0
+        for index in blocks.indices {
+            let counts = layout.pages.map { page in page.content.filter { $0.block == index }.count }.filter { $0 > 0 }
+            guard counts.count > 1 else { continue }
+            split += 1
+            for count in counts { XCTAssertGreaterThanOrEqual(count, 2, "paragraph \(index) splits \(counts)") }
+        }
+        XCTAssertGreaterThan(split, 0)
+    }
+
+    func testALongTableHasItsHeaderOnEveryPage() {
+        let table = ExportTable(columns: [ExportColumn("Date"), ExportColumn("Title", weight: 3), ExportColumn("Length", trailing: true)],
+                                rows: (0..<300).map { [.text("Dec \($0 % 28 + 1)"), .text("Weekly sync \($0)"), .number(Double($0), decimals: 0)] })
+        let layout = PDFComposer.layout(document([.section("Meetings"), .table(table)]), page: .letter)
+        XCTAssertGreaterThan(layout.pages.count, 5)
+        for page in layout.pages {
+            let roles = page.content.compactMap(\.role)
+            guard roles.contains(.tableCell) else { continue }
+            let header = roles.firstIndex(of: .tableHeader)
+            XCTAssertNotNil(header)
+            XCTAssertLessThan(header ?? .max, roles.firstIndex(of: .tableCell) ?? 0)
+        }
+        let text = pdfText(PDFComposer.data(document([.table(table)]), page: .letter))
+        XCTAssertTrue(text.contains("Weekly sync 299"))
+    }
+
+    func testABlockTallerThanAPageSplitsWhereItMust() {
+        let long = paragraph(2_400)
+        let card = ExportBlock.card(title: "How to present to Sam", blocks: (0..<40).map { .text(paragraph(40, seed: $0), .body) })
+        for doc in [document([.text(long, .body)]), document([.text("Before", .body), card, .text("After", .body)])] {
+            let data = PDFComposer.data(doc, page: .letter)
+            XCTAssertGreaterThan(PDFComposer.pageCount(data), 1)
+            let text = squeezed(pdfText(data))
+            let drawn = squeezed(PDFComposer.layout(doc, page: .letter).pages.flatMap(\.content).compactMap(\.text).joined())
+            for string in doc.allText {
+                XCTAssertTrue(drawn.contains(squeezed(string)) || string == footer, "missing: \(string.prefix(30))")
+                XCTAssertTrue(text.contains(squeezed(String(string.suffix(40)))))
+            }
+        }
+        // A card that fits a page is never cut: it moves whole to the next one.
+        let filler = (0..<5).map { ExportBlock.text(paragraph(90, seed: $0), .body) }
+        let small = ExportBlock.card(title: "Card", blocks: [.text(paragraph(60), .body)])
+        let layout = PDFComposer.layout(document(filler + [small]), page: .letter)
+        let pagesWithCard = layout.pages.filter { $0.content.contains { $0.block == filler.count } }
+        XCTAssertEqual(pagesWithCard.count, 1)
+    }
+
+    func testAnyScriptAndAVeryLongWordGiveAValidPDF() {
+        let word = String(repeating: "x", count: 400)
+        let doc = ExportDocument(eyebrow: "Person profile", title: "Ana Ruiz 🎉 王小明 مرحبا / : test", subtitle: ["مرحبا بالعالم"],
+                                 monogram: "AR", blocks: [.text(word, .body), .tags(["📈 growth", "数据"]),
+                                                          .table(ExportTable(columns: [ExportColumn("Title")], rows: [[.text(word)]]))],
+                                 footer: "Ana Ruiz 🎉 · Exported Dec 17, 2026")
+        let data = PDFComposer.data(doc, page: .letter)
+        XCTAssertEqual(PDFComposer.pageCount(data), 1)
+        let text = squeezed(pdfText(data))
+        XCTAssertTrue(text.contains(word))
+        XCTAssertTrue(text.contains("王小明"))
+        let layout = PDFComposer.layout(doc, page: .letter)
+        let longLines = layout.pages[0].content.filter { $0.text?.hasPrefix("xxx") == true }
+        XCTAssertGreaterThan(longLines.count, 2)
+    }
+
+    func testALongTranscriptComposesQuicklyOffTheMainThread() async {
+        let speakers = ["Avery Webb", "Sam Carter", "Ana Ruiz"]
+        let lines = (0..<2_500).map { (i: Int) -> ExportLine in
+            let seconds: Int = i * 4
+            let time = String(format: "%d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
+            let speaker: String = speakers[(i / 2) % 3]
+            return ExportLine(time: time, speaker: speaker, text: paragraph(10 + i % 25, seed: i), isOwner: speaker == "Avery Webb")
+        }
+        let doc = document([.section("Transcript"), .transcript(lines)])
+        let started = Date()
+        let (pages, onMain) = await Task.detached(priority: .utility) {
+            Self.compose(doc)
+        }.value
+        XCTAssertFalse(onMain)
+        XCTAssertGreaterThan(pages, 50)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+
+    private static func compose(_ doc: ExportDocument) -> (pages: Int, onMain: Bool) {
+        (PDFComposer.pageCount(PDFComposer.data(doc, page: .letter)), Thread.isMainThread)
+    }
+
+    func testTheSpeakerIsNamedOnlyWhereTheSpeakerChanges() {
+        let lines = [ExportLine(time: "0:01", speaker: "Sam Carter", text: "Hi"),
+                     ExportLine(time: "0:02", speaker: "Sam Carter", text: "Again"),
+                     ExportLine(time: "0:03", speaker: "Avery Webb", text: "Hello", isOwner: true)]
+        let layout = PDFComposer.layout(document([.transcript(lines)]), page: .letter)
+        let speakers = layout.pages[0].content.filter { $0.role == .speaker }
+        XCTAssertEqual(speakers.compactMap(\.text), ["Sam Carter", "Avery Webb"])
+        if case .text(_, _, _, _, let color, _) = speakers[1] { XCTAssertEqual(color, PDFStyle.accent) }
+    }
+
+    func testThePageBreakStartsANewPage() {
+        let layout = PDFComposer.layout(document([.text("One", .body), .pageBreak, .text("Two", .body)]), page: .letter)
+        XCTAssertEqual(layout.pages.count, 2)
+        XCTAssertEqual(layout.pages[1].content.first?.text, "Two")
+    }
+
+    func testTheSampleWithEveryBlock() {
+        let sample = Self.allBlocks()
+        let data = PDFComposer.data(sample, page: .letter)
+        XCTAssertGreaterThan(PDFComposer.pageCount(data), 2)
+        ExportSamples.write(ExportResult(name: "Sam Carter - Profile", content: .document(sample)), "all-blocks.pdf")
+        ExportSamples.write(ExportResult(name: "Sam Carter - Profile", content: .document(ExportDocument(
+            eyebrow: "Person profile", title: "Sam Carter", subtitle: ["Engineer"], monogram: "SC", blocks: [], footer: footer))),
+            "empty.pdf")
+    }
+
+    // MARK: The sample
+
+    static func allBlocks() -> ExportDocument {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 10))!
+        func day(_ n: Int) -> Date { start.addingTimeInterval(Double(n) * 86_400) }
+        let talk = (0..<28).map { ExportPoint(day($0 * 6), 38 + 14 * sin(Double($0) / 3) + Double($0 % 4) * 3) }
+        let talkLine = stride(from: 0, to: 28, by: 4).map { ExportPoint(day($0 * 6 + 9), 40 + 10 * sin(Double($0) / 3)) }
+        let questions = (0..<24).map { ExportPoint(day($0 * 7), Double(3 + ($0 * 5) % 9)) }
+        let questionLine = stride(from: 0, to: 24, by: 4).map { ExportPoint(day($0 * 7 + 10), Double(5 + $0 % 3)) }
+
+        let titles = ["Weekly sync", "Roadmap review", "1:1 Sam and Avery", "Budget check-in", "Launch prep", "Customer call"]
+        let rows: [[ExportCell]] = (0..<40).map { i in
+            [.date(day(200 - i * 5)), .text(titles[i % titles.count] + (i % 7 == 0 ? " with the platform group and finance" : "")),
+             .number(Double(25 + (i * 13) % 50), decimals: 0), .text(i % 4 == 0 ? "invited" : "spoke")]
+        }
+        let speakers = [("Sam Carter", false), ("Avery Webb", true), ("Ana Ruiz", false)]
+        let sentences = ["Let us start with the numbers from last week.", "The launch moved to the second week of January, so the plan needs a new date for the review.",
+                         "I can send the deck by Friday.", "Good. Who owns the customer notes?", "Ana does, and she shared them yesterday in the channel.",
+                         "Then we are on track. The one open point is the budget for the second quarter, which we still need to agree with finance before the end of the month."]
+        var transcript: [ExportLine] = []
+        var who = 0
+        for i in 0..<60 {
+            if i % 3 == 0 || i % 7 == 0 { who = (who + 1) % speakers.count }
+            let seconds = 12 + i * 23
+            transcript.append(ExportLine(time: String(format: "%d:%02d", seconds / 60, seconds % 60), speaker: speakers[who].0,
+                                         text: sentences[(i * 5) % sentences.count], isOwner: speakers[who].1))
+        }
+
+        return ExportDocument(
+            eyebrow: "Person profile", title: "Sam Carter",
+            subtitle: ["Senior Engineer · Platform · Northwind Labs", "sam.carter@example.com · sam@example.org"],
+            monogram: "SC",
+            tiles: [ExportTile("17", "Meetings", note: "spoke in 14, invited to 3"), ExportTile("Dec 12", "Last met", note: "5 days ago"),
+                    ExportTile("Weekly", "How often", note: "6 in the last 90 days"), ExportTile("11 h 40 min", "Time together")],
+            blocks: [
+                .section("Next time I see Sam"),
+                .list([ExportItem("Agree on the budget for the second quarter", detail: "From Roadmap review on Nov 12", trailing: "Nov 12"),
+                       ExportItem("Ask about the hiring plan for the platform group"),
+                       ExportItem("Share the launch checklist", detail: "Discussed on Dec 12", trailing: "Dec 12", done: true)], .check),
+                .section("How to present to Sam"),
+                .card(title: "Lead with the numbers", blocks: [
+                    .text("Sam reads a page before the meeting and asks about the data behind each claim. Bring the table, not the summary, and say what you do not know yet.", .body),
+                    .list([ExportItem("Start with the decision you need"), ExportItem("Show the numbers before the story"),
+                           ExportItem("Leave room for questions at the end")], .bullet),
+                ]),
+                .section("By the numbers"),
+                .facts([ExportFact("Their talk time", "6 h 12 min"), ExportFact("Average talk share", "41%"),
+                        ExportFact("Action items", "23, of which 4 are open"), ExportFact("First heard", "Mar 3, 2026, in Kickoff with the platform group")]),
+                .subsection("Together"),
+                .bars([ExportBar("Your share one to one", value: "52%", fraction: 0.52, strong: true),
+                       ExportBar("Your share in groups", value: "28%", fraction: 0.28),
+                       ExportBar("Open tasks for Sam", value: "4", fraction: 0.2)]),
+                .tiles([ExportTile("Tue 10:00", "Usual time"), ExportTile("4", "Open tasks"), ExportTile("38 min", "Usual length")]),
+                .section("Topics"),
+                .tags(["Budget", "Launch", "Hiring", "Platform", "Customer notes", "Roadmap", "Q2 planning", "Finance", "Security review"]),
+                .subsection("Often with"),
+                .bars([ExportBar("Ana Ruiz", value: "12", fraction: 1), ExportBar("Platform group", value: "7", fraction: 0.58),
+                       ExportBar("Finance team", value: "3", fraction: 0.25)]),
+                .section("How you two talk"),
+                .text("Sam starts most meetings and asks more questions than the people you usually meet. Replies come fast.", .lead),
+                .charts([ExportChart(title: "Your talk share", caption: "Steady over the last six months.", points: talk, line: talkLine,
+                                     band: 35...50, unit: "%"),
+                         ExportChart(title: "Questions you ask", caption: "More than usual since October.", points: questions,
+                                     line: questionLine, band: 4...7)]),
+                .text("Each dot is one meeting; the line is the median of each step.", .note),
+                .section("Tasks"),
+                .list([ExportItem("Send the deck", detail: "Weekly sync · Dec 12", trailing: "Dec 15"),
+                       ExportItem("Review the hiring plan", detail: "1:1 Sam and Avery · Dec 5", trailing: "Dec 19"),
+                       ExportItem("Share the customer notes", detail: "Launch prep · Nov 28")], .number),
+                .section("What you confirmed"),
+                .quote(ExportQuote("We ship only when the security review is done, even if the date moves.", by: "Sam Carter", at: "Nov 12, 14:05")),
+                .text("Sam prefers written updates before a meeting. Confirmed on Nov 20.", .secondary),
+                .section("Meetings"),
+                .table(ExportTable(columns: [ExportColumn("Date", weight: 1.2), ExportColumn("Title", weight: 3.4),
+                                             ExportColumn("Length", trailing: true, weight: 0.8), ExportColumn("", weight: 0.8)],
+                                   rows: rows)),
+                .text("and 37 earlier meetings", .note),
+                .section("Transcript of Weekly sync"),
+                .transcript(transcript),
+            ],
+            footer: "Sam Carter · Exported Dec 17, 2026")
+    }
+}
