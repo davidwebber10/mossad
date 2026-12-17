@@ -142,6 +142,135 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertEqual(baseline("Dec 15"), baseline("Send the deck"))
     }
 
+    private func texts(_ layout: PDFLayout) -> [(text: String, role: PDFRole, x: CGFloat, baseline: CGFloat)] {
+        layout.pages.flatMap(\.content).compactMap { mark in
+            guard case .text(let text, let role, let x, let baseline, _, _) = mark else { return nil }
+            return (text, role, x, baseline)
+        }
+    }
+
+    func testATileValueStaysOnOneLineAtOneSizeForTheRow() {
+        let tiles = [ExportTile("Jan 14, 2027", "Last met"), ExportTile("Several a week", "How often"),
+                     ExportTile("11 h 40 min", "Time together"), ExportTile("17", "Meetings")]
+        let doc = ExportDocument(eyebrow: "Person profile", title: "Sam Carter", monogram: "SC", tiles: tiles,
+                                 blocks: [.tiles([ExportTile("4", "Open"), ExportTile("38 min", "Usual length")])], footer: footer)
+        var sizes: [CGFloat] = []
+        var values: [String] = []
+        for mark in texts(PDFComposer.layout(doc, page: .letter)) {
+            if case .figureValue(let size) = mark.role { sizes.append(size); values.append(mark.text) }
+        }
+        XCTAssertEqual(values, ["Jan 14, 2027", "Several a week", "11 h 40 min", "17", "4", "38 min"])
+        XCTAssertEqual(Set(sizes.prefix(4)).count, 1)
+        XCTAssertLessThan(sizes[0], 17)
+        XCTAssertGreaterThanOrEqual(sizes[0], 12)
+        XCTAssertEqual(sizes.last, 17)
+    }
+
+    func testABarValueIsNeverCut() {
+        let values = ["18 min · 45%", "came 14 of 14 · talks 35%", "3"]
+        let doc = document([.bars(values.enumerated().map { ExportBar("Person \($0.offset) with a long name here", value: $0.element, fraction: 0.5) })])
+        let layout = PDFComposer.layout(doc, page: .letter)
+        let shown = texts(layout)
+        for value in values { XCTAssertTrue(shown.contains { $0.text == value }, "cut: \(value)") }
+        XCTAssertFalse(shown.contains { $0.text.hasSuffix("…") })
+        let tracks = layout.pages[0].marks.compactMap { mark -> CGRect? in
+            if case .rect(let rect, PDFStyle.fill, _) = mark, rect.height == PDFStyle.barTrack { return rect }
+            return nil
+        }
+        let firstValue = shown.filter { values.contains($0.text) }.map(\.x).min() ?? 0
+        XCTAssertEqual(tracks.count, 3)
+        for track in tracks { XCTAssertLessThan(track.maxX, firstValue) }
+    }
+
+    func testATableSizesItsColumnsFromTheirContent() {
+        let titles = ["Date", "Title", "Spoke or invited", "Of your meetings", "Talk balance", "Typical length", "Longest turn"]
+        let table = ExportTable(columns: titles.map { ExportColumn($0) },
+                                rows: (0..<5).map { _ in [.text("Dec 12, 2026"), .text("Weekly sync"), .text("spoke"), .text("12%"),
+                                                          .text("even"), .text("38 min"), .text("15 s at 0:00")] })
+        let shown = texts(PDFComposer.layout(document([.section("History"), .table(table)]), page: .letter))
+        let headers = shown.filter { $0.role == .tableHeader }
+        XCTAssertFalse(headers.contains { $0.text.hasSuffix("…") })
+        let joined = squeezed(headers.map(\.text).joined())
+        for title in titles { XCTAssertTrue(joined.contains(squeezed(title)), "header: \(title)") }
+        XCTAssertEqual(shown.filter { $0.text == "15 s at 0:00" }.count, 5)
+        XCTAssertEqual(shown.filter { $0.text == "Dec 12, 2026" }.count, 5)
+    }
+
+    func testAChartAxisHoldsOnlyTheNumberInsideItsOwnBox() {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.date(from: DateComponents(year: 2026, month: 6, day: 1))!
+        let points = (0..<10).map { ExportPoint(start.addingTimeInterval(Double($0) * 604_800), 120 + Double($0 * 5)) }
+        let doc = document([.charts([ExportChart(title: "Talk share", points: points.map { ExportPoint($0.date, $0.value / 4) }, unit: "%"),
+                                     ExportChart(title: "Pace", points: points, unit: "words a minute")])])
+        let shown = texts(PDFComposer.layout(doc, page: .letter))
+        let axis = shown.filter { $0.role == .axis }
+        XCTAssertFalse(axis.contains { $0.text.contains("words") })
+        XCTAssertTrue(axis.contains { $0.text.hasSuffix("%") })
+        XCTAssertTrue(shown.contains { $0.text == "words a minute" && $0.role == .secondary })
+        let chartWidth = (612 - PDFStyle.marginX * 2 - PDFStyle.chartGap) / 2
+        let rightBox = PDFStyle.marginX + chartWidth + PDFStyle.chartGap
+        for label in axis where ["165", "120"].contains(label.text) { XCTAssertGreaterThanOrEqual(label.x, rightBox) }
+        for label in axis where label.text.hasSuffix("%") {
+            XCTAssertGreaterThanOrEqual(label.x, PDFStyle.marginX)
+            XCTAssertLessThan(label.x, rightBox - PDFStyle.chartGap)
+        }
+    }
+
+    func testEveryPairOfBlocksInASectionHasTheBlockGap() {
+        let kinds: [ExportBlock] = [
+            .text("A line", .body), .list([ExportItem("Item")], .bullet), .facts([ExportFact("Label", "Value")]),
+            .tiles([ExportTile("4", "Open")]), .tags(["Budget"]), .bars([ExportBar("Bar", value: "1", fraction: 0.5)]),
+            .charts([ExportChart(title: "Chart", points: [])]),
+            .table(ExportTable(columns: [ExportColumn("Date")], rows: [[.text("Dec 12")]])),
+            .card(title: "Card", blocks: [.text("Inside", .body)]), .quote(ExportQuote("Said", by: "Sam Carter")),
+            .transcript([ExportLine(time: "0:01", speaker: "Sam Carter", text: "Hi")]),
+        ]
+        for first in kinds {
+            for second in kinds {
+                var layout = PDFBlockLayout(fonts: PDFFonts(), left: 56, width: 500)
+                layout.add(.section("Section"), index: 0)
+                layout.add(first, index: 1)
+                let start = layout.slices.count
+                layout.add(second, index: 2)
+                guard start < layout.slices.count else { continue }
+                var expected = PDFStyle.betweenBlocks
+                if case .text = first, case .text = second { expected = PDFStyle.betweenParagraphs }
+                XCTAssertEqual(layout.slices[start].gap, expected, "\(first) then \(second)")
+            }
+        }
+    }
+
+    func testATableAfterALabelOrABlockHasRoomAboveItsHeader() {
+        let table = ExportBlock.table(ExportTable(columns: [ExportColumn("Date")], rows: [[.text("Dec 12")]]))
+        let fonts = PDFFonts()
+        let shown = texts(PDFComposer.layout(document([.section("History"), table]), page: .letter))
+        let label = shown.first { $0.role == .sectionLabel }!
+        let header = shown.first { $0.role == .tableHeader }!
+        XCTAssertEqual(header.baseline - label.baseline,
+                       PDFStyle.labelToContent + PDFStyle.tableHeaderAbove + fonts.metrics(.tableHeader).capHeight, accuracy: 0.01)
+    }
+
+    func testAPageMayEndBetweenTwoRowsOfCharts() {
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        let points = (0..<8).map { ExportPoint(start.addingTimeInterval(Double($0) * 86_400), Double($0)) }
+        let charts = ExportBlock.charts((0..<4).map { ExportChart(title: "Chart \($0)", points: points) })
+        let split = stride(from: 200, to: 420, by: 10).contains { words in
+            let layout = PDFComposer.layout(document([.text(paragraph(words), .body), charts]), page: .letter)
+            return layout.pages.filter { $0.content.contains { $0.block == 1 } }.count == 2
+        }
+        XCTAssertTrue(split)
+    }
+
+    func testAOneWordHeaderStaysWhole() {
+        let table = ExportTable(columns: [ExportColumn("Meeting", weight: 2), ExportColumn("Spoke or invited"), ExportColumn("Of your meetings"),
+                                          ExportColumn("Talk balance"), ExportColumn("Typical reply"), ExportColumn("Longest turn"),
+                                          ExportColumn("Cut-ins", trailing: true)],
+                                rows: [[.text("Weekly sync"), .text("spoke"), .text("10"), .text("Sam talks more"), .text("2 s"),
+                                        .text("15 s at 0:10"), .text("0")]])
+        let headers = texts(PDFComposer.layout(document([.table(table)]), page: .letter)).filter { $0.role == .tableHeader }
+        XCTAssertTrue(headers.contains { $0.text == "CUT-INS" }, "\(headers.map { ($0.text, $0.x) })")
+    }
+
     func testALongTableHasItsHeaderOnEveryPage() {
         let table = ExportTable(columns: [ExportColumn("Date"), ExportColumn("Title", weight: 3), ExportColumn("Length", trailing: true)],
                                 rows: (0..<300).map { [.text("Dec \($0 % 28 + 1)"), .text("Weekly sync \($0)"), .number(Double($0), decimals: 0)] })
@@ -267,6 +396,19 @@ final class PDFComposerTests: XCTestCase {
         let talkLine = stride(from: 0, to: 28, by: 4).map { ExportPoint(day($0 * 6 + 9), 40 + 10 * sin(Double($0) / 3)) }
         let questions = (0..<24).map { ExportPoint(day($0 * 7), Double(3 + ($0 * 5) % 9)) }
         let questionLine = stride(from: 0, to: 24, by: 4).map { ExportPoint(day($0 * 7 + 10), Double(5 + $0 % 3)) }
+        let pace = (0..<24).map { ExportPoint(day($0 * 7), 138 + Double(($0 * 11) % 29)) }
+        let paceLine = stride(from: 0, to: 24, by: 4).map { ExportPoint(day($0 * 7 + 10), 148 + Double($0 % 5)) }
+        let talkTable = ExportTable(
+            columns: [ExportColumn("Meeting", weight: 2), ExportColumn("Spoke or invited"), ExportColumn("Of your meetings", trailing: true),
+                      ExportColumn("Talk balance"), ExportColumn("Typical reply", trailing: true), ExportColumn("Longest turn"),
+                      ExportColumn("Cut-ins", trailing: true)],
+            rows: (0..<6).map { (i: Int) -> [ExportCell] in
+                let role: String = i % 3 == 0 ? "invited" : "spoke"
+                let balance: String = i % 2 == 0 ? "even" : "Sam talks more"
+                let turn: String = "\(15 + i * 9) s at \(i):\(10 + i * 7)"
+                return [.text(["Weekly sync", "Roadmap review", "1:1 Sam and Avery"][i % 3]), .text(role), .number(Double(10 + i * 7), decimals: 0), .text(balance),
+                        .text("\(2 + i) s"), .text(turn), .number(Double(i % 4), decimals: 0)]
+            })
 
         let titles = ["Weekly sync", "Roadmap review", "1:1 Sam and Avery", "Budget check-in", "Launch prep", "Customer call"]
         let rows: [[ExportCell]] = (0..<40).map { i in
@@ -290,8 +432,8 @@ final class PDFComposerTests: XCTestCase {
             eyebrow: "Person profile", title: "Sam Carter",
             subtitle: ["Senior Engineer · Platform · Northwind Labs", "sam.carter@example.com · sam@example.org"],
             monogram: "SC",
-            tiles: [ExportTile("17", "Meetings", note: "spoke in 14, invited to 3"), ExportTile("Dec 12", "Last met", note: "5 days ago"),
-                    ExportTile("Weekly", "How often", note: "6 in the last 90 days"), ExportTile("11 h 40 min", "Time together")],
+            tiles: [ExportTile("17", "Meetings", note: "spoke in 14, invited to 3"), ExportTile("Jan 14, 2027", "Last met", note: "5 days ago"),
+                    ExportTile("Several a week", "How often", note: "6 in the last 90 days"), ExportTile("11 h 40 min", "Time together")],
             blocks: [
                 .section("Next time I see Sam"),
                 .list([ExportItem("Agree on the budget for the second quarter", detail: "From Roadmap review on Nov 12", trailing: "Nov 12"),
@@ -307,21 +449,25 @@ final class PDFComposerTests: XCTestCase {
                 .facts([ExportFact("Their talk time", "6 h 12 min"), ExportFact("Average talk share", "41%"),
                         ExportFact("Action items", "23, of which 4 are open"), ExportFact("First heard", "Mar 3, 2026, in Kickoff with the platform group")]),
                 .subsection("Together"),
-                .bars([ExportBar("Your share one to one", value: "52%", fraction: 0.52, strong: true),
+                .bars([ExportBar("Your share one to one", value: "18 min · 45%", fraction: 0.45, strong: true),
                        ExportBar("Your share in groups", value: "28%", fraction: 0.28),
                        ExportBar("Open tasks for Sam", value: "4", fraction: 0.2)]),
                 .tiles([ExportTile("Tue 10:00", "Usual time"), ExportTile("4", "Open tasks"), ExportTile("38 min", "Usual length")]),
                 .section("Topics"),
                 .tags(["Budget", "Launch", "Hiring", "Platform", "Customer notes", "Roadmap", "Q2 planning", "Finance", "Security review"]),
                 .subsection("Often with"),
-                .bars([ExportBar("Ana Ruiz", value: "12", fraction: 1), ExportBar("Platform group", value: "7", fraction: 0.58),
-                       ExportBar("Finance team", value: "3", fraction: 0.25)]),
+                .bars([ExportBar("Ana Ruiz", value: "came 14 of 14 · talks 35%", fraction: 1),
+                       ExportBar("Platform group", value: "came 7 of 9 · talks 12%", fraction: 0.58),
+                       ExportBar("Finance team", value: "came 3 of 6 · talks 4%", fraction: 0.25)]),
                 .section("How you two talk"),
                 .text("Sam starts most meetings and asks more questions than the people you usually meet. Replies come fast.", .lead),
                 .charts([ExportChart(title: "Your talk share", caption: "Steady over the last six months.", points: talk, line: talkLine,
                                      band: 35...50, unit: "%"),
                          ExportChart(title: "Questions you ask", caption: "More than usual since October.", points: questions,
-                                     line: questionLine, band: 4...7)]),
+                                     line: questionLine, band: 4...7),
+                         ExportChart(title: "Pace", caption: "Faster in groups than one to one.", points: pace, line: paceLine,
+                                     band: 140...160, unit: "words a minute"),
+                         ExportChart(title: "Cut-ins", caption: "Fewer since November.", points: questions, unit: "s")]),
                 .text("Each dot is one meeting; the line is the median of each step.", .note),
                 .section("Tasks"),
                 .list([ExportItem("Send the deck", detail: "Weekly sync · Dec 12", trailing: "Dec 15"),
@@ -329,6 +475,7 @@ final class PDFComposerTests: XCTestCase {
                        ExportItem("Share the customer notes", detail: "Launch prep · Nov 28")], .number),
                 .section("What you confirmed"),
                 .quote(ExportQuote("We ship only when the security review is done, even if the date moves.", by: "Sam Carter", at: "Nov 12, 14:05")),
+                .table(talkTable),
                 .text("Sam prefers written updates before a meeting. Confirmed on Nov 20.", .secondary),
                 .section("Meetings"),
                 .table(ExportTable(columns: [ExportColumn("Date", weight: 1.2), ExportColumn("Title", weight: 3.4),
