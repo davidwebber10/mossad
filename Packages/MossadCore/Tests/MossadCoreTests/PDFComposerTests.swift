@@ -117,6 +117,31 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertGreaterThan(split, 0)
     }
 
+    func testRowsAreNeverLeftAloneAtTheFootOrTheHead() {
+        let bars = ExportBlock.bars((0..<3).map { ExportBar("Row \($0)", value: "\($0)", fraction: 0.3) })
+        let list = ExportBlock.list((0..<5).map { ExportItem("Item \($0)", detail: "detail") }, .bullet)
+        for words in stride(from: 300, to: 520, by: 6) {
+            let layout = PDFComposer.layout(document([.text(paragraph(words), .body), bars, list]), page: .letter)
+            let barPages = layout.pages.filter { $0.content.contains { $0.block == 1 } }
+            XCTAssertEqual(barPages.count, 1, "3 bars split after \(words) words")
+            for page in layout.pages {
+                let items = page.content.filter { $0.block == 2 && $0.role == .body }.count
+                XCTAssertTrue(items == 0 || items >= 2 || layout.pages.count == 1, "one list row alone after \(words) words")
+            }
+        }
+    }
+
+    func testATrailingNoteSitsOnItsRowsFirstBaseline() {
+        let layout = PDFComposer.layout(document([.list([ExportItem("Send the deck", detail: "Weekly sync", trailing: "Dec 15")], .number)]),
+                                        page: .letter)
+        func baseline(_ text: String) -> CGFloat? {
+            for case .text(let t, _, _, let b, _, _) in layout.pages[0].marks where t == text { return b }
+            return nil
+        }
+        XCTAssertNotNil(baseline("Dec 15"))
+        XCTAssertEqual(baseline("Dec 15"), baseline("Send the deck"))
+    }
+
     func testALongTableHasItsHeaderOnEveryPage() {
         let table = ExportTable(columns: [ExportColumn("Date"), ExportColumn("Title", weight: 3), ExportColumn("Length", trailing: true)],
                                 rows: (0..<300).map { [.text("Dec \($0 % 28 + 1)"), .text("Weekly sync \($0)"), .number(Double($0), decimals: 0)] })

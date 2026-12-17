@@ -68,6 +68,11 @@ struct PDFBlockLayout {
         for i in lines.indices { lines[i].breakable = i == 0 ? opening : (i >= 2 && count - i >= 2) }
     }
 
+    /// Rows of a group: a page may end before row `index` only when two rows or more stay on each side.
+    private func keepsRows(_ index: Int, of count: Int) -> Bool {
+        index >= 2 && count - index >= 2
+    }
+
     // MARK: Text
 
     private func mark(_ text: String, _ role: PDFRole, x: CGFloat, baseline: CGFloat, color: PDFColor? = nil) -> PDFMark {
@@ -133,7 +138,7 @@ struct PDFBlockLayout {
             let initials = fonts.shown(monogram, .monogram)
             let m = fonts.metrics(.monogram)
             let baseline = top + size / 2 + m.capHeight / 2
-            marks.insert(.circle(circle, PDFStyle.accentTint.opacity(0.14)), at: 0)
+            marks.insert(.circle(circle, PDFStyle.accentTint), at: 0)
             marks.append(mark(initials, .monogram, x: left + (size - fonts.width(initials, .monogram)) / 2, baseline: baseline))
         }
         var first = PDFSlice(height: height, marks: marks, kind: .header)
@@ -213,9 +218,10 @@ struct PDFBlockLayout {
         var new = new
         let opening = opens
         let first = gap(.rows)
+        let count = new.count
         for i in new.indices {
             if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
-            if i == 0 { new[i].breakable = opening }
+            new[i].breakable = i == 0 ? opening : keepsRows(i, of: count)
         }
         append(new, gap: first)
         last = .other
@@ -239,11 +245,11 @@ struct PDFBlockLayout {
             }
             if !trailing.isEmpty {
                 // On the first line, read after the detail; a row is one piece, so it is on the same page.
-                let above = row.dropFirst().reduce(0) { $0 + $1.height + $1.gap }
+                let above = row.indices.dropLast().reduce(CGFloat(0)) { $0 + row[$1].height + row[$1 + 1].gap }
                 row[row.count - 1].marks.append(mark(trailing, .trailing, x: left + width - fonts.width(trailing, .trailing),
                                                      baseline: body - above))
             }
-            for i in row.indices { row[i].breakable = i == 0 }
+            for i in row.indices { row[i].breakable = i == 0 && keepsRows(number, of: items.count) }
             if number > 0 { row[0].gap = PDFStyle.betweenRows }
             new += row
         }
@@ -516,7 +522,7 @@ struct PDFBlockLayout {
                                          PDFStyle.hairline, radius: 0))
             }
             slice.tableHeader = headerIndex
-            slice.breakable = r > 0
+            slice.breakable = r > 0 && keepsRows(r, of: table.rows.count)
             new.append(slice)
         }
         append(new, gap: gap(.rows))
