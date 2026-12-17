@@ -265,12 +265,14 @@ extension ChatTools {
         return ExportResult(name: ExportFileName.clean("\(s.name) - Meetings"), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 
-    /// The People list in its own first order (`PeopleSort.recent`, the owner first).
+    /// The People list in its own first order (`PeopleSort.recent`, the owner first). The meetings and the last day
+    /// are the list row's (`PersonStatistics`); the time together is the person page's band. Both are made once for
+    /// all people.
     func exportPeople() -> ExportResult? {
         let stats = PersonStatistics.compute(records)
         let listed = PeopleSort.recent.order(profiles, stats: stats)
         guard !listed.isEmpty else { return nil }
-        let people = filterPeople
+        let together = PersonMeetings.secondsTogether(records: records, names: listed.map { ($0.name, $0.isOwner) }, people: filterPeople)
         let columns = [ExportColumn("Name"), ExportColumn("Job title"), ExportColumn("Department"), ExportColumn("Company"), ExportColumn("Addresses"),
                        ExportColumn("Meetings", trailing: true), ExportColumn("Last met"), ExportColumn("Time together (min)", trailing: true),
                        ExportColumn("Talk time (min)", trailing: true)]
@@ -281,11 +283,10 @@ extension ChatTools {
             func text(_ s: String?) -> ExportCell { s?.nonBlank.map { .text($0) } ?? .empty }
             var emails = p?.emails.filter { $0.state != .rejected && !$0.shared }.map(\.address) ?? []
             for e in v.emails where !emails.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) { emails.append(e) }
-            let t = PersonMeetings(records: records, name: v.name, isOwner: v.isOwner, people: people, now: now).together
             let s = stats[v.name]
             return [.text(v.name), text(p?.directory?.jobTitle), text(p?.directory?.department), text(p?.company), text(emails.joined(separator: "; ")),
-                    .number(Double(t.meetings), decimals: 0), t.lastMet.map { .date($0) } ?? .empty,
-                    t.met > 0 ? Self.personMinutes(t.seconds) : .empty, s.map { Self.personMinutes($0.totalTalk) } ?? .empty]
+                    .number(Double(s?.meetings.count ?? 0), decimals: 0), s?.lastHeard.map { .date($0) } ?? .empty,
+                    together[v.name].map(Self.personMinutes) ?? .empty, s.map { Self.personMinutes($0.totalTalk) } ?? .empty]
         }
         let day = CSVWriter.field(.date(now), timeZone: .current)
         return ExportResult(name: ExportFileName.clean("People \(day)"), content: .table(ExportTable(columns: columns, rows: rows)))

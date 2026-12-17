@@ -72,6 +72,24 @@ public struct PersonMeetings: Sendable, Equatable {
         together = Self.together(rows, now: now)
     }
 
+    /// The band's time together (`Together.seconds`) of many people at once. Only a meeting they spoke in with the
+    /// owner there counts, so the invites, the slow part of the rule, are never read.
+    public static func secondsTogether(records: [CallRecord], names: [(name: String, isOwner: Bool)], people: MeetingFilterPeople) -> [String: TimeInterval] {
+        var out: [String: TimeInterval] = [:]
+        let others = names.filter { !$0.isOwner }.map(\.name)
+        let owners = names.filter(\.isOwner).map(\.name)
+        let whos = Dictionary(others.map { ($0, MeetingFilter.Who(id: people.ids[$0], name: $0)) }, uniquingKeysWith: { a, _ in a })
+        for r in records where r.status != .recording && r.ownerPresent == true {
+            let seconds = r.recordedSeconds
+            if r.speakerNames.values.contains(where: { people.ownerKeys.contains(PersonNames.key($0)) }) {
+                for name in owners { out[name, default: 0] += seconds }
+            }
+            let spoke = Set(people.seen(speakers: r.utterances.compactMap { r.speakerNames[$0.speakerKey] }, attendees: [], invitees: nil).spoke)
+            for name in others where whos[name].map(spoke.contains) == true { out[name, default: 0] += seconds }
+        }
+        return out
+    }
+
     static func together(_ rows: [Row], now: Date) -> Together {
         var t = Together()
         t.meetings = rows.count

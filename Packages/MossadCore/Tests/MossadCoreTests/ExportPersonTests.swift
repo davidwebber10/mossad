@@ -326,10 +326,47 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertEqual(t.rows.first?.first, .text("Avery Webb"), "the owner first, as the list")
         let samRow = try XCTUnwrap(t.rows.first { $0.first == .text("Sam Carter") })
         XCTAssertEqual(samRow, [.text("Sam Carter"), .text("Staff Engineer"), .text("Platform"), .text("Northwind"), .text("sam@example.com"),
-                                .number(37, decimals: 0), .date(now.addingTimeInterval(-86_400)), .number(36 * 30, decimals: 0),
+                                .number(36, decimals: 0), .date(now.addingTimeInterval(-86_400)), .number(36 * 30, decimals: 0),
                                 .number(203, decimals: 0)])
         let dana = try XCTUnwrap(t.rows.first { $0.first == .text("Dana Lee") })
         XCTAssertEqual(dana[6], .empty, "never met: an empty cell, never 0")
         XCTAssertEqual(dana[8], .empty)
+    }
+
+    func testThePeopleCSVCountsAsTheListRowDoes() throws {
+        // Sam spoke in 3 meetings and was only invited to 10 more, newer ones: the list row says 3, and its last day.
+        var list = Array(records(3))
+        for i in 0..<10 {
+            let start = now.addingTimeInterval(-Double(i) * 3600)
+            var r = CallRecord(id: "inv\(i)", platform: .zoom, bundleID: "b", start: start, end: start.addingTimeInterval(600), status: .written)
+            r.speakerNames = ["me:A": "Avery Webb", "them:A": "Lou Park"]
+            r.attendees = ["Sam Carter", "Lou Park"]
+            r.utterances = [Utterance(track: .them, speakerLabel: "A", start: 0, end: 100, text: "Welcome.")]
+            list.append(r)
+        }
+        let t = try table(tools(records: list).exportPeople())
+        let samRow = try XCTUnwrap(t.rows.first { $0.first == .text("Sam Carter") })
+        let stats = try XCTUnwrap(PersonStatistics.compute(list)["Sam Carter"])
+        XCTAssertEqual(samRow[5], .number(3, decimals: 0))
+        XCTAssertEqual(samRow[6], .date(try XCTUnwrap(stats.lastHeard)))
+    }
+
+    func testThePeopleCSVOf300PeopleAnd500MeetingsIsQuick() throws {
+        let names = (0..<300).map { "Person \($0) Carter" }
+        let saved = [person("id-owner", "Avery Webb", owner: true)] + names.enumerated().map { person("id-\($0.offset)", $0.element, email: "p\($0.offset)@example.com") }
+        let list = (0..<500).map { i -> CallRecord in
+            let start = now.addingTimeInterval(-Double(i) * 86_400)
+            var r = CallRecord(id: "m\(i)", platform: .meet, bundleID: "b", start: start, end: start.addingTimeInterval(1800), status: .written)
+            r.speakerNames = ["me:A": "Avery Webb", "them:A": names[i % 300], "them:B": names[(i * 7) % 300]]
+            r.attendees = (0..<12).map { names[(i + $0 * 13) % 300] }
+            r.utterances = [Utterance(track: .them, speakerLabel: "A", start: 0, end: 100, text: "Hello."),
+                            Utterance(track: .them, speakerLabel: "B", start: 100, end: 200, text: "Hi.")]
+            return r
+        }
+        let tools = tools(records: list, people: saved)
+        let began = Date()
+        let t = try table(tools.exportPeople())
+        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertEqual(t.rows.count, 301)
     }
 }
