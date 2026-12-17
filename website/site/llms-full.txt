@@ -4,7 +4,7 @@
 
 Mossad is work intelligence for your Mac. It records your calls without a bot, then keeps meeting notes, transcripts that know who spoke, decisions, action items, the promises you made, and a page for each person you meet. Before a meeting, it shows who is coming, what happened last time, and what you still owe. It is free and open source under the MIT License.
 
-- Latest version: 2.31.0
+- Latest version: 2.32.0
 - Requires: macOS 26 or later on Apple silicon
 - Price: free. Cloud AI providers that you connect bill you directly; models on your Mac cost nothing.
 - Website: https://getmossad.com/
@@ -104,6 +104,10 @@ Name a voice once. Mossad knows it on every call after that.
   - Shown only after three calls, or two with strong signs
   - The model sees handles such as P1, never names
   - Turn it off for any person
+- **A profile you can print.** Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks.
+  - From the More menu at the top right of the page
+  - The PDF does not name the app
+  - Their meetings as a CSV for a sheet
 
 ### Coach
 
@@ -169,6 +173,11 @@ Find any meeting, prepare for the next one, and keep the moments that matter.
   - Screen images never sync
 - **What you promised.** Mossad finds the things you said you would do, quotes your own words, and keeps them on the Tasks page.
 - **A calendar of your meetings.** See past and upcoming meetings by day, week, or month.
+- **Export any page.** Take a meeting, its transcript, a recurring series, your tasks, the Analytics page, or a chat out of Mossad as a PDF to read or hand on, and any list as a CSV that opens in Excel, Numbers, or Google Sheets.
+  - One Export group in the More menu of every page, and in the File menu
+  - A meeting with or without its transcript
+  - The meeting PDF holds nothing from the coach
+  - Nothing leaves your Mac: the file goes where you save it
 
 ### Analytics
 

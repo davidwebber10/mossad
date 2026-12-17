@@ -4,7 +4,7 @@
 
 Mossad is work intelligence for your Mac. It records your calls without a bot, then keeps meeting notes, transcripts that know who spoke, decisions, action items, the promises you made, and a page for each person you meet. Before a meeting, it shows who is coming, what happened last time, and what you still owe. It is free and open source under the MIT License.
 
-- Latest version: 2.31.0
+- Latest version: 2.32.0
 - Requires: macOS 26 or later on Apple silicon
 - Price: free. Cloud AI providers that you connect bill you directly; models on your Mac cost nothing.
 - Website: https://getmossad.com/
@@ -14,9 +14,9 @@ Mossad is work intelligence for your Mac. It records your calls without a bot, t
 
 - **Capture.** Mossad records without a bot in the meeting and without a click from you. Finds your calls; Stops when the call ends; Two tracks, no bot; Muted means silent; Pause, stop, or skip; Your call comes first.
 - **Notes and transcripts.** Each call becomes one plain Markdown file that you own. One note per call; Summaries by topic; Real meeting titles; Live transcript; See who spoke when; Nothing gets lost; Card numbers stay out.
-- **People and voices.** Name a voice once. Mossad knows it on every call after that. Name a voice once; Voices that read the invite; A page for each person; Person pages with tabs; Your org chart; How to present to them.
+- **People and voices.** Name a voice once. Mossad knows it on every call after that. Name a voice once; Voices that read the invite; A page for each person; Person pages with tabs; Your org chart; How to present to them; A profile you can print.
 - **Coach.** A coach that reads your calls and gives you one thing to work on, with the proof. One line per call; Findings you can answer; Goals with a number; A weekly review; It remembers; Was it worth it.
-- **Meetings.** Find any meeting, prepare for the next one, and keep the moments that matter. Before this meeting; Recurring meetings; Filter by anything; Search everything; A search in every list; Back and Forward; Bookmark a moment; Shared screens; What you promised; A calendar of your meetings.
+- **Meetings.** Find any meeting, prepare for the next one, and keep the moments that matter. Before this meeting; Recurring meetings; Filter by anything; Search everything; A search in every list; Back and Forward; Bookmark a moment; Shared screens; What you promised; A calendar of your meetings; Export any page.
 - **Analytics.** Numbers about your meetings that say a change only when there is one. Each meeting in numbers; How you communicate; Where your time goes; What it costs you.
 - **Chat and MCP for other AI apps.** Ask your meetings a question, here or in the AI app you already use. In Mossad's own chat, you can also tell it what to do. Ask your meetings; Ask the call you are on; Ask without leaving the call; Tell it what to do; MCP on your Mac; MCP for web AI apps; Notes your agents can read.
 - **iPhone.** Your meetings on your phone, a recorder for the meetings in a room, and your phone calls as meetings. Your meetings, in your pocket; Record in the room; Your phone calls, too.
