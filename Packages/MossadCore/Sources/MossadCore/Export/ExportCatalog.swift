@@ -39,7 +39,8 @@ public struct ExportOffer: Equatable, Sendable, Identifiable {
 
 /// What the window's place does not hold.
 public struct ExportFacts: Equatable, Sendable {
-    public enum Meeting: Equatable, Sendable { case written(actionItems: Bool), upcoming }
+    /// `transcript`: the meeting has lines, so its transcript CSV has rows (a notes-only meeting may have none).
+    public enum Meeting: Equatable, Sendable { case written(actionItems: Bool, transcript: Bool = true), upcoming }
     /// The item open in Meetings; nil for none, recording, in work, or failed.
     public var meeting: Meeting?
     /// The person open in People.
@@ -64,8 +65,9 @@ public enum ExportCatalog {
         case "Meetings":
             if let item, let meeting = facts.meeting {
                 switch meeting {
-                case .written(let actionItems):
-                    kinds += [(.meeting, item), (.meetingWithTranscript, item), (.meetingAnalytics, item), (.meetingTranscript, item)]
+                case .written(let actionItems, let transcript):
+                    kinds += [(.meeting, item), (.meetingWithTranscript, item), (.meetingAnalytics, item)]
+                    if transcript { kinds.append((.meetingTranscript, item)) }
                     if actionItems { kinds.append((.meetingActionItems, item)) }
                 case .upcoming:
                     kinds.append((.prep, item))

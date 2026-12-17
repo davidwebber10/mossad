@@ -42,6 +42,11 @@ final class ExportCatalogTests: XCTestCase {
         XCTAssertEqual(shown.count, 5)
     }
 
+    func testAMeetingWithNoTranscriptHasNoTranscriptCSV() {
+        let shown = offers("Meetings", item: "call-1") { $0.meeting = .written(actionItems: false, transcript: false); $0.hasMeetings = true }
+        XCTAssertEqual(shown.map(\.kind), [.meeting, .meetingWithTranscript, .meetingAnalytics, .meetingList])
+    }
+
     func testAMeetingOpenFullPaneInCalendarMode() {
         let shown = offers("Meetings", page: "calendar", item: "call-1") { $0.meeting = .written(actionItems: false); $0.hasMeetings = true }
         XCTAssertEqual(shown.first?.kind, .meeting)
