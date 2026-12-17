@@ -62,7 +62,8 @@ public enum CSVWriter {
         switch cell {
         case .text(let text):
             // A sheet runs a cell that starts with one of these as a formula: a title or a spoken line must stay text.
-            let guarded = text.first.map { "=+-@\t\r".contains($0) } == true ? "'" + text : text
+            // By the first scalar: a Character of "=" with a mark after it, or of CR LF, is neither "=" nor CR.
+            let guarded = text.unicodeScalars.first.map { "=+-@\t\r".unicodeScalars.contains($0) } == true ? "'" + text : text
             guard guarded.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) else { return guarded }
             return "\"" + guarded.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         case .number(let value, let decimals):

@@ -34,6 +34,14 @@ final class ExportTableTests: XCTestCase {
         XCTAssertEqual(CSVWriter.field(.number(-3, decimals: 0), timeZone: utc), "-3")
     }
 
+    func testAFormulaBehindACombiningMarkOrAJoinerOrALineEndIsGuarded() {
+        // Swift reads "=" with a combining mark, and CR LF, as one character that is neither "=" nor "\r".
+        for text in ["=\u{301}SUM(A1)", "=\u{200D}SUM(A1)", "\r\n=SUM(A1)", "+\u{20E3}1"] {
+            let field = CSVWriter.field(.text(text), timeZone: utc)
+            XCTAssertTrue(field.hasPrefix("'") || field.hasPrefix("\"'"), "\(text.debugDescription) gave \(field.debugDescription)")
+        }
+    }
+
     func testNumbersHaveAPointAndNoGrouping() {
         XCTAssertEqual(CSVWriter.field(.number(1234.5, decimals: 1), timeZone: utc), "1234.5")
         XCTAssertEqual(CSVWriter.field(.number(1234567, decimals: 0), timeZone: utc), "1234567")
