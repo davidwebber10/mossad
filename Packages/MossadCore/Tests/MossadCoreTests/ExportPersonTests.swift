@@ -165,6 +165,8 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertEqual(d.tiles[1].value, tools().shortDay(now.addingTimeInterval(-86_400)))
         XCTAssertEqual(d.tiles[2].value, "Several a week")
         XCTAssertEqual(d.tiles[2].note, "30 in the last 90 days")
+        XCTAssertEqual(d.tiles[3].value, "18 h", "no \"0 min\" after whole hours")
+        XCTAssertFalse(d.allText.contains { $0.contains(" 0 min") }, "\(d.allText)")
 
         XCTAssertEqual(group("Next time I see Sam", in: d),
                        [.list([ExportItem("Ask about the hiring plan"), ExportItem("Thank Sam for the vendor review")], .check)])
@@ -178,7 +180,11 @@ final class ExportPersonTests: XCTestCase {
         guard case .tiles(let figures)? = numbers.first else { return XCTFail("no figures") }
         XCTAssertEqual(figures.map(\.label), ["Sam talking", "average talk share", "action items", "first heard"])
         XCTAssertTrue(numbers.contains(.subsection("Together")), "\(numbers)")
-        XCTAssertTrue(numbers.contains { if case .bars(let b) = $0 { b.map(\.label) == ["One to one", "In groups"] } else { false } }, "\(numbers)")
+        guard let barsAt = numbers.firstIndex(where: { if case .bars = $0 { true } else { false } }),
+              case .bars(let shares) = numbers[barsAt] else { return XCTFail("no bars: \(numbers)") }
+        XCTAssertEqual(numbers[barsAt - 1], .text("Your talk share", .secondary), "whose share it is, above the bars")
+        XCTAssertEqual(shares.map(\.label), ["One to one", "In groups"])
+        XCTAssertTrue(shares.allSatisfy { $0.value.hasSuffix("%") && !$0.value.contains(" ") }, "only the percent: \(shares)")
         XCTAssertTrue(numbers.contains { if case .facts(let f) = $0 { f.contains(ExportFact("Open tasks for Sam", "1")) } else { false } }, "\(numbers)")
 
         XCTAssertEqual(group("Topics", in: d), [.tags(["Budget", "Hiring"])])
@@ -190,6 +196,9 @@ final class ExportPersonTests: XCTestCase {
         guard case .table(let pairs)? = talk.first(where: { if case .table = $0 { true } else { false } }) else { return XCTFail("no table") }
         XCTAssertEqual(pairs.columns.map(\.title), ["", "You", "Sam"])
         XCTAssertEqual(pairs.rows.first, [.text("Speaks first"), .text("36"), .text("0")])
+        XCTAssertTrue(talk.contains(.text("36 calls together, 18 h, about every 3 days", .body)), "\(talk)")
+        XCTAssertFalse(talk.contains(.subsection("How often")), "the chart's own title is the one heading")
+        XCTAssertTrue(talk.contains { if case .charts(let c) = $0 { c.map(\.title) == ["Calls a week"] } else { false } })
 
         let tasks = group("Tasks", in: d).flatMap(\.allText)
         for words in ["You promised Sam", "Share the forecast", "Send the slides", "Sam owes you", "Send the vendor list",
@@ -198,13 +207,14 @@ final class ExportPersonTests: XCTestCase {
         }
         XCTAssertTrue(group("Tasks", in: d).contains { if case .list(let items, .check) = $0 { items.contains { $0.text == "Send the slides" && $0.done } } else { false } })
 
+        XCTAssertEqual(group("What you confirmed", in: d).first, .list([ExportItem("Sam leads the platform budget")], .bullet), "a fact, not a thing to do")
         let knowledge = group("What you confirmed", in: d).flatMap(\.allText)
         XCTAssertTrue(knowledge.contains("Sam leads the platform budget"), "\(knowledge)")
         XCTAssertTrue(knowledge.contains("How they think") && knowledge.contains("Sam asks for the answer first."), "\(knowledge)")
         XCTAssertFalse(d.allText.contains("Dana FACT"))
 
         guard case .table(let meetings)? = group("Meetings", in: d).first else { return XCTFail("no meetings") }
-        XCTAssertEqual(meetings.columns.map(\.title), ["Date", "Title", "Minutes", "Spoke or invited"])
+        XCTAssertEqual(meetings.columns.map(\.title), ["Date", "Title", "Minutes", "Part"])
         XCTAssertEqual(meetings.rows.count, 37)
         XCTAssertEqual(meetings.rows.first, [.date(now.addingTimeInterval(-86_400)), .text("Sam / Avery"), .number(30, decimals: 0), .text("Spoke")])
         XCTAssertTrue(meetings.rows.contains { $0[1] == .text("All hands") && $0[3] == .text("Invited") })
