@@ -91,18 +91,22 @@ extension ChatTools {
 
     // MARK: Shares
 
-    /// Only what the Shares page says from this Mac's book: never the token, the link, the PIN, or the server's id.
-    /// The views are counted by the server only, so they are not in it.
-    func exportShares() -> ExportResult? {
+    /// Only what the Shares page says: this Mac's book joined with the server's rows as the page last read them, and
+    /// never the token, the link, the PIN, or the server's id. The views are counted by the server only, so their
+    /// column is there only with its rows.
+    func exportShares(remote: [ServerShare]? = nil) -> ExportResult? {
         guard let paths else { return nil }
         let url = paths.shares.appendingPathComponent(ShareBook.fileName)
         // Only read: a damaged file stays where it is for the app.
-        guard let data = try? Data(contentsOf: url), let book = try? JSONDecoder.callRecord.decode(ShareBook.self, from: data) else { return nil }
+        let book = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder.callRecord.decode(ShareBook.self, from: $0) }
+        guard book != nil || remote != nil else { return nil }
         let ids = exportCallIDs
-        let rows = ShareRows.make(links: book.links.filter { ids.contains($0.callID) }, remote: nil, now: now)
+        // A share of a meeting that is gone is left out; one made on another Mac has no meeting here to ask.
+        let rows = ShareRows.make(links: book?.links ?? [], remote: remote, now: now).filter { $0.link.map { ids.contains($0.callID) } ?? true }
         guard !rows.isEmpty else { return nil }
         let starts = Dictionary(records.map { ($0.id, $0.start) }, uniquingKeysWith: { a, _ in a })
-        let columns = ["Meeting", "Meeting date", "Created", "Expires", "Expiry", "Has a PIN", "Shows"].map { ExportColumn($0) }
+        var columns = ["Meeting", "Meeting date", "Created", "Expires", "Expiry", "Has a PIN", "Shows"].map { ExportColumn($0) }
+        if remote != nil { columns.append(ExportColumn("Views", trailing: true)) }
         let cells: [[ExportCell]] = rows.map { row in
             let pin: Bool = switch row.pin {
             case .off: false
@@ -112,9 +116,11 @@ extension ChatTools {
                 [o.options.summary ? "summary" : nil, o.options.transcript ? "transcript" : nil, o.options.recording ? "recording" : nil]
                     .compactMap { $0 }.joined(separator: ", ")
             }
-            return [.text(row.title), row.link.flatMap { starts[$0.callID] }.map { .dateTime($0) } ?? .empty, .dateTime(row.created),
-                    row.expires.map { .dateTime($0) } ?? .empty, .text(row.expiryText(now: now)), .text(pin ? "Yes" : "No"),
-                    Self.exportTextCell(shows.map { $0.prefix(1).uppercased() + $0.dropFirst() })]
+            var line: [ExportCell] = [.text(row.title), row.link.flatMap { starts[$0.callID] }.map { .dateTime($0) } ?? .empty, .dateTime(row.created),
+                                      row.expires.map { .dateTime($0) } ?? .empty, .text(row.expiryText(now: now)), .text(pin ? "Yes" : "No"),
+                                      Self.exportTextCell(shows.map { $0.prefix(1).uppercased() + $0.dropFirst() })]
+            if remote != nil { line.append(row.remote.map { .number(Double($0.views), decimals: 0) } ?? .empty) }
+            return line
         }
         return ExportResult(name: ExportFileName.make("Shares \(Self.exportFileDay(now))"), content: .table(ExportTable(columns: columns, rows: cells)))
     }

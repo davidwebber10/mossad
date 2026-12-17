@@ -232,6 +232,38 @@ final class ExportListsTests: XCTestCase {
         }
     }
 
+    func testSharesCSVJoinsTheServersRowsWithTheirViewsAndNoSecret() throws {
+        var pinned = MeetingLink(token: "tok-SECRET-123", callID: "c1", title: "Budget review", options: ShareOptions(),
+                                 created: now.addingTimeInterval(-2 * day), expires: now.addingTimeInterval(10 * day))
+        pinned.pin = "4821"
+        let quiet = MeetingLink(token: "tok-QUIET-000", callID: "c2", title: "Weekly sync", options: ShareOptions(), created: now.addingTimeInterval(-day))
+        try saveShares([pinned, quiet])
+        let changed = now.addingTimeInterval(3 * day)
+        let remote = [
+            ServerShare(id: pinned.id, title: "Budget review", created: pinned.created, expires: changed, views: 12, questions: 0, viewers: 5,
+                        firstView: nil, lastView: nil, pin: true, pinLocked: false, wrongPins: 0, gone: false),
+            ServerShare(id: "other-mac-share", title: "Made on the other Mac", created: now.addingTimeInterval(-3600), expires: nil, views: 0,
+                        questions: 0, viewers: nil, firstView: nil, lastView: nil, pin: false, pinLocked: nil, wrongPins: nil, gone: nil),
+        ]
+        let result = try XCTUnwrap(tools(bookmarked).export(ExportRequest(kind: .shares, remoteShares: remote)))
+        let t = try table(result)
+        XCTAssertEqual(t.columns.map(\.title), ["Meeting", "Meeting date", "Created", "Expires", "Expiry", "Has a PIN", "Shows", "Views"])
+        let budget = try XCTUnwrap(t.rows.first { $0[0] == .text("Budget review") })
+        XCTAssertEqual(budget[3], .dateTime(changed), "the server's expiry")
+        XCTAssertEqual(budget[4], .text("Expires in 3 days"))
+        XCTAssertEqual(budget[7], .number(12, decimals: 0))
+        let other = try XCTUnwrap(t.rows.first { $0[0] == .text("Made on the other Mac") }, "a share made on another Mac")
+        XCTAssertEqual(other[7], .number(0, decimals: 0))
+        let weekly = try XCTUnwrap(t.rows.first { $0[0] == .text("Weekly sync") })
+        XCTAssertEqual(weekly[7], .empty, "the server does not list it: its views are not known")
+        let csv = String(decoding: result.data(), as: UTF8.self)
+        for secret in ["tok-SECRET", "tok-QUIET", "4821", pinned.id, quiet.id, "other-mac-share", "http"] {
+            XCTAssertFalse(csv.contains(secret), secret)
+        }
+        let alone = try table(tools(bookmarked).export(ExportRequest(kind: .shares)))
+        XCTAssertFalse(alone.columns.contains { $0.title == "Views" }, "with no rows from the server, no views column")
+    }
+
     func testSharesOfAMeetingThatIsGoneAreLeftOut() throws {
         let kept = MeetingLink(token: "tok-1", callID: "c2", title: "Weekly sync", options: ShareOptions(), created: now)
         let left = MeetingLink(token: "tok-2", callID: "c1", title: "Budget review", options: ShareOptions(), created: now)

@@ -8,12 +8,15 @@ public struct ExportRequest: Sendable {
     public var period: DateInterval?
     /// The ids of a list as it shows, in its order; nil is the whole list.
     public var listed: [String]?
+    /// The shares as the server listed them for the Shares page; nil when the page has no answer.
+    public var remoteShares: [ServerShare]?
 
-    public init(kind: ExportKind, item: String? = nil, period: DateInterval? = nil, listed: [String]? = nil) {
+    public init(kind: ExportKind, item: String? = nil, period: DateInterval? = nil, listed: [String]? = nil, remoteShares: [ServerShare]? = nil) {
         self.kind = kind
         self.item = item
         self.period = period
         self.listed = listed
+        self.remoteShares = remoteShares
     }
 }
 
@@ -69,7 +72,7 @@ extension ChatTools {
         case .tasksTable: return exportTasks(table: true)
         case .bookmarks: return exportBookmarks(table: false)
         case .bookmarksTable: return exportBookmarks(table: true)
-        case .shares: return exportShares()
+        case .shares: return exportShares(remote: request.remoteShares)
         case .coachWeekly: return exportWeekly()
         case .coachGoals: return exportGoals()
         case .chat: return item.flatMap(exportChat)
