@@ -51,6 +51,10 @@ struct MainWindow: View {
         // Once the first list is read (off the main thread at launch): an empty list before that is not a new install.
         .onAppear { if controller.meetingsLoaded { openSetupForANewInstall() } }
         .onChange(of: controller.meetingsLoaded) { _, loaded in if loaded { openSetupForANewInstall() } }
+        // The Export offers of the pages whose lists live in files.
+        .task(id: "\(controller.section.rawValue)|\(controller.coachPage.rawValue)|\(controller.meetingsVersion)|\(controller.commitmentsVersion)|\(controller.coachVersion)") {
+            await controller.refreshExportLists()
+        }
     }
 
     /// Only a new install: someone with meetings already set Mossad up. A preview never opens setup unasked,
