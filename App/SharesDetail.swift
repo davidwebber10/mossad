@@ -22,12 +22,13 @@ struct ShareDetailPane: View {
 
     var body: some View {
         DetailColumn {
-            PageToolbar {
+            PageToolbar(ownMore: true) {
                 ToolbarCapsule {
                     if let text = copyText {
                         ToolbarIconButton(icon: copied == "bar" ? .checkSmall : .copy, label: row.copyTitle) { put(text, as: "bar") }
                     }
                     ToolbarMenuButton(icon: .more, label: "More") {
+                        ExportMenuItems(divided: true)
                         if let link, row.state == .live { Button("Open in browser") { controller.openShare(link) } }
                         if let link { Button("Open the meeting") { controller.openMeeting(link.callID) }.disabled(record == nil) }
                         if let record, row.state == .live { Button("Change settings…") { edit(record) } }

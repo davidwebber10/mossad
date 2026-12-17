@@ -322,23 +322,26 @@ struct OverflowRight: Layout {
 
 /// The toolbar row: an optional title and subtitle on the left, the page's controls on the right, 8 pt apart, and
 /// the search of everything last. A page whose list fills the detail (Tasks, Bookmarks) has its list search beside
-/// the title, and the field comes down under the row.
+/// the title, and the field comes down under the row. A page with something to export gets a three-dot menu before
+/// the search, unless it has its own More menu (`ownMore`), which holds the Export items instead.
 struct PageToolbar<Leading: View, Trailing: View>: View {
     var title: String?
     var subtitle: String?
     var search: Binding<ListSearchState>?
     var searchPrompt = "Search"
+    var ownMore = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     @Environment(\.openGlobalSearch) private var openGlobalSearch
     @State private var leads = false
 
     init(title: String? = nil, subtitle: String? = nil, search: Binding<ListSearchState>? = nil, searchPrompt: String = "Search",
-         @ViewBuilder leading: () -> Leading = { EmptyView() }, @ViewBuilder trailing: () -> Trailing) {
+         ownMore: Bool = false, @ViewBuilder leading: () -> Leading = { EmptyView() }, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
         self.search = search
         self.searchPrompt = searchPrompt
+        self.ownMore = ownMore
         self.leading = leading()
         self.trailing = trailing()
     }
@@ -379,7 +382,11 @@ struct PageToolbar<Leading: View, Trailing: View>: View {
             // Sized before the title: each control keeps its size.
             ToolbarTrailing {
                 trailing
-                if let openGlobalSearch { GlobalSearchButton(open: openGlobalSearch) }
+                // Only in the main window, which alone sets the search of everything and holds the controller.
+                if let openGlobalSearch {
+                    if !ownMore { ToolbarExportMenu() }
+                    GlobalSearchButton(open: openGlobalSearch)
+                }
             }
             .layoutPriority(1)
         }

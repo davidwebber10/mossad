@@ -17,7 +17,7 @@ extension AppController {
     }
 
     /// The people store as it is now, as `openPerson` reads it; the catalog's copy can be older.
-    private var navigationPeople: PersonReferences {
+    var navigationPeople: PersonReferences {
         library.identity.map { PersonReferences(people: $0.people.people) } ?? series.people
     }
 

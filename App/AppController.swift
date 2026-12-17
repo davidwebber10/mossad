@@ -647,6 +647,8 @@ final class AppController: ObservableObject {
     /// Bumped when chats change on another device, so the Chat list reloads.
     @Published var chatsVersion = 0
     @Published var commitmentsVersion = 0
+    /// Whether the lists kept in files have rows, for the export offers (`AppController+Export.swift`).
+    @Published var exportLists = ExportLists()
     /// The recurring meetings and the owner's points for next time (`AppController+Series.swift`).
     let series = SeriesModel()
     var findingCommitments = false

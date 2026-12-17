@@ -1,7 +1,8 @@
 import MossadCore
 import SwiftUI
 
-/// The menu bar's commands: every section by number, a new chat, and the actions on the open meeting.
+/// The menu bar's commands: every section by number, a new chat, the export of the page, and the actions on the open
+/// meeting.
 struct MossadCommands: Commands {
     @ObservedObject var controller: AppController
 
@@ -12,6 +13,9 @@ struct MossadCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Chat") { controller.startChat() }.keyboardShortcut("n")
             Button("Ask…") { controller.startChat() }.keyboardShortcut("k", modifiers: [.command, .shift])
+        }
+        CommandGroup(replacing: .importExport) {
+            ExportCommands(controller: controller)
         }
         CommandMenu("Go") {
             NavigationCommands(model: controller.navigation)
