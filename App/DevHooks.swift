@@ -147,7 +147,37 @@ enum DevHooks {
         if looks, let person = env["MOSSAD_PERSON"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { c.openPerson(person) }
         }
+        #if DEBUG
+        // `MOSSAD_EXPORT=<kind>[:<item>]` with `MOSSAD_EXPORT_TO=<file>`: that one export (an `ExportKind`, such as
+        // `personProfile:Sam Carter` or `meetingList`), written to the file with no panel once the meetings are read,
+        // then the log line.
+        if AppIdentity.current.isPreview, let spec = env["MOSSAD_EXPORT"], let file = env["MOSSAD_EXPORT_TO"] {
+            export(c, spec, to: URL(fileURLWithPath: file))
+        }
+        #endif
     }
+
+    #if DEBUG
+    private static func export(_ c: AppController, _ spec: String, to url: URL) {
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let kind = parts.first.flatMap(ExportKind.init(rawValue:)) else { return Log.error("Export hook: no export of that kind") }
+        Task {
+            var waited = 0
+            while !c.meetingsLoaded, waited < 60 {
+                try? await Task.sleep(for: .milliseconds(500))
+                waited += 1
+            }
+            // After the read: a list's rows are the ones it shows then.
+            let request = c.exportRequest(ExportOffer(kind: kind, item: parts.count > 1 ? parts[1] : nil, title: ""))
+            guard let result = await c.makeExport(request) else { return Log.info("Export: \(kind.rawValue) has nothing to export") }
+            do {
+                try await c.writeExport(result, kind: kind, to: url)
+            } catch {
+                Log.error("Export hook: the file could not be written (\((error as NSError).code))")
+            }
+        }
+    }
+    #endif
 
     private static let launch = Date()
 
