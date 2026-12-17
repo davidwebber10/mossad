@@ -172,6 +172,7 @@ final class ExportAnalyticsTests: XCTestCase {
         for column in ["Your talk share %", "Questions an hour", "Cut-ins an hour", "Pace (words a minute)"] {
             XCTAssertTrue(titles.contains(column), "\(column) in \(titles)")
         }
+        XCTAssertFalse(titles.contains { $0.hasPrefix("Coach rating") }, "the coach's rating is not a number of this table")
         XCTAssertEqual(table.rows.count, 2)
         XCTAssertEqual(table.rows[0][0], .dateTime(now.addingTimeInterval(-5 * 86_400)), "oldest first, as the period reads")
         let share = try XCTUnwrap(titles.firstIndex(of: "Your talk share %"))

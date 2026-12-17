@@ -200,7 +200,7 @@ extension ChatTools {
         }
         let columns = ["Date", "Title", "Minutes", "People", "Names", "Platform", "Kind", "Tags", "Your talk share %", "Questions an hour",
                        "Cut-ins an hour", "Cut off an hour", "Pace (words a minute)", "Fillers a minute", "Average turn (s)", "Longest turn (s)",
-                       "Reply time (s)", "Decisions", "Action items", "Screens", "Silence %", "Meeting pace (words a minute)", "Coach rating (1 to 3)"]
+                       "Reply time (s)", "Decisions", "Action items", "Screens", "Silence %", "Meeting pace (words a minute)"]
             .map { ExportColumn($0) }
         let rows: [[ExportCell]] = meetings.map { r in
             let f = facts[r.id], mine = f?.owner?.values ?? [:], v = f?.values ?? [:]
@@ -211,8 +211,7 @@ extension ChatTools {
                     r.tags.isEmpty ? .empty : .text(r.tags.joined(separator: ", ")), number(mine[.talkShare], scale: 100), number(mine[.questionsPerHour]),
                     number(mine[.cutInsPerHour]), number(mine[.cutOffsPerHour]), number(mine[.wordsPerMinute], 0), number(mine[.fillersPerMinute]),
                     number(mine[.averageTurn]), number(mine[.longestTurn]), number(mine[.responseGap]), number(v[.decisions], 0),
-                    number(v[.actionItems], 0), number(v[.screens], 0), number(v[.silenceShare], scale: 100), number(v[.wordsPerMinute], 0),
-                    number(v[.value], 0)]
+                    number(v[.actionItems], 0), number(v[.screens], 0), number(v[.silenceShare], scale: 100), number(v[.wordsPerMinute], 0)]
         }
         return ExportResult(name: ExportFileName.make("Meetings " + analyticsSpan(interval)), content: .table(ExportTable(columns: columns, rows: rows)))
     }
