@@ -1,0 +1,605 @@
+import CoreGraphics
+import Foundation
+
+/// Turns the header and the blocks into slices: marks with x on the page and y from the slice's top.
+struct PDFBlockLayout {
+    private enum Last { case start, header, sectionLabel, subsection, text, other, cardStart }
+
+    let fonts: PDFFonts
+    private(set) var left: CGFloat
+    private(set) var width: CGFloat
+    private(set) var slices: [PDFSlice] = []
+    private(set) var headers: [PDFSlice] = []
+
+    private var last: Last = .start
+    private var cardGap: CGFloat = 0
+    private var card: Int?
+    private var cards = 0
+    private var block: Int?
+    private var pendingBreak = false
+
+    init(fonts: PDFFonts, left: CGFloat, width: CGFloat) {
+        self.fonts = fonts
+        self.left = left
+        self.width = width
+    }
+
+    // MARK: Gaps and breaks
+
+    private enum Next { case section, subsection, text, rows }
+
+    private func gap(_ next: Next) -> CGFloat {
+        switch last {
+        case .start: return 0
+        case .cardStart: return cardGap
+        case .header: return PDFStyle.afterHeader
+        case .sectionLabel: return PDFStyle.labelToContent
+        case .subsection: return PDFStyle.subsectionToContent
+        case .text where next == .text: return PDFStyle.betweenParagraphs
+        default: return next == .section ? PDFStyle.beforeSection : PDFStyle.betweenBlocks
+        }
+    }
+
+    /// A page may end before the block only when no label waits above it.
+    private var opens: Bool { last != .sectionLabel && last != .subsection && last != .cardStart }
+
+    private mutating func append(_ new: [PDFSlice], gap: CGFloat) {
+        guard !new.isEmpty else { return }
+        var new = new
+        new[0].gap = gap
+        if pendingBreak {
+            new[0].forcesBreak = true
+            pendingBreak = false
+        }
+        if let card {
+            // A card does not split: it is cut between its own lines only when it is taller than a page.
+            for i in new.indices {
+                new[i].card = card
+                new[i].fallback = new[i].breakable
+                new[i].breakable = false
+            }
+        }
+        slices += new
+    }
+
+    /// Lines of text where a page may end between them, never with one line alone at the foot or the head.
+    private func keepLines(_ lines: inout [PDFSlice], opening: Bool) {
+        let count = lines.count
+        for i in lines.indices { lines[i].breakable = i == 0 ? opening : (i >= 2 && count - i >= 2) }
+    }
+
+    /// Rows of a group: a page may end before row `index` only when two rows or more stay on each side.
+    private func keepsRows(_ index: Int, of count: Int) -> Bool {
+        index >= 2 && count - index >= 2
+    }
+
+    // MARK: Text
+
+    private func mark(_ text: String, _ role: PDFRole, x: CGFloat, baseline: CGFloat, color: PDFColor? = nil) -> PDFMark {
+        .text(text, role, x: x, baseline: baseline, color: color ?? role.spec.color, block: block)
+    }
+
+    /// One slice per line.
+    private func lines(_ text: String, _ role: PDFRole, x: CGFloat, width: CGFloat, color: PDFColor? = nil) -> [PDFSlice] {
+        let height = fonts.lineHeight(role)
+        let baseline = fonts.baseline(role)
+        return fonts.wrap(text, role, width: width).map { line in
+            PDFSlice(height: height, marks: line.isEmpty ? [] : [mark(line, role, x: x, baseline: baseline, color: color)])
+        }
+    }
+
+    /// Lines stacked in one piece, with the height they take.
+    private func stack(_ text: String, _ role: PDFRole, x: CGFloat, top: CGFloat, width: CGFloat,
+                       color: PDFColor? = nil, trailing: Bool = false) -> (marks: [PDFMark], height: CGFloat) {
+        let height = fonts.lineHeight(role)
+        let baseline = fonts.baseline(role)
+        var marks: [PDFMark] = []
+        let wrapped = fonts.wrap(text, role, width: width)
+        for (i, line) in wrapped.enumerated() where !line.isEmpty {
+            let lineX = trailing ? x + width - fonts.width(line, role) : x
+            marks.append(mark(line, role, x: lineX, baseline: top + CGFloat(i) * height + baseline, color: color))
+        }
+        return (marks, CGFloat(wrapped.count) * height)
+    }
+
+    // MARK: Header
+
+    mutating func header(_ document: ExportDocument) {
+        block = nil
+        let hasMonogram = !(document.monogram ?? "").isEmpty
+        let textX = left + (hasMonogram ? PDFStyle.monogram + PDFStyle.monogramGap : 0)
+        let textWidth = width - (textX - left)
+        var marks: [PDFMark] = []
+        var y: CGFloat = 0
+        if !document.eyebrow.isEmpty {
+            let eyebrow = fonts.truncate(document.eyebrow, .eyebrow, width: textWidth)
+            marks.append(mark(eyebrow, .eyebrow, x: textX, baseline: fonts.baseline(.eyebrow)))
+            y += fonts.lineHeight(.eyebrow) + PDFStyle.eyebrowToTitle
+        }
+        // The title's line box holds space above its capitals: take it back so the eyebrow sits close.
+        let titleTop = y - (fonts.baseline(.title) - fonts.metrics(.title).capHeight)
+        let title = stack(document.title, .title, x: textX, top: titleTop, width: textWidth)
+        marks += title.marks
+        y = titleTop + title.height
+        for (i, line) in document.subtitle.filter({ !$0.isEmpty }).enumerated() {
+            if i == 0 { y += PDFStyle.titleToSubtitle }
+            let piece = stack(line, .subtitle, x: textX, top: y, width: textWidth)
+            marks += piece.marks
+            y += piece.height
+        }
+        var height = y
+        if hasMonogram, let monogram = document.monogram {
+            let size = PDFStyle.monogram
+            let shift = max((size - height) / 2, 0)
+            if shift > 0 { marks = marks.map { $0.moved(by: 0, shift) } }
+            let top = max((height - size) / 2, 0)
+            height = max(height, size)
+            let circle = CGRect(x: left, y: top, width: size, height: size)
+            let initials = fonts.shown(monogram, .monogram)
+            let m = fonts.metrics(.monogram)
+            let baseline = top + size / 2 + m.capHeight / 2
+            marks.insert(.circle(circle, PDFStyle.accentTint), at: 0)
+            marks.append(mark(initials, .monogram, x: left + (size - fonts.width(initials, .monogram)) / 2, baseline: baseline))
+        }
+        var first = PDFSlice(height: height, marks: marks, kind: .header)
+        first.breakable = false
+        slices.append(first)
+        if !document.tiles.isEmpty {
+            var rows = tileRows(document.tiles)
+            for i in rows.indices { rows[i].gap = i == 0 ? PDFStyle.headerToTiles : PDFStyle.betweenFigures }
+            rows[0].breakable = false
+            slices += rows
+        }
+        last = .header
+    }
+
+    // MARK: Blocks
+
+    mutating func add(_ item: ExportBlock, index: Int) {
+        block = index
+        add(item)
+    }
+
+    private mutating func add(_ item: ExportBlock) {
+        switch item {
+        case .section(let text): section(text)
+        case .subsection(let text): subsection(text)
+        case .text(let text, let style): paragraph(text, style)
+        case .list(let items, let marker): list(items, marker)
+        case .facts(let facts): self.facts(facts)
+        case .tiles(let tiles): rows(tileRows(tiles))
+        case .tags(let tags): rows(tagRows(tags))
+        case .bars(let bars): self.bars(bars)
+        case .charts(let charts): self.charts(charts)
+        case .table(let table): self.table(table)
+        case .card(let title, let blocks): self.card(title, blocks)
+        case .quote(let quote): self.quote(quote)
+        case .transcript(let lines): transcript(lines)
+        case .pageBreak: if !slices.isEmpty { pendingBreak = true }
+        }
+    }
+
+    private mutating func section(_ text: String) {
+        let label = fonts.truncate(text, .sectionLabel, width: width)
+        let labelTop = PDFStyle.rule + PDFStyle.ruleToLabel
+        var slice = PDFSlice(height: labelTop + fonts.lineHeight(.sectionLabel), kind: .sectionLabel)
+        slice.marks = [.rect(CGRect(x: left, y: 0, width: width, height: PDFStyle.rule), PDFStyle.hairline, radius: 0),
+                       mark(label, .sectionLabel, x: left, baseline: labelTop + fonts.baseline(.sectionLabel))]
+        slice.breakable = opens
+        append([slice], gap: gap(.section))
+        last = .sectionLabel
+    }
+
+    private mutating func subsection(_ text: String, color: PDFColor? = nil) {
+        var new = lines(text, .subsection, x: left, width: width, color: color)
+        for i in new.indices {
+            new[i].kind = .label
+            new[i].breakable = i == 0 && opens
+        }
+        append(new, gap: gap(.subsection))
+        last = .subsection
+    }
+
+    private mutating func paragraph(_ text: String, _ style: ExportTextStyle) {
+        let role: PDFRole = switch style {
+        case .lead: .lead
+        case .body: .body
+        case .secondary: .secondary
+        case .note: .note
+        }
+        var new = lines(text, role, x: left, width: width)
+        keepLines(&new, opening: opens)
+        append(new, gap: gap(.text))
+        last = .text
+    }
+
+    private mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows) {
+        guard !new.isEmpty else { return }
+        var new = new
+        let opening = opens
+        let first = gap(.rows)
+        let count = new.count
+        for i in new.indices {
+            if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
+            new[i].breakable = i == 0 ? opening : keepsRows(i, of: count)
+        }
+        append(new, gap: first)
+        last = .other
+    }
+
+    private mutating func list(_ items: [ExportItem], _ marker: ExportMarker) {
+        var new: [PDFSlice] = []
+        let body = fonts.baseline(.body)
+        let textX = left + PDFStyle.markerColumn
+        for (number, item) in items.enumerated() {
+            let trailing = item.trailing.map { fonts.truncate($0, .trailing, width: width / 3) } ?? ""
+            let trailingWidth = trailing.isEmpty ? 0 : fonts.width(trailing, .trailing) + PDFStyle.trailingGap
+            let textWidth = width - PDFStyle.markerColumn - trailingWidth
+            let color: PDFColor? = item.done ? PDFStyle.secondary : nil
+            var row = lines(item.text, .body, x: textX, width: textWidth, color: color)
+            row[0].marks.insert(contentsOf: markerMarks(marker, number: number + 1, done: item.done, baseline: body), at: 0)
+            if let detail = item.detail, !detail.isEmpty {
+                var more = lines(detail, .secondary, x: textX, width: textWidth)
+                more[0].gap = PDFStyle.detailGap
+                row += more
+            }
+            if !trailing.isEmpty {
+                // On the first line, read after the detail; a row is one piece, so it is on the same page.
+                let above = row.indices.dropLast().reduce(CGFloat(0)) { $0 + row[$1].height + row[$1 + 1].gap }
+                row[row.count - 1].marks.append(mark(trailing, .trailing, x: left + width - fonts.width(trailing, .trailing),
+                                                     baseline: body - above))
+            }
+            for i in row.indices { row[i].breakable = i == 0 && keepsRows(number, of: items.count) }
+            if number > 0 { row[0].gap = PDFStyle.betweenRows }
+            new += row
+        }
+        new[0].breakable = opens
+        append(new, gap: gap(.rows))
+        last = .other
+    }
+
+    private func markerMarks(_ marker: ExportMarker, number: Int, done: Bool, baseline: CGFloat) -> [PDFMark] {
+        let cap = fonts.metrics(.body).capHeight
+        switch marker {
+        case .bullet:
+            let size: CGFloat = 3.6
+            return [.circle(CGRect(x: left + 2, y: baseline - cap / 2 - size / 2, width: size, height: size), PDFStyle.secondary)]
+        case .number:
+            let text = "\(number)."
+            return [mark(text, .trailing, x: left + PDFStyle.markerColumn - 6 - fonts.width(text, .trailing), baseline: baseline,
+                         color: PDFStyle.tertiary)]
+        case .check:
+            let size = PDFStyle.checkBox
+            let box = CGRect(x: left + 0.5, y: baseline - cap / 2 - size / 2, width: size, height: size)
+            return done ? [.check(box, PDFStyle.done)] : [.box(box, PDFStyle.secondary, width: 0.8)]
+        }
+    }
+
+    private mutating func facts(_ facts: [ExportFact]) {
+        let labelWidth = min(width * PDFStyle.factLabelShare, PDFStyle.factLabelMax)
+        let valueX = left + labelWidth + PDFStyle.columnGap
+        let valueWidth = width - labelWidth - PDFStyle.columnGap
+        // The label's first baseline sits on the value's.
+        let shift = fonts.baseline(.body) - fonts.baseline(.secondary)
+        let new = facts.map { fact -> PDFSlice in
+            let label = stack(fact.label, .secondary, x: left, top: shift, width: labelWidth)
+            let value = stack(fact.value, .body, x: valueX, top: 0, width: valueWidth)
+            return PDFSlice(height: max(label.height + shift, value.height), marks: label.marks + value.marks)
+        }
+        rows(new)
+    }
+
+    private func tileRows(_ tiles: [ExportTile]) -> [PDFSlice] {
+        guard !tiles.isEmpty else { return [] }
+        let perRow = min(tiles.count, 4)
+        let gap = PDFStyle.betweenFigures
+        let tileWidth = (width - gap * CGFloat(perRow - 1)) / CGFloat(perRow)
+        let inner = tileWidth - PDFStyle.tilePadding * 2
+        var out: [PDFSlice] = []
+        for start in stride(from: 0, to: tiles.count, by: perRow) {
+            let row = Array(tiles[start..<min(start + perRow, tiles.count)])
+            var pieces: [(marks: [PDFMark], height: CGFloat)] = []
+            for (i, tile) in row.enumerated() {
+                let x = left + CGFloat(i) * (tileWidth + gap) + PDFStyle.tilePadding
+                var y = PDFStyle.tilePadding
+                var labels: [PDFMark] = []
+                let label = fonts.wrap(tile.label, .figureLabel, width: inner)
+                for line in label where !line.isEmpty {
+                    labels.append(mark(line, .figureLabel, x: x, baseline: y + fonts.baseline(.figureLabel)))
+                    y += fonts.lineHeight(.figureLabel) + 4
+                }
+                y += PDFStyle.tileLabelToValue - 4
+                let valueTop = y - (fonts.baseline(.figureValue) - fonts.metrics(.figureValue).capHeight)
+                let value = stack(tile.value, .figureValue, x: x, top: valueTop, width: inner)
+                // Drawn above the value, read after it: the value is what the tile says.
+                var marks = value.marks + labels
+                y = valueTop + value.height
+                if let note = tile.note, !note.isEmpty {
+                    let piece = stack(note, .secondary, x: x, top: y + PDFStyle.tileValueToNote - 3, width: inner)
+                    marks += piece.marks
+                    y += PDFStyle.tileValueToNote - 3 + piece.height
+                }
+                pieces.append((marks, y + PDFStyle.tilePadding - 3))
+            }
+            let height = pieces.map(\.height).max() ?? 0
+            var slice = PDFSlice(height: height)
+            for (i, piece) in pieces.enumerated() {
+                let x = left + CGFloat(i) * (tileWidth + gap)
+                slice.marks.append(.rect(CGRect(x: x, y: 0, width: tileWidth, height: height), PDFStyle.fill, radius: PDFStyle.tileRadius))
+                slice.marks += piece.marks
+            }
+            if !out.isEmpty { slice.gap = gap }
+            out.append(slice)
+        }
+        return out
+    }
+
+    private func tagRows(_ tags: [String]) -> [PDFSlice] {
+        let height = PDFStyle.chipHeight
+        let m = fonts.metrics(.tag)
+        let baseline = (height - (m.ascent + m.descent)) / 2 + m.ascent
+        var out: [PDFSlice] = []
+        var row = PDFSlice(height: height)
+        var x: CGFloat = 0
+        for tag in tags where !tag.isEmpty {
+            let text = fonts.truncate(tag, .tag, width: width - PDFStyle.chipPadding * 2)
+            let chip = fonts.width(text, .tag) + PDFStyle.chipPadding * 2
+            if x > 0, x + chip > width {
+                out.append(row)
+                row = PDFSlice(height: height)
+                x = 0
+            }
+            row.marks.append(.rect(CGRect(x: left + x, y: 0, width: chip, height: height), PDFStyle.fill, radius: PDFStyle.chipRadius))
+            row.marks.append(mark(text, .tag, x: left + x + PDFStyle.chipPadding, baseline: baseline))
+            x += chip + PDFStyle.chipGap
+        }
+        if !row.marks.isEmpty { out.append(row) }
+        return out
+    }
+
+    private mutating func bars(_ bars: [ExportBar]) {
+        let labelWidth = min(width * PDFStyle.barLabelShare, PDFStyle.barLabelMax)
+        let trackX = left + labelWidth + PDFStyle.columnGap
+        let trackWidth = width - labelWidth - PDFStyle.columnGap - PDFStyle.barValue
+        let lineHeight = fonts.lineHeight(.body)
+        let new = bars.map { bar -> PDFSlice in
+            let label = stack(bar.label, .body, x: left, top: 0, width: labelWidth)
+            let value = fonts.truncate(bar.value, .trailing, width: PDFStyle.barValue - 8)
+            let trackY = (lineHeight - PDFStyle.barTrack) / 2
+            var marks = label.marks
+            marks.append(.rect(CGRect(x: trackX, y: trackY, width: trackWidth, height: PDFStyle.barTrack), PDFStyle.fill,
+                               radius: PDFStyle.barTrack / 2))
+            let length = bar.fraction > 0 ? max(trackWidth * bar.fraction, PDFStyle.barTrack) : 0
+            if length > 0 {
+                marks.append(.rect(CGRect(x: trackX, y: trackY, width: length, height: PDFStyle.barTrack),
+                                   bar.strong ? PDFStyle.accent : PDFStyle.bar, radius: PDFStyle.barTrack / 2))
+            }
+            marks.append(mark(value, .trailing, x: left + width - fonts.width(value, .trailing), baseline: fonts.baseline(.body),
+                              color: PDFStyle.ink))
+            return PDFSlice(height: max(label.height, lineHeight), marks: marks)
+        }
+        rows(new)
+    }
+
+    private mutating func charts(_ charts: [ExportChart]) {
+        let single = charts.count == 1
+        let chartWidth = single ? width : (width - PDFStyle.chartGap) / 2
+        var new: [PDFSlice] = []
+        for start in stride(from: 0, to: charts.count, by: 2) {
+            var slice = PDFSlice(height: 0)
+            for (i, chart) in charts[start..<min(start + 2, charts.count)].enumerated() {
+                let x = left + CGFloat(i) * (chartWidth + PDFStyle.chartGap)
+                let piece = self.chart(chart, x: x, width: chartWidth)
+                slice.marks += piece.marks
+                slice.height = max(slice.height, piece.height)
+            }
+            if !new.isEmpty { slice.gap = PDFStyle.betweenBlocks + 4 }
+            new.append(slice)
+        }
+        rows(new)
+    }
+
+    private func chart(_ chart: ExportChart, x: CGFloat, width: CGFloat) -> (marks: [PDFMark], height: CGFloat) {
+        var marks: [PDFMark] = []
+        let title = stack(chart.title, .subsection, x: x, top: 0, width: width)
+        marks += title.marks
+        let plotTop = title.height + PDFStyle.chartTitleToPlot
+        let plot = CGRect(x: x + PDFStyle.chartGutter, y: plotTop, width: width - PDFStyle.chartGutter, height: PDFStyle.chartPlot)
+        marks.append(.rect(CGRect(x: plot.minX, y: plot.minY, width: plot.width, height: PDFStyle.rule), PDFStyle.hairline, radius: 0))
+        marks.append(.rect(CGRect(x: plot.minX, y: plot.maxY - PDFStyle.rule, width: plot.width, height: PDFStyle.rule),
+                           PDFStyle.hairline, radius: 0))
+
+        let all = chart.points + chart.line
+        let values = all.map(\.value).filter(\.isFinite) + (chart.band.map { [$0.lowerBound, $0.upperBound] } ?? [])
+        let dates = all.map(\.date)
+        var y = plot.maxY
+        if let low = values.min(), let high = values.max(), let first = dates.min(), let lastDate = dates.max() {
+            // Points sit inside the hairlines, so a dot on the high or the low value is not cut in half.
+            let inner = plot.insetBy(dx: 4, dy: 5)
+            let span = high - low
+            let time = lastDate.timeIntervalSince(first)
+            func point(_ p: ExportPoint) -> CGPoint {
+                let fx = time > 0 ? p.date.timeIntervalSince(first) / time : 0.5
+                let fy = span > 0 ? (p.value - low) / span : 0.5
+                return CGPoint(x: inner.minX + inner.width * fx, y: inner.maxY - inner.height * fy)
+            }
+            if let band = chart.band, span > 0 {
+                let top = inner.maxY - inner.height * (band.upperBound - low) / span
+                let bottom = inner.maxY - inner.height * (band.lowerBound - low) / span
+                marks.append(.rect(CGRect(x: plot.minX, y: top, width: plot.width, height: max(bottom - top, 1)),
+                                   PDFStyle.accentTint.opacity(0.12), radius: 0))
+            }
+            let r = PDFStyle.chartDot
+            for p in chart.points where p.value.isFinite {
+                let c = point(p)
+                marks.append(.circle(CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2), PDFStyle.dot))
+            }
+            let line = chart.line.filter(\.value.isFinite).sorted { $0.date < $1.date }.map(point)
+            if line.count > 1 { marks.append(.path(line, PDFStyle.accent, width: PDFStyle.chartLine)) }
+
+            let cap = fonts.metrics(.axis).capHeight
+            let highText = format(high, chart.unit)
+            let lowText = format(low, chart.unit)
+            let gutterRight = plot.minX - 6
+            marks.append(mark(highText, .axis, x: gutterRight - fonts.width(highText, .axis), baseline: inner.minY + cap / 2))
+            if span > 0 {
+                marks.append(mark(lowText, .axis, x: gutterRight - fonts.width(lowText, .axis), baseline: inner.maxY + cap / 2))
+            }
+            let axisBaseline = plot.maxY + PDFStyle.chartAxisGap + fonts.baseline(.axis)
+            let firstText = day(first, sameYear: Calendar.current.isDate(first, equalTo: lastDate, toGranularity: .year))
+            marks.append(mark(firstText, .axis, x: plot.minX, baseline: axisBaseline))
+            if time > 0 {
+                let lastText = day(lastDate, sameYear: Calendar.current.isDate(first, equalTo: lastDate, toGranularity: .year))
+                marks.append(mark(lastText, .axis, x: plot.maxX - fonts.width(lastText, .axis), baseline: axisBaseline))
+            }
+            y = plot.maxY + PDFStyle.chartAxisGap + fonts.lineHeight(.axis)
+        }
+        if let caption = chart.caption, !caption.isEmpty {
+            let piece = stack(caption, .secondary, x: x, top: y + PDFStyle.chartCaptionGap, width: width)
+            marks += piece.marks
+            y += PDFStyle.chartCaptionGap + piece.height
+        }
+        return (marks, y)
+    }
+
+    private func format(_ value: Double, _ unit: String?) -> String {
+        let decimals = abs(value) >= 100 || value.rounded() == value ? 0 : 1
+        let number = value.formatted(.number.precision(.fractionLength(decimals)))
+        guard let unit, !unit.isEmpty else { return number }
+        return unit == "%" ? number + unit : number + " " + unit
+    }
+
+    private func day(_ date: Date, sameYear: Bool) -> String {
+        sameYear ? date.formatted(.dateTime.month(.abbreviated).day()) : date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    private mutating func table(_ table: ExportTable) {
+        guard !table.columns.isEmpty else { return }
+        let total = table.columns.map { max($0.weight, 0.01) }.reduce(0, +)
+        var xs: [CGFloat] = []
+        var widths: [CGFloat] = []
+        var x = left
+        for column in table.columns {
+            let w = width * CGFloat(max(column.weight, 0.01) / total)
+            xs.append(x)
+            widths.append(w)
+            x += w
+        }
+        let count = table.columns.count
+        func cell(_ i: Int) -> (x: CGFloat, width: CGFloat) {
+            let leading = i == 0 ? 0 : PDFStyle.tableCellX
+            let trailing = i == count - 1 ? 0 : PDFStyle.tableCellX
+            return (xs[i] + leading, widths[i] - leading - trailing)
+        }
+
+        var header = PDFSlice(height: fonts.lineHeight(.tableHeader) + PDFStyle.tableHeaderBelow + PDFStyle.rule)
+        for (i, column) in table.columns.enumerated() {
+            let c = cell(i)
+            let text = fonts.truncate(column.title, .tableHeader, width: c.width)
+            let tx = column.trailing ? c.x + c.width - fonts.width(text, .tableHeader) : c.x
+            header.marks.append(mark(text, .tableHeader, x: tx, baseline: fonts.baseline(.tableHeader)))
+        }
+        header.marks.append(.rect(CGRect(x: left, y: header.height - PDFStyle.rule, width: width, height: PDFStyle.rule),
+                                  PDFStyle.ink.opacity(0.22), radius: 0))
+        let headerIndex = headers.count
+        headers.append(header)
+
+        var new = [header]
+        new[0].breakable = opens
+        for (r, row) in table.rows.enumerated() {
+            var slice = PDFSlice(height: 0)
+            var height: CGFloat = 0
+            for i in 0..<count {
+                let shown = i < row.count ? row[i].shown() : ""
+                let c = cell(i)
+                let piece = stack(shown, .tableCell, x: c.x, top: PDFStyle.tableRowY, width: c.width, trailing: table.columns[i].trailing)
+                slice.marks += piece.marks
+                height = max(height, piece.height)
+            }
+            slice.height = PDFStyle.tableRowY * 2 + height + PDFStyle.rule
+            if r < table.rows.count - 1 {
+                slice.marks.append(.rect(CGRect(x: left, y: slice.height - PDFStyle.rule, width: width, height: PDFStyle.rule),
+                                         PDFStyle.hairline, radius: 0))
+            }
+            slice.tableHeader = headerIndex
+            slice.breakable = r > 0 && keepsRows(r, of: table.rows.count)
+            new.append(slice)
+        }
+        append(new, gap: gap(.rows))
+        last = .other
+    }
+
+    private mutating func card(_ title: String?, _ blocks: [ExportBlock]) {
+        let outer = (left, width, last)
+        cardGap = gap(.rows)
+        let opening = opens
+        card = cards
+        cards += 1
+        left += PDFStyle.cardPadding
+        width -= PDFStyle.cardPadding * 2
+        last = .cardStart
+        let first = slices.count
+        if let title, !title.isEmpty {
+            subsection(title, color: PDFStyle.accent)
+            last = .subsection
+        }
+        for item in blocks { add(item) }
+        if slices.count > first {
+            slices[first].breakable = opening
+            slices[first].fallback = opening
+        }
+        card = nil
+        (left, width, _) = outer
+        last = .other
+    }
+
+    private mutating func quote(_ quote: ExportQuote) {
+        let textX = left + PDFStyle.quoteIndent
+        let textWidth = width - PDFStyle.quoteIndent
+        var new = lines(quote.text, .body, x: textX, width: textWidth)
+        let by = [quote.by, quote.at].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        if !by.isEmpty {
+            var attribution = lines(by, .secondary, x: textX, width: textWidth)
+            attribution[0].height += PDFStyle.quoteToBy
+            attribution[0].marks = attribution[0].marks.map { $0.moved(by: 0, PDFStyle.quoteToBy) }
+            new += attribution
+        }
+        keepLines(&new, opening: opens)
+        if !by.isEmpty, let lastIndex = new.indices.last { new[lastIndex].breakable = false }
+        for i in new.indices {
+            new[i].marks.insert(.rect(CGRect(x: left, y: 0, width: PDFStyle.quoteRule, height: new[i].height),
+                                      PDFStyle.accent.opacity(0.45), radius: 0), at: 0)
+        }
+        append(new, gap: gap(.rows))
+        last = .other
+    }
+
+    private mutating func transcript(_ lines: [ExportLine]) {
+        guard !lines.isEmpty else { return }
+        let textX = left + PDFStyle.timeColumn
+        let textWidth = width - PDFStyle.timeColumn
+        let body = fonts.baseline(.body)
+        var new: [PDFSlice] = []
+        for (i, line) in lines.enumerated() {
+            let named = i == 0 || lines[i - 1].speaker != line.speaker
+            let time = mark(line.time, .time, x: left, baseline: body)
+            if named {
+                var name = self.lines(line.speaker, .speaker, x: textX, width: textWidth,
+                                      color: line.isOwner ? PDFStyle.accent : PDFStyle.ink)
+                for j in name.indices { name[j].breakable = j == 0 }
+                if i > 0 { name[0].gap = PDFStyle.betweenSpeakers }
+                // The time of the entry's first line stands beside the name that opens it.
+                name[0].marks.insert(time, at: 0)
+                new += name
+            }
+            var text = self.lines(line.text, .body, x: textX, width: textWidth)
+            if !named { text[0].marks.insert(time, at: 0) }
+            keepLines(&text, opening: !named)
+            if !named { text[0].gap = PDFStyle.betweenRows }
+            new += text
+        }
+        new[0].breakable = opens
+        append(new, gap: gap(.rows))
+        last = .other
+    }
+}
