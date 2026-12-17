@@ -25,7 +25,7 @@ extension ChatTools {
         }
         let document = ExportDocument(eyebrow: "Coach", title: "Weekly review", subtitle: ["Written, not sent yet"], blocks: blocks,
                                       footer: exportFooter("Weekly review"))
-        return ExportResult(name: ExportFileName.clean("Weekly review \(Self.exportFileDay(now))"), content: .document(document))
+        return ExportResult(name: ExportFileName.make("Weekly review \(Self.exportFileDay(now))"), content: .document(document))
     }
 
     // MARK: Goals
@@ -92,7 +92,7 @@ extension ChatTools {
         }
         let document = ExportDocument(eyebrow: "Coach", title: "Goals", subtitle: goals.current?.status == .active ? ["One goal at a time"] : [],
                                       tiles: tiles, blocks: blocks, footer: exportFooter("Goals"))
-        return ExportResult(name: ExportFileName.clean("Goals \(Self.exportFileDay(now))"), content: .document(document))
+        return ExportResult(name: ExportFileName.make("Goals \(Self.exportFileDay(now))"), content: .document(document))
     }
 
     /// The chart of the Goals page, in percent: each 1:1 of the goal, the median before and since, and what was usual
@@ -127,7 +127,7 @@ extension ChatTools {
         var subtitle = [chat.updated.formatted(.dateTime.month(.abbreviated).day().year())]
         if let meeting { subtitle.append("About \(meeting.title), \(meeting.start.formatted(.dateTime.month(.abbreviated).day().year()))") }
         let document = ExportDocument(eyebrow: "Chat", title: chat.title, subtitle: subtitle, blocks: blocks, footer: exportFooter(chat.title))
-        return ExportResult(name: ExportFileName.clean("Chat - \(chat.title)"), content: .document(document))
+        return ExportResult(name: ExportFileName.make("Chat - \(chat.title)"), content: .document(document))
     }
 
     /// An answer's Markdown as blocks, by the parse the Chat page draws (`ChatBlocks`). Links and marks become their

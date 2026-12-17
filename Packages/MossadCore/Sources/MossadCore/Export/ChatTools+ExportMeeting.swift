@@ -60,7 +60,7 @@ extension ChatTools {
             tiles.append(ExportTile("\(r.decisions.count)", "Decisions"))
         }
         let document = ExportDocument(eyebrow: "Meeting", title: r.title, subtitle: subtitle(r), tiles: tiles, blocks: blocks, footer: exportFooter(r.title))
-        return ExportResult(name: fileName(r), content: .document(document))
+        return ExportResult(name: fileName(r, transcript ? "With transcript" : nil), content: .document(document))
     }
 
     func exportMeetingAnalytics(_ id: String) -> ExportResult? {
@@ -73,7 +73,7 @@ extension ChatTools {
         let doc = AnalyticsExport(a: a, record: r, long: r.isLongCall)
         let document = ExportDocument(eyebrow: "Meeting analytics", title: r.title, subtitle: subtitle(r), tiles: doc.tiles, blocks: doc.blocks,
                                       footer: exportFooter(r.title))
-        return ExportResult(name: fileName(r, " - Analytics"), content: .document(document))
+        return ExportResult(name: fileName(r, "Analytics"), content: .document(document))
     }
 
     func exportTranscript(_ id: String) -> ExportResult? {
@@ -85,7 +85,7 @@ extension ChatTools {
         }
         let table = ExportTable(columns: [ExportColumn("Time", weight: 0.6), ExportColumn("Seconds", trailing: true, weight: 0.6),
                                           ExportColumn("Speaker"), ExportColumn("Text", weight: 4)], rows: rows)
-        return ExportResult(name: fileName(r, " - Transcript"), content: .table(table))
+        return ExportResult(name: fileName(r, "Transcript"), content: .table(table))
     }
 
     func exportActionItems(_ id: String) -> ExportResult? {
@@ -96,7 +96,7 @@ extension ChatTools {
             [i.owner.map(ExportCell.text) ?? .empty, .text(i.task), i.state.map(ExportCell.text) ?? .empty]
         }
         let table = ExportTable(columns: [ExportColumn("Owner"), ExportColumn("Item", weight: 3), ExportColumn("State", weight: 0.6)], rows: rows)
-        return ExportResult(name: fileName(r, " - Action items"), content: .table(table))
+        return ExportResult(name: fileName(r, "Action items"), content: .table(table))
     }
 
     func exportMeetingList(_ ids: [String]?) -> ExportResult? {
@@ -116,7 +116,7 @@ extension ChatTools {
         let columns = [ExportColumn("Date"), ExportColumn("Start"), ExportColumn("End"), ExportColumn("Minutes", trailing: true, weight: 0.6),
                        ExportColumn("Title", weight: 2.5), ExportColumn("Platform"), ExportColumn("Kind"), ExportColumn("Tags"), ExportColumn("People", weight: 2),
                        ExportColumn("Action items", trailing: true, weight: 0.6), ExportColumn("Decisions", trailing: true, weight: 0.6), ExportColumn("Source")]
-        return ExportResult(name: ExportFileName.clean("Meetings \(stamp(now))"), content: .table(ExportTable(columns: columns, rows: rows)))
+        return ExportResult(name: ExportFileName.make("Meetings \(stamp(now))"), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 
     func exportPrep(_ upcomingID: String) -> ExportResult? {
@@ -231,7 +231,7 @@ extension ChatTools {
         var subtitle = [whenText(platform: meeting.platform?.displayName, start: meeting.start, end: meeting.end)]
         if let kind = prep.kind { subtitle.append(kind) }
         let document = ExportDocument(eyebrow: "Before this meeting", title: meeting.title, subtitle: subtitle, blocks: blocks, footer: exportFooter(meeting.title))
-        return ExportResult(name: ExportFileName.clean("\(stamp(meeting.start)) \(meeting.title) - Before this meeting"), content: .document(document))
+        return ExportResult(name: ExportFileName.make("\(stamp(meeting.start)) \(meeting.title)", suffix: "Before this meeting"), content: .document(document))
     }
 }
 
@@ -244,8 +244,8 @@ private extension ChatTools {
     /// A written meeting that is still here: `records` holds no other.
     func written(_ id: String) -> CallRecord? { records.first { $0.id == id } }
 
-    func fileName(_ r: CallRecord, _ suffix: String = "") -> String {
-        ExportFileName.clean("\(stamp(r.start)) \(r.title)\(suffix)")
+    func fileName(_ r: CallRecord, _ suffix: String? = nil) -> String {
+        ExportFileName.make("\(stamp(r.start)) \(r.title)", suffix: suffix)
     }
 
     /// "2026-12-12", in the Mac's time zone, so a file name sorts by day.

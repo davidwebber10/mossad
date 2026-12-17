@@ -8,7 +8,7 @@ extension ChatTools {
     func exportTasks(table: Bool) -> ExportResult? {
         guard let paths, let book = CommitmentBook.peek(in: paths.commitments), !book.visible.isEmpty else { return nil }
         let groups = CommitmentGroup.make(book.visible, now: now)
-        let name = ExportFileName.clean("Tasks \(Self.exportFileDay(now))")
+        let name = ExportFileName.make("Tasks \(Self.exportFileDay(now))")
         if table { return ExportResult(name: name, content: .table(tasksTable(groups))) }
 
         let open = book.visible.filter { $0.done == nil }.count
@@ -57,7 +57,7 @@ extension ChatTools {
         let groups = BookmarkIndex.groups(records)
         let total = BookmarkIndex.count(groups)
         guard total > 0 else { return nil }
-        let name = ExportFileName.clean("Bookmarks \(Self.exportFileDay(now))")
+        let name = ExportFileName.make("Bookmarks \(Self.exportFileDay(now))")
         if table {
             let columns = ["Meeting", "Meeting start", "Bookmark time", "At", "Seconds", "Note", "Speaker", "What was said"].map { ExportColumn($0) }
             let rows: [[ExportCell]] = groups.flatMap { g in
@@ -113,7 +113,7 @@ extension ChatTools {
                     row.expires.map { .dateTime($0) } ?? .empty, .text(row.expiryText(now: now)), .text(pin ? "Yes" : "No"),
                     Self.exportTextCell(shows.map { $0.prefix(1).uppercased() + $0.dropFirst() })]
         }
-        return ExportResult(name: ExportFileName.clean("Shares \(Self.exportFileDay(now))"), content: .table(ExportTable(columns: columns, rows: cells)))
+        return ExportResult(name: ExportFileName.make("Shares \(Self.exportFileDay(now))"), content: .table(ExportTable(columns: columns, rows: cells)))
     }
 
     // MARK: Shared

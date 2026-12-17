@@ -34,7 +34,7 @@ extension ChatTools {
         let trends = CommunicationTrends(facts: MeetingFactsCache().facts(for: records, owner: owner), interval: interval)
         let blocks = yourTime(r) + yourWeek(r) + topics(r) + meetWith(r) + communicate(r, trends) + outcomes(r) + costs(r)
         let document = ExportDocument(eyebrow: "Analytics", title: title, tiles: headline(r), blocks: blocks, footer: exportFooter("Analytics, \(title)"))
-        return ExportResult(name: ExportFileName.clean("Analytics " + analyticsSpan(interval)), content: .document(document))
+        return ExportResult(name: ExportFileName.make("Analytics " + analyticsSpan(interval)), content: .document(document))
     }
 
     // MARK: The groups, in the page's order
@@ -214,6 +214,6 @@ extension ChatTools {
                     number(v[.actionItems], 0), number(v[.screens], 0), number(v[.silenceShare], scale: 100), number(v[.wordsPerMinute], 0),
                     number(v[.value], 0)]
         }
-        return ExportResult(name: ExportFileName.clean("Meetings " + analyticsSpan(interval)), content: .table(ExportTable(columns: columns, rows: rows)))
+        return ExportResult(name: ExportFileName.make("Meetings " + analyticsSpan(interval)), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 }

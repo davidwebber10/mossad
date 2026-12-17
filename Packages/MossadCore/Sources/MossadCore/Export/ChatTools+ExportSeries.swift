@@ -53,7 +53,7 @@ extension ChatTools {
 
         let document = ExportDocument(eyebrow: "Recurring meeting", title: s.title, subtitle: subtitle, tiles: tiles, blocks: blocks,
                                       footer: exportFooter(s.title))
-        return ExportResult(name: ExportFileName.clean("\(s.title) - Series report"), content: .document(document))
+        return ExportResult(name: ExportFileName.make(s.title, suffix: "Series report"), content: .document(document))
     }
 
     // MARK: The tabs
@@ -174,7 +174,7 @@ extension ChatTools {
              number(r.people.map(Double.init)), .number(Double(r.decisions.count), decimals: 0), .number(Double(r.actionItems.count), decimals: 0),
              .text(r.notesOnly ? "Gemini notes" : "Recording")]
         }
-        return ExportResult(name: ExportFileName.clean("\(s.title) - History"), content: .table(ExportTable(columns: columns, rows: rows)))
+        return ExportResult(name: ExportFileName.make(s.title, suffix: "History"), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 
     /// The list as it shows: the ids in their order; nil is every series, the next one first, as `recurring` lists them.
@@ -203,7 +203,7 @@ extension ChatTools {
              s.usualPeople.isEmpty ? .empty : .text(s.usualPeople.joined(separator: ", ")),
              book.map { .number(Double($0.points(of: s).open.count), decimals: 0) } ?? .empty, seriesReport(s, reads).line.map { .text($0) } ?? .empty]
         }
-        return ExportResult(name: ExportFileName.clean("Recurring meetings " + Self.seriesListDay(now)),
+        return ExportResult(name: ExportFileName.make("Recurring meetings " + Self.seriesListDay(now)),
                             content: .table(ExportTable(columns: columns, rows: rows)))
     }
 

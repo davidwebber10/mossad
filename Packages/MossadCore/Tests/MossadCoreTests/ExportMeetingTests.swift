@@ -83,6 +83,7 @@ final class ExportMeetingTests: XCTestCase {
         let result = tools().exportMeeting("c1", transcript: false)
         let d = try document(result)
         XCTAssertEqual(result?.name, "\(day(record().start)) Budget review")
+        XCTAssertEqual(tools().exportMeeting("c1", transcript: true)?.name, "\(day(record().start)) Budget review - With transcript")
         XCTAssertEqual(d.eyebrow, "Meeting")
         XCTAssertEqual(d.title, "Budget review")
         XCTAssertTrue(d.subtitle.first?.hasPrefix("Zoom · ") == true, "\(d.subtitle)")

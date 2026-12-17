@@ -146,7 +146,7 @@ extension ChatTools {
 
         let document = ExportDocument(eyebrow: "Person profile", title: name, subtitle: personSubtitle(s), monogram: Self.personInitials(name),
                                       tiles: personBand(list.together, isOwner: isOwner, rows: list.rows), blocks: blocks, footer: exportFooter(name))
-        return ExportResult(name: ExportFileName.clean("\(name) - Profile"), content: .document(document))
+        return ExportResult(name: ExportFileName.make(name, suffix: "Profile"), content: .document(document))
     }
 
     /// The relation as the page makes it: by the person's id, and by the name only when no other saved person has it.
@@ -262,7 +262,7 @@ extension ChatTools {
              .text(row.part == .spoke ? "Spoke" : "Invited"), .text(row.notesOnly ? "Gemini notes" : "Recording"),
              row.tags.isEmpty ? .empty : .text(row.tags.joined(separator: "; "))]
         }
-        return ExportResult(name: ExportFileName.clean("\(s.name) - Meetings"), content: .table(ExportTable(columns: columns, rows: rows)))
+        return ExportResult(name: ExportFileName.make(s.name, suffix: "Meetings"), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 
     /// The People list in its own first order (`PeopleSort.recent`, the owner first). The meetings and the last day
@@ -289,7 +289,7 @@ extension ChatTools {
                     together[v.name].map(Self.personMinutes) ?? .empty, s.map { Self.personMinutes($0.totalTalk) } ?? .empty]
         }
         let day = CSVWriter.field(.date(now), timeZone: .current)
-        return ExportResult(name: ExportFileName.clean("People \(day)"), content: .table(ExportTable(columns: columns, rows: rows)))
+        return ExportResult(name: ExportFileName.make("People \(day)"), content: .table(ExportTable(columns: columns, rows: rows)))
     }
 
     // MARK: Words
