@@ -2,30 +2,16 @@ import MossadCore
 import SwiftUI
 
 extension Commitment {
-    /// Whole days past the due date: "15 days late".
+    /// Whole days past the due date: "15 days late". The rule is `lateDays` in MossadCore.
     func daysLate(now: Date = Date(), calendar: Calendar = .current) -> Int {
-        guard let due else { return 0 }
-        return calendar.dateComponents([.day], from: calendar.startOfDay(for: due), to: calendar.startOfDay(for: now)).day ?? 0
+        lateDays(now: now, calendar: calendar)
     }
 
     /// "15 days late", "Today", "Tomorrow", "Fri, Nov 8"; nil without a date or once done.
-    var dueText: String? {
-        guard let due, done == nil else { return nil }
-        switch status() {
-        case .overdue:
-            let days = daysLate()
-            return days == 1 ? "1 day late" : "\(days) days late"
-        case .dueToday: return "Today"
-        default:
-            return Calendar.current.isDateInTomorrow(due) ? "Tomorrow" : due.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
-        }
-    }
+    var dueText: String? { dueWords() }
 
     /// "Weekly 1:1, Oct 21", or "Added Oct 21" for one added by hand.
-    var sourceText: String {
-        let day = (callTitle == nil ? created : madeAt).formatted(.dateTime.month(.abbreviated).day())
-        return callTitle.map { "\($0), \(day)" } ?? "Added \(day)"
-    }
+    var sourceText: String { sourceWords() }
 }
 
 /// One commitment as the canvas draws it: a ring to mark it done (accent when late), what it is, who it was for
@@ -92,12 +78,7 @@ struct CommitmentRow<Trailing: View>: View {
 
     private var hasDetail: Bool { !detail.isEmpty }
 
-    private var detail: String {
-        var parts: [String] = []
-        if showPerson, let to = commitment.to { parts.append(to) }
-        if showSource { parts.append(commitment.sourceText) }
-        return parts.joined(separator: " · ")
-    }
+    private var detail: String { commitment.detailWords(showPerson: showPerson, showSource: showSource) }
 }
 
 extension CommitmentRow where Trailing == CommitmentDue {
