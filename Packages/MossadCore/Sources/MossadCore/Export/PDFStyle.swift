@@ -64,6 +64,8 @@ enum PDFStyle {
     static let tilePadding: CGFloat = 12
     static let tileLabelToValue: CGFloat = 7
     static let tileValueToNote: CGFloat = 2
+    static let figureSize: CGFloat = 17
+    static let figureSmallest: CGFloat = 12
 
     static let chipRadius: CGFloat = 9
     static let chipHeight: CGFloat = 18
@@ -85,11 +87,15 @@ enum PDFStyle {
     static let barLabelShare: CGFloat = 0.32
     static let barLabelMax: CGFloat = 170
     static let barTrack: CGFloat = 6
-    static let barValue: CGFloat = 64
+    static let barValueMin: CGFloat = 24
+    static let barValueShare: CGFloat = 0.45
+    static let barTrackMin: CGFloat = 90
+    static let barLabelMin: CGFloat = 0.18
 
     static let chartGap: CGFloat = 22
     static let chartPlot: CGFloat = 92
-    static let chartGutter: CGFloat = 34
+    static let chartAxisToPlot: CGFloat = 6
+    static let chartUnitGap: CGFloat = 6
     static let chartTitleToPlot: CGFloat = 10
     static let chartAxisGap: CGFloat = 5
     static let chartCaptionGap: CGFloat = 6
@@ -102,6 +108,10 @@ enum PDFStyle {
 
     static let tableCellX: CGFloat = 6
     static let tableHeaderBelow: CGFloat = 7
+    /// A header in capitals has no leading above it: this keeps the block gap even to the eye.
+    static let tableHeaderAbove: CGFloat = 4
+    static let tableHeaderPitch: CGFloat = 10.5
+    static let tableColumnShare: CGFloat = 0.5
     static let tableRowY: CGFloat = 6
 
     static let timeColumn: CGFloat = 44
@@ -110,7 +120,9 @@ enum PDFStyle {
 /// One kind of text: its size, weight, leading, tracking, case, color, and figures.
 enum PDFRole: Sendable, Hashable {
     case eyebrow, title, subtitle, sectionLabel, subsection, lead, body, secondary, note
-    case figureValue, figureLabel, tableHeader, tableCell, monogram, footer, time, speaker, tag, axis, trailing
+    /// A tile's value at the size its row can hold on one line.
+    case figureValue(CGFloat)
+    case figureLabel, tableHeader, tableCell, monogram, footer, time, speaker, tag, axis, trailing
 
     struct Spec {
         var size: CGFloat
@@ -134,7 +146,7 @@ enum PDFRole: Sendable, Hashable {
         case .body: Spec(size: 10, leading: 15)
         case .secondary: Spec(size: 9, leading: 13, color: PDFStyle.secondary)
         case .note: Spec(size: 8, leading: 11, color: PDFStyle.tertiary)
-        case .figureValue: Spec(size: 17, semibold: true, leading: 21, tracking: -0.2, tabular: true)
+        case .figureValue(let size): Spec(size: size, semibold: true, leading: size * 21 / 17, tracking: -0.2, tabular: true)
         case .figureLabel: Spec(size: 8, semibold: true, tracking: 0.6, uppercase: true, color: PDFStyle.secondary)
         case .tableHeader: Spec(size: 8, semibold: true, tracking: 0.6, uppercase: true, color: PDFStyle.secondary)
         case .tableCell: Spec(size: 9.5, leading: 13, tabular: true)

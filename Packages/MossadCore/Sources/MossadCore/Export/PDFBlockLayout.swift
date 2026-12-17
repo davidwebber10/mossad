@@ -213,7 +213,8 @@ struct PDFBlockLayout {
         last = .text
     }
 
-    private mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows) {
+    /// `pairs`: short rows that never stand alone at a page's foot or head; tall rows such as charts may.
+    private mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true) {
         guard !new.isEmpty else { return }
         var new = new
         let opening = opens
@@ -221,7 +222,7 @@ struct PDFBlockLayout {
         let count = new.count
         for i in new.indices {
             if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
-            new[i].breakable = i == 0 ? opening : keepsRows(i, of: count)
+            new[i].breakable = i == 0 ? opening : (!pairs || keepsRows(i, of: count))
         }
         append(new, gap: first)
         last = .other
@@ -298,6 +299,7 @@ struct PDFBlockLayout {
         var out: [PDFSlice] = []
         for start in stride(from: 0, to: tiles.count, by: perRow) {
             let row = Array(tiles[start..<min(start + perRow, tiles.count)])
+            let figure = PDFRole.figureValue(figureSize(row.map(\.value), width: inner))
             var pieces: [(marks: [PDFMark], height: CGFloat)] = []
             for (i, tile) in row.enumerated() {
                 let x = left + CGFloat(i) * (tileWidth + gap) + PDFStyle.tilePadding
@@ -309,8 +311,8 @@ struct PDFBlockLayout {
                     y += fonts.lineHeight(.figureLabel) + 4
                 }
                 y += PDFStyle.tileLabelToValue - 4
-                let valueTop = y - (fonts.baseline(.figureValue) - fonts.metrics(.figureValue).capHeight)
-                let value = stack(tile.value, .figureValue, x: x, top: valueTop, width: inner)
+                let valueTop = y - (fonts.baseline(figure) - fonts.metrics(figure).capHeight)
+                let value = stack(tile.value, figure, x: x, top: valueTop, width: inner)
                 // Drawn above the value, read after it: the value is what the tile says.
                 var marks = value.marks + labels
                 y = valueTop + value.height
@@ -332,6 +334,13 @@ struct PDFBlockLayout {
             out.append(slice)
         }
         return out
+    }
+
+    /// The largest size at which every value of a row is one line; only below the smallest may a value wrap.
+    private func figureSize(_ values: [String], width: CGFloat) -> CGFloat {
+        var size = PDFStyle.figureSize
+        while size > PDFStyle.figureSmallest, values.contains(where: { fonts.width($0, .figureValue(size)) > width }) { size -= 0.5 }
+        return size
     }
 
     private func tagRows(_ tags: [String]) -> [PDFSlice] {
@@ -358,13 +367,19 @@ struct PDFBlockLayout {
     }
 
     private mutating func bars(_ bars: [ExportBar]) {
-        let labelWidth = min(width * PDFStyle.barLabelShare, PDFStyle.barLabelMax)
+        // The value column is as wide as the widest value, up to its share; the track and then the label give way.
+        let valueLimit = width * PDFStyle.barValueShare
+        let widest = bars.map { fonts.width($0.value, .trailing) }.max() ?? 0
+        let valueWidth = min(max(widest, PDFStyle.barValueMin), valueLimit)
+        let room = width - valueWidth - PDFStyle.trailingGap - PDFStyle.columnGap
+        let labelWidth = max(min(width * PDFStyle.barLabelShare, PDFStyle.barLabelMax, room - PDFStyle.barTrackMin),
+                             width * PDFStyle.barLabelMin)
         let trackX = left + labelWidth + PDFStyle.columnGap
-        let trackWidth = width - labelWidth - PDFStyle.columnGap - PDFStyle.barValue
+        let trackWidth = max(room - labelWidth, PDFStyle.barTrack)
         let lineHeight = fonts.lineHeight(.body)
         let new = bars.map { bar -> PDFSlice in
             let label = stack(bar.label, .body, x: left, top: 0, width: labelWidth)
-            let value = fonts.truncate(bar.value, .trailing, width: PDFStyle.barValue - 8)
+            let value = fonts.truncate(bar.value, .trailing, width: valueLimit)
             let trackY = (lineHeight - PDFStyle.barTrack) / 2
             var marks = label.marks
             marks.append(.rect(CGRect(x: trackX, y: trackY, width: trackWidth, height: PDFStyle.barTrack), PDFStyle.fill,
@@ -396,21 +411,43 @@ struct PDFBlockLayout {
             if !new.isEmpty { slice.gap = PDFStyle.betweenBlocks + 4 }
             new.append(slice)
         }
-        rows(new)
+        rows(new, pairs: false)
     }
 
     private func chart(_ chart: ExportChart, x: CGFloat, width: CGFloat) -> (marks: [PDFMark], height: CGFloat) {
         var marks: [PDFMark] = []
+        let unit = chart.unit ?? ""
+        // Only a short unit rides on the axis numbers; a longer one follows the title, so a label never runs into the next chart.
+        let axisUnit = unit == "%" || unit.count == 1 ? unit : ""
         let title = stack(chart.title, .subsection, x: x, top: 0, width: width)
         marks += title.marks
-        let plotTop = title.height + PDFStyle.chartTitleToPlot
-        let plot = CGRect(x: x + PDFStyle.chartGutter, y: plotTop, width: width - PDFStyle.chartGutter, height: PDFStyle.chartPlot)
+        var titleHeight = title.height
+        if axisUnit.isEmpty, !unit.isEmpty {
+            let lastLine = fonts.wrap(chart.title, .subsection, width: width).last ?? ""
+            let after = x + fonts.width(lastLine, .subsection) + PDFStyle.chartUnitGap
+            let unitWidth = fonts.width(unit, .secondary)
+            let lastBaseline = titleHeight - fonts.lineHeight(.subsection) + fonts.baseline(.subsection)
+            if after + unitWidth <= x + width {
+                marks.append(mark(unit, .secondary, x: after, baseline: lastBaseline))
+            } else {
+                let piece = stack(unit, .secondary, x: x, top: titleHeight, width: width)
+                marks += piece.marks
+                titleHeight += piece.height
+            }
+        }
+
+        let all = chart.points + chart.line
+        let values = all.map(\.value).filter(\.isFinite) + (chart.band.map { [$0.lowerBound, $0.upperBound] } ?? [])
+        let highText = values.max().map { format($0, axisUnit) } ?? ""
+        let lowText = values.min().map { format($0, axisUnit) } ?? ""
+        let gutter = values.isEmpty ? 0 : max(fonts.width(highText, .axis), fonts.width(lowText, .axis)) + PDFStyle.chartAxisToPlot
+
+        let plotTop = titleHeight + PDFStyle.chartTitleToPlot
+        let plot = CGRect(x: x + gutter, y: plotTop, width: width - gutter, height: PDFStyle.chartPlot)
         marks.append(.rect(CGRect(x: plot.minX, y: plot.minY, width: plot.width, height: PDFStyle.rule), PDFStyle.hairline, radius: 0))
         marks.append(.rect(CGRect(x: plot.minX, y: plot.maxY - PDFStyle.rule, width: plot.width, height: PDFStyle.rule),
                            PDFStyle.hairline, radius: 0))
 
-        let all = chart.points + chart.line
-        let values = all.map(\.value).filter(\.isFinite) + (chart.band.map { [$0.lowerBound, $0.upperBound] } ?? [])
         let dates = all.map(\.date)
         var y = plot.maxY
         if let low = values.min(), let high = values.max(), let first = dates.min(), let lastDate = dates.max() {
@@ -438,9 +475,7 @@ struct PDFBlockLayout {
             if line.count > 1 { marks.append(.path(line, PDFStyle.accent, width: PDFStyle.chartLine)) }
 
             let cap = fonts.metrics(.axis).capHeight
-            let highText = format(high, chart.unit)
-            let lowText = format(low, chart.unit)
-            let gutterRight = plot.minX - 6
+            let gutterRight = plot.minX - PDFStyle.chartAxisToPlot
             marks.append(mark(highText, .axis, x: gutterRight - fonts.width(highText, .axis), baseline: inner.minY + cap / 2))
             if span > 0 {
                 marks.append(mark(lowText, .axis, x: gutterRight - fonts.width(lowText, .axis), baseline: inner.maxY + cap / 2))
@@ -462,10 +497,10 @@ struct PDFBlockLayout {
         return (marks, y)
     }
 
-    private func format(_ value: Double, _ unit: String?) -> String {
+    private func format(_ value: Double, _ unit: String) -> String {
         let decimals = abs(value) >= 100 || value.rounded() == value ? 0 : 1
         let number = value.formatted(.number.precision(.fractionLength(decimals)))
-        guard let unit, !unit.isEmpty else { return number }
+        guard !unit.isEmpty else { return number }
         return unit == "%" ? number + unit : number + " " + unit
     }
 
@@ -475,36 +510,44 @@ struct PDFBlockLayout {
 
     private mutating func table(_ table: ExportTable) {
         guard !table.columns.isEmpty else { return }
-        let total = table.columns.map { max($0.weight, 0.01) }.reduce(0, +)
+        let count = table.columns.count
+        let pads = (0..<count).map { (i: Int) -> CGFloat in
+            (i == 0 ? 0 : PDFStyle.tableCellX) + (i == count - 1 ? 0 : PDFStyle.tableCellX)
+        }
+        let widths = columnWidths(table, pads: pads)
         var xs: [CGFloat] = []
-        var widths: [CGFloat] = []
         var x = left
-        for column in table.columns {
-            let w = width * CGFloat(max(column.weight, 0.01) / total)
+        for w in widths {
             xs.append(x)
-            widths.append(w)
             x += w
         }
-        let count = table.columns.count
         func cell(_ i: Int) -> (x: CGFloat, width: CGFloat) {
-            let leading = i == 0 ? 0 : PDFStyle.tableCellX
-            let trailing = i == count - 1 ? 0 : PDFStyle.tableCellX
-            return (xs[i] + leading, widths[i] - leading - trailing)
+            (xs[i] + (i == 0 ? 0 : PDFStyle.tableCellX), widths[i] - pads[i])
         }
 
-        var header = PDFSlice(height: fonts.lineHeight(.tableHeader) + PDFStyle.tableHeaderBelow + PDFStyle.rule)
+        // A header that does not fit wraps, never cut; the headers stand on one baseline at their foot.
+        let titles = table.columns.indices.map { fonts.wrap(table.columns[$0].title, .tableHeader, width: cell($0).width) }
+        let lines = titles.map(\.count).max() ?? 1
+        let cap = fonts.lineHeight(.tableHeader)
+        let pitch = PDFStyle.tableHeaderPitch
+        var header = PDFSlice(height: cap + CGFloat(lines - 1) * pitch + PDFStyle.tableHeaderBelow + PDFStyle.rule)
         for (i, column) in table.columns.enumerated() {
             let c = cell(i)
-            let text = fonts.truncate(column.title, .tableHeader, width: c.width)
-            let tx = column.trailing ? c.x + c.width - fonts.width(text, .tableHeader) : c.x
-            header.marks.append(mark(text, .tableHeader, x: tx, baseline: fonts.baseline(.tableHeader)))
+            for (k, line) in titles[i].enumerated() where !line.isEmpty {
+                let tx = column.trailing ? c.x + c.width - fonts.width(line, .tableHeader) : c.x
+                let baseline = fonts.baseline(.tableHeader) + CGFloat(lines - titles[i].count + k) * pitch
+                header.marks.append(mark(line, .tableHeader, x: tx, baseline: baseline))
+            }
         }
         header.marks.append(.rect(CGRect(x: left, y: header.height - PDFStyle.rule, width: width, height: PDFStyle.rule),
                                   PDFStyle.ink.opacity(0.22), radius: 0))
         let headerIndex = headers.count
         headers.append(header)
 
-        var new = [header]
+        var first = header
+        first.height += PDFStyle.tableHeaderAbove
+        first.marks = header.marks.map { $0.moved(by: 0, PDFStyle.tableHeaderAbove) }
+        var new = [first]
         new[0].breakable = opens
         for (r, row) in table.rows.enumerated() {
             var slice = PDFSlice(height: 0)
@@ -527,6 +570,47 @@ struct PDFBlockLayout {
         }
         append(new, gap: gap(.rows))
         last = .other
+    }
+
+    /// Each column's own width first (its header and cells, up to a share of the page), then the room left by weight.
+    private func columnWidths(_ table: ExportTable, pads: [CGFloat]) -> [CGFloat] {
+        let cap = width * PDFStyle.tableColumnShare
+        var least: [CGFloat] = []
+        var wanted: [CGFloat] = []
+        for (i, column) in table.columns.enumerated() {
+            let cells = table.rows.map { i < $0.count ? fonts.width($0[i].shown(), .tableCell) : 0 }.max() ?? 0
+            let shown = fonts.shown(column.title, .tableHeader)
+            let title = fonts.width(shown, .tableHeader)
+            let word = shown.split(separator: " ").map { fonts.width(String($0), .tableHeader) }.max() ?? 0
+            // One point of slack: a line exactly as wide as its column can break on a rounding error.
+            least.append(min(max(cells, word) + pads[i] + 1, cap))
+            wanted.append(min(max(cells, title) + pads[i] + 1, cap))
+        }
+        let weights = table.columns.map { CGFloat(max($0.weight, 0.01)) }
+        if wanted.reduce(0, +) <= width {
+            let spare = width - wanted.reduce(0, +)
+            let total = weights.reduce(0, +)
+            return wanted.indices.map { wanted[$0] + spare * weights[$0] / total }
+        }
+        if least.reduce(0, +) <= width {
+            // Headers wrap before cells do.
+            let spare = width - least.reduce(0, +)
+            let short = zip(wanted, least).map { $0 - $1 }.reduce(0, +)
+            return least.indices.map { least[$0] + (short > 0 ? spare * (wanted[$0] - least[$0]) / short : 0) }
+        }
+        // Too wide even so: a column narrower than its fair share keeps its width, the others share what is left.
+        var out = least
+        var open = Set(least.indices)
+        var room = width
+        while true {
+            let fair = room / CGFloat(max(open.count, 1))
+            let fits = open.filter { least[$0] <= fair }
+            if fits.isEmpty || fits.count == open.count { break }
+            for i in fits { room -= least[i] }
+            open.subtract(fits)
+        }
+        for i in open { out[i] = room / CGFloat(open.count) }
+        return out
     }
 
     private mutating func card(_ title: String?, _ blocks: [ExportBlock]) {
