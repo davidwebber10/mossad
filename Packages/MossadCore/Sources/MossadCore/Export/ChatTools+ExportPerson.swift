@@ -82,7 +82,7 @@ extension ChatTools {
         var numbers: [ExportBlock] = []
         if !stats.meetings.isEmpty {
             var figures: [ExportTile] = []
-            if stats.totalTalk > 0 { figures.append(ExportTile(Self.duration(stats.totalTalk), isOwner ? "total talk time" : "\(first) talking")) }
+            if stats.totalTalk > 0 { figures.append(ExportTile(Self.personLength(stats.totalTalk), isOwner ? "total talk time" : "\(first) talking")) }
             if let share = stats.averageShare { figures.append(ExportTile(Self.percent(share), "average talk share")) }
             figures.append(ExportTile("\(stats.actionItems.count)", "action items"))
             if let heard = stats.firstHeard { figures.append(ExportTile(heard.formatted(.dateTime.month(.abbreviated).year()), "first heard")) }
@@ -94,10 +94,10 @@ extension ChatTools {
             facts.append(ExportFact("Open tasks for \(first)", "\(r.myCommitments.filter { $0.done == nil }.count)"))
             let bars = [("One to one", r.oneOnOne), ("In groups", r.group)].compactMap { label, b -> ExportBar? in
                 guard let share = b?.share else { return nil }
-                return ExportBar(label, value: "You \(Self.percent(share)) · \(first) \(Self.percent(1 - share))", fraction: share, strong: true)
+                return ExportBar(label, value: Self.percent(share), fraction: share, strong: true)
             }
             numbers += [.subsection("Together"), .facts(facts)]
-            if !bars.isEmpty { numbers.append(.bars(bars)) }
+            if !bars.isEmpty { numbers += [.text("Your talk share", .secondary), .bars(bars)] }
         }
         if !numbers.isEmpty { blocks += [.section("By the numbers")] + numbers }
 
@@ -121,7 +121,7 @@ extension ChatTools {
             let byID = s.id.map { coach.learnings(about: $0, people: coachPeople) } ?? []
             let confirmed = byID.isEmpty && !shared ? coach.learnings(named: name) : byID
             var knowledge: [ExportBlock] = []
-            if !confirmed.isEmpty { knowledge += [.section("What you confirmed"), .list(confirmed.map { ExportItem($0.text) }, .check)] }
+            if !confirmed.isEmpty { knowledge += [.section("What you confirmed"), .list(confirmed.map { ExportItem($0.text) }, .bullet)] }
             if let traits = read?.traits, !traits.isEmpty {
                 knowledge.append(knowledge.isEmpty ? .section("How they think") : .subsection("How they think"))
                 knowledge.append(.list(traits.map { ExportItem($0.statement, detail: Self.personSentence($0.confidenceLine)) }, .bullet))
@@ -133,7 +133,7 @@ extension ChatTools {
         if !list.rows.isEmpty {
             let shown = list.rows.prefix(Self.personMeetingRows)
             var columns = [ExportColumn("Date", weight: 1.3), ExportColumn("Title", weight: 4), ExportColumn("Minutes", trailing: true, weight: 1)]
-            if !isOwner { columns.append(ExportColumn("Spoke or invited", weight: 1.4)) }
+            if !isOwner { columns.append(ExportColumn("Part", weight: 1)) }
             let rows = shown.map { row -> [ExportCell] in
                 var cells: [ExportCell] = [.date(row.start), .text(row.title), Self.personMinutes(row.seconds)]
                 if !isOwner { cells.append(.text(row.part == .spoke ? "Spoke" : "Invited")) }
@@ -184,13 +184,13 @@ extension ChatTools {
         } else {
             tiles.append(ExportTile("\(t.recent)", t.recent == 1 ? "meeting in the last 90 days" : "meetings in the last 90 days"))
         }
-        if t.seconds > 0 { tiles.append(ExportTile(Self.duration(t.seconds), isOwner ? "in meetings" : "time together")) }
+        if t.seconds > 0 { tiles.append(ExportTile(Self.personLength(t.seconds), isOwner ? "in meetings" : "time together")) }
         return tiles
     }
 
     private func personTalk(_ r: PersonRelation, stats: PersonStats, first: String) -> [ExportBlock] {
         var blocks: [ExportBlock] = [.section("How you two talk")]
-        var together = "\(r.calls) \(r.calls == 1 ? "call" : "calls") together, \(Self.duration(r.seconds))"
+        var together = "\(r.calls) \(r.calls == 1 ? "call" : "calls") together, \(Self.personLength(r.seconds))"
         if let gap = r.averageGapDays { together += String(format: ", about every %.0f days", gap) }
         blocks.append(.text(together, .body))
         func rate(_ v: Double?) -> ExportCell { v.map { .text(String(format: "%.1f", $0)) } ?? .empty }
@@ -205,14 +205,13 @@ extension ChatTools {
                                          rows: rows)))
         let weeks = r.weekly.reduce(0) { $0 + $1.calls }
         if weeks > 0 {
-            blocks += [.subsection("How often"),
-                       .charts([ExportChart(title: "Calls a week", caption: "\(weeks) \(weeks == 1 ? "call" : "calls") in the last 26 weeks",
-                                            points: r.weekly.map { ExportPoint($0.start, Double($0.calls)) }, unit: "calls")])]
+            blocks.append(.charts([ExportChart(title: "Calls a week", caption: "\(weeks) \(weeks == 1 ? "call" : "calls") in the last 26 weeks",
+                                               points: r.weekly.map { ExportPoint($0.start, Double($0.calls)) }, unit: "calls")]))
         }
         let byMeeting = Array(stats.meetings.filter { $0.talk > 0 }.prefix(8))
         if let longest = byMeeting.map(\.talk).max() {
             blocks += [.subsection("Talk time by meeting"),
-                       .bars(byMeeting.map { ExportBar("\($0.title), \(shortDay($0.start))", value: Self.duration($0.talk), fraction: $0.talk / longest) })]
+                       .bars(byMeeting.map { ExportBar("\($0.title), \(shortDay($0.start))", value: Self.personLength($0.talk), fraction: $0.talk / longest) })]
         }
         let total = r.value.values.reduce(0, +)
         if total > 0 {
@@ -293,6 +292,12 @@ extension ChatTools {
     }
 
     // MARK: Words
+
+    /// A length as the person page says it: "59 min", "1 h 45 min", and "18 h" with no "0 min" after whole hours.
+    private static func personLength(_ seconds: TimeInterval) -> String {
+        let text = duration(seconds)
+        return text.hasSuffix(" h 0 min") ? String(text.dropLast(" 0 min".count)) : text
+    }
 
     private static func personMinutes(_ seconds: TimeInterval) -> ExportCell { .number((seconds / 60).rounded(), decimals: 0) }
 
