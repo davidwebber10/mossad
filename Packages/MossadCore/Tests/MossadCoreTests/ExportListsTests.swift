@@ -63,7 +63,7 @@ final class ExportListsTests: XCTestCase {
 
     func testTasksPDFHasThePagesGroupsInOrderAndTheFigures() throws {
         try saveTasks(richTasks)
-        let result = try XCTUnwrap(tools().exportTasks(table: false))
+        let result = try XCTUnwrap(tools(bookmarked).exportTasks(table: false))
         XCTAssertEqual(result.name, "Tasks 2026-12-17")
         let doc = try blocks(result)
         XCTAssertEqual(doc.title, "Tasks")
@@ -96,7 +96,7 @@ final class ExportListsTests: XCTestCase {
 
     func testTasksLeaveOutAGroupWithNothing() throws {
         try saveTasks([task("Read the brief", to: "Sam Carter")])
-        let doc = try blocks(tools().exportTasks(table: false))
+        let doc = try blocks(tools(bookmarked).exportTasks(table: false))
         let sections = doc.blocks.compactMap { if case .section(let s) = $0 { s } else { nil } }
         XCTAssertEqual(sections, ["No date"])
         XCTAssertEqual(doc.tiles.map(\.value), ["1", "0", "0"])
@@ -104,7 +104,7 @@ final class ExportListsTests: XCTestCase {
 
     func testTasksCSVHasOneRowEachInThePagesOrder() throws {
         try saveTasks(richTasks)
-        let result = try XCTUnwrap(tools().exportTasks(table: true))
+        let result = try XCTUnwrap(tools(bookmarked).exportTasks(table: true))
         XCTAssertEqual(result.name, "Tasks 2026-12-17")
         let t = try table(result)
         XCTAssertEqual(t.columns.map(\.title), ["Task", "Group", "To", "Meeting", "Said on", "Due", "Done", "Quote"])
@@ -126,6 +126,16 @@ final class ExportListsTests: XCTestCase {
         gone.deleted = true
         try saveTasks([gone])
         XCTAssertNil(tools().exportTasks(table: false))
+    }
+
+    func testTasksOfAMeetingThatIsGoneAreLeftOut() throws {
+        try saveTasks(richTasks)
+        let t = tools(bookmarked, leaving: ["c1"])
+        let rows = try table(t.exportTasks(table: true)).rows
+        XCTAssertEqual(rows.map { $0[0] }, [.text("Write the plan")], "a task of no call stays; one of a meeting that left goes")
+        let doc = try blocks(t.exportTasks(table: false))
+        XCTAssertFalse(doc.allText.contains("Send the forecast"))
+        XCTAssertTrue(doc.allText.contains("Write the plan"))
     }
 
     // MARK: Bookmarks
@@ -220,6 +230,15 @@ final class ExportListsTests: XCTestCase {
         for secret in ["tok-SECRET", "tok-OTHER", "4821", pinned.id, open.id, "http", "1700000000000"] {
             XCTAssertFalse(csv.contains(secret), secret)
         }
+    }
+
+    func testSharesOfAMeetingThatIsGoneAreLeftOut() throws {
+        let kept = MeetingLink(token: "tok-1", callID: "c2", title: "Weekly sync", options: ShareOptions(), created: now)
+        let left = MeetingLink(token: "tok-2", callID: "c1", title: "Budget review", options: ShareOptions(), created: now)
+        let deleted = MeetingLink(token: "tok-3", callID: "c9", title: "Deleted one", options: ShareOptions(), created: now)
+        try saveShares([kept, left, deleted])
+        let t = try table(tools(bookmarked, leaving: ["c1"]).exportShares())
+        XCTAssertEqual(t.rows.map { $0[0] }, [.text("Weekly sync")])
     }
 
     func testNoSharesGiveNothing() throws {

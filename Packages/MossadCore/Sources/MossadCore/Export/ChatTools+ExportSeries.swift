@@ -16,7 +16,8 @@ extension ChatTools {
     }
 
     private var seriesReads: SeriesReads {
-        SeriesReads(commitments: paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.items, owner: ownerIdentity, directory: fullDirectory)
+        SeriesReads(commitments: paths.flatMap { CommitmentBook.peek(in: $0.commitments) }.map { exportShown($0.items) }, owner: ownerIdentity,
+                    directory: fullDirectory)
     }
 
     private func seriesReport(_ s: MeetingSeries, _ reads: SeriesReads) -> SeriesReport {

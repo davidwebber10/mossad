@@ -38,7 +38,7 @@ extension ChatTools {
         let shared = Self.sharedName(name, in: savedPeople)
         let showsRead = !shared && coachPeople.showsRead(of: s.id, shows: personaTraits)
         let coach = shownProfile
-        let commitments = paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.visible ?? []
+        let commitments = exportShown(paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.visible ?? [])
         let list = PersonMeetings(records: records, name: name, isOwner: isOwner, people: filterPeople, now: now)
         let stats = PersonStatistics.compute(records)[name] ?? PersonStats()
         let relation = isOwner ? nil : personRelation(name: name, id: s.id, commitments: commitments)

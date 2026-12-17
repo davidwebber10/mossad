@@ -66,9 +66,9 @@ final class ExportPersonTests: XCTestCase {
         return out
     }
 
-    private func tools(records list: [CallRecord]? = nil, personas: Bool = true, people list2: [Person]? = nil) -> ChatTools {
+    private func tools(records list: [CallRecord]? = nil, personas: Bool = true, people list2: [Person]? = nil, leaving: Set<String>? = nil) -> ChatTools {
         ChatTools(records: list ?? records(), owner: "Avery Webb", paths: paths, people: list2 ?? people, personaTraits: personas,
-                  settings: ToolSettings(), now: now)
+                  settings: ToolSettings(), now: now, leaving: leaving)
     }
 
     private func saveRichData() throws {
@@ -294,6 +294,13 @@ final class ExportPersonTests: XCTestCase {
         // By the name, as the People list opens the one page of that name.
         let byName = try document(tools(people: two).exportPersonProfile("Sam Carter"))
         XCTAssertEqual(byName.blocks.first, .text("Two saved people have this name, so the numbers by name count both.", .note))
+    }
+
+    func testAPromiseOfAMeetingThatIsGoneIsLeftOut() throws {
+        try saveRichData()
+        let d = try document(tools(leaving: ["c0"]).exportPersonProfile("id-sam"))
+        XCTAssertFalse(d.allText.contains("Share the forecast"))
+        XCTAssertTrue(d.allText.contains("Send the slides"))
     }
 
     func testMoreThan200MeetingsGive200RowsAndTheEarlierLine() throws {

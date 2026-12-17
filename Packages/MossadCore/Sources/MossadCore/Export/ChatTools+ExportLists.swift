@@ -6,14 +6,16 @@ extension ChatTools {
     // MARK: Tasks
 
     func exportTasks(table: Bool) -> ExportResult? {
-        guard let paths, let book = CommitmentBook.peek(in: paths.commitments), !book.visible.isEmpty else { return nil }
-        let groups = CommitmentGroup.make(book.visible, now: now)
+        guard let paths, let book = CommitmentBook.peek(in: paths.commitments) else { return nil }
+        let visible = exportShown(book.visible)
+        guard !visible.isEmpty else { return nil }
+        let groups = CommitmentGroup.make(visible, now: now)
         let name = ExportFileName.make("Tasks \(Self.exportFileDay(now))")
         if table { return ExportResult(name: name, content: .table(tasksTable(groups))) }
 
-        let open = book.visible.filter { $0.done == nil }.count
-        let overdue = book.visible.filter { $0.status(now: now) == .overdue }.count
-        let done = book.visible.count - open
+        let open = visible.filter { $0.done == nil }.count
+        let overdue = visible.filter { $0.status(now: now) == .overdue }.count
+        let done = visible.count - open
         var blocks: [ExportBlock] = []
         for group in groups {
             blocks.append(.section(group.kind.title))
@@ -96,7 +98,8 @@ extension ChatTools {
         let url = paths.shares.appendingPathComponent(ShareBook.fileName)
         // Only read: a damaged file stays where it is for the app.
         guard let data = try? Data(contentsOf: url), let book = try? JSONDecoder.callRecord.decode(ShareBook.self, from: data) else { return nil }
-        let rows = ShareRows.make(links: book.links, remote: nil, now: now)
+        let ids = exportCallIDs
+        let rows = ShareRows.make(links: book.links.filter { ids.contains($0.callID) }, remote: nil, now: now)
         guard !rows.isEmpty else { return nil }
         let starts = Dictionary(records.map { ($0.id, $0.start) }, uniquingKeysWith: { a, _ in a })
         let columns = ["Meeting", "Meeting date", "Created", "Expires", "Expiry", "Has a PIN", "Shows"].map { ExportColumn($0) }
@@ -117,6 +120,15 @@ extension ChatTools {
     }
 
     // MARK: Shared
+
+    /// The meetings an export may name. A task or a share of any other call (in a Delete, or moved to another
+    /// profile) is not on its page; a task said in no meeting stays.
+    var exportCallIDs: Set<String> { Set(records.map(\.id)) }
+
+    func exportShown(_ tasks: [Commitment]) -> [Commitment] {
+        let ids = exportCallIDs
+        return tasks.filter { $0.callID.map(ids.contains) ?? true }
+    }
 
     /// "2026-12-17", the day of a file's name.
     static func exportFileDay(_ date: Date) -> String {
