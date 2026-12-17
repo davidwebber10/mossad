@@ -229,6 +229,7 @@ struct PDFBlockLayout {
     }
 
     private mutating func list(_ items: [ExportItem], _ marker: ExportMarker) {
+        guard !items.isEmpty else { return }
         var new: [PDFSlice] = []
         let body = fonts.baseline(.body)
         let textX = left + PDFStyle.markerColumn
@@ -614,6 +615,8 @@ struct PDFBlockLayout {
     }
 
     private mutating func card(_ title: String?, _ blocks: [ExportBlock]) {
+        // A card with nothing inside is no card: its title alone would stand over nothing.
+        guard !blocks.isEmpty else { return }
         let outer = (left, width, last)
         cardGap = gap(.rows)
         let opening = opens

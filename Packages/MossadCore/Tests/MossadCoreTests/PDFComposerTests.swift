@@ -63,6 +63,19 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertTrue(text.contains("1/1"))
     }
 
+    func testEveryBlockOnEmptyInputDrawsNothing() {
+        let empty: [ExportBlock] = [.list([], .bullet), .list([], .check), .facts([]), .tiles([]), .tags([]), .bars([]), .charts([]),
+                                    .transcript([]), .card(title: nil, blocks: []), .card(title: "The coach’s read", blocks: []),
+                                    .table(ExportTable(columns: [], rows: [[.text("orphan")]])), .table(ExportTable(columns: [], rows: []))]
+        let bare = squeezed(pdfText(PDFComposer.data(document([]), page: .a4)))
+        for block in empty {
+            let data = PDFComposer.data(document([block]), page: .a4)
+            XCTAssertEqual(PDFComposer.pageCount(data), 1, "\(block)")
+            XCTAssertEqual(squeezed(pdfText(data)), bare, "\(block)")
+        }
+        XCTAssertEqual(squeezed(pdfText(PDFComposer.data(document(empty), page: .a4))), bare)
+    }
+
     // MARK: Pages
 
     func testManyParagraphsGiveManyPagesAndTheFooterSaysTheTotal() {
