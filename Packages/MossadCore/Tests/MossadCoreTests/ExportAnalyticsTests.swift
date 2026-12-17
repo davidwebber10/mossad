@@ -149,6 +149,12 @@ final class ExportAnalyticsTests: XCTestCase {
         let empty = DateInterval(start: now.addingTimeInterval(-50 * 86_400), end: now.addingTimeInterval(-40 * 86_400))
         XCTAssertNil(t.export(ExportRequest(kind: .analyticsReport, period: empty)))
         XCTAssertNil(t.export(ExportRequest(kind: .analyticsMeetings, period: empty)))
+
+        var silent = meeting("silent", daysAgo: 2)
+        silent.utterances = []
+        let quiet = try document(tools([silent]).export(ExportRequest(kind: .analyticsReport)))
+        XCTAssertFalse(quiet.tiles.contains { $0.label == "Your talk share" }, "a share that is not known is left out")
+        XCTAssertFalse(quiet.allText.contains { $0.contains("–") }, "never a dash for a value that is not known")
     }
 
     // MARK: The meetings

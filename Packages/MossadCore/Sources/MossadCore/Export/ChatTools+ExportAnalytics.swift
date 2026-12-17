@@ -44,13 +44,15 @@ extension ChatTools {
         let weeks = max(1, (r.interval.duration / 86_400).rounded() / 7)
         let c = r.communication
         let shares = [c.oneOnOneShare.map { "1:1 \(Self.percent($0))" }, c.groupShare.map { "groups \(Self.percent($0))" }].compactMap { $0 }
-        return [
+        var tiles = [
             ExportTile(Self.hours(r.callSeconds), "Time in calls", note: "\(Self.hours(r.callSeconds / weeks)) a week"),
             ExportTile("\(r.calls)", "Calls", note: "\(Int((Double(r.calls) / weeks).rounded())) a week"),
             ExportTile(Self.percent(Double(r.scheduled.calls) / Double(r.calls)), "Scheduled",
                        note: "\(Self.percent(r.scheduled.seconds / max(r.callSeconds, 1))) of call time"),
-            ExportTile(r.talkShare.map(Self.percent) ?? "–", "Your talk share", note: shares.isEmpty ? nil : shares.joined(separator: " · ")),
         ]
+        // A share that is not known is left out, never shown as a dash.
+        if let share = r.talkShare { tiles.append(ExportTile(Self.percent(share), "Your talk share", note: shares.isEmpty ? nil : shares.joined(separator: " · "))) }
+        return tiles
     }
 
     private func yourTime(_ r: AnalyticsReport) -> [ExportBlock] {
@@ -58,8 +60,13 @@ extension ChatTools {
         if let finding = AnalyticsFindings.scheduled(r) { blocks.append(.text(finding, .body)) }
         blocks.append(.facts([ExportFact("Calls", "\(r.scheduled.calls) scheduled of \(r.calls)"),
                               ExportFact("Time", "\(Self.hours(r.scheduled.seconds)) of \(Self.hours(r.callSeconds))")]))
-        func average(_ s: AnalyticsReport.Slice) -> String { s.calls > 0 ? Self.hours(s.seconds / Double(s.calls)) : "–" }
-        blocks.append(.text("Scheduled calls average \(average(r.scheduled)); unscheduled \(average(r.unscheduled)).", .secondary))
+        func average(_ s: AnalyticsReport.Slice) -> String? { s.calls > 0 ? Self.hours(s.seconds / Double(s.calls)) : nil }
+        switch (average(r.scheduled), average(r.unscheduled)) {
+        case let (a?, b?): blocks.append(.text("Scheduled calls average \(a); unscheduled \(b).", .secondary))
+        case let (a?, nil): blocks.append(.text("Scheduled calls average \(a).", .secondary))
+        case let (nil, b?): blocks.append(.text("Unscheduled calls average \(b).", .secondary))
+        case (nil, nil): break
+        }
         return blocks
     }
 
