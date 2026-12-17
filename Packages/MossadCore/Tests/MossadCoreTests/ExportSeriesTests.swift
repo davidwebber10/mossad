@@ -110,9 +110,25 @@ final class ExportSeriesTests: XCTestCase {
         XCTAssertEqual(history.rows.first?.first, .date(now.addingTimeInterval(-7 * 86_400)), "newest first, as the tab")
 
         let bars = d.blocks.compactMap { b -> [ExportBar]? in if case .bars(let b) = b { b } else { nil } }.flatMap { $0 }
-        XCTAssertTrue(bars.contains { $0.label.hasPrefix("Sam Carter") && $0.value.contains("6 of 6") }, "\(bars)")
+        XCTAssertTrue(bars.contains { $0.label == "Sam Carter" && $0.value == "6 of 6" }, "a short value: \(bars)")
+        XCTAssertFalse(bars.contains { $0.value.contains("·") }, "the talk share is not in the came bar: \(bars)")
         XCTAssertFalse(d.allText.contains { $0.contains("meet.google.com") }, "no link")
         ExportSamples.write(try XCTUnwrap(result), "series-report-small.pdf")
+    }
+
+    func testTheSkippedLineNeverNamesTheApp() throws {
+        for records in [weekly(6), weekly(6).filter { $0.id != "w3" }] {
+            let t = tools(records)
+            let d = try document(t.export(ExportRequest(kind: .seriesReport, item: try seriesID(t))))
+            let facts = d.blocks.compactMap { if case .facts(let f) = $0 { f } else { nil } }.flatMap { $0 }
+            let skipped = try XCTUnwrap(facts.first { $0.label == "Skipped" }, "\(facts)")
+            XCTAssertFalse(skipped.value.contains("Mossad"), skipped.value)
+            XCTAssertFalse(d.allText.contains { $0.contains("Mossad") })
+        }
+        let t = tools()
+        let d = try document(t.export(ExportRequest(kind: .seriesReport, item: try seriesID(t))))
+        let facts = d.blocks.compactMap { if case .facts(let f) = $0 { f } else { nil } }.flatMap { $0 }
+        XCTAssertTrue(facts.contains { $0.value.hasPrefix("Every meeting was recorded (") }, "\(facts)")
     }
 
     func testTheNextDateComesOnlyFromTheCalendarSnapshot() throws {

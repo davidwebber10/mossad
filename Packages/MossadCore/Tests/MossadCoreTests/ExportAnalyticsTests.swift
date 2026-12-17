@@ -108,7 +108,8 @@ final class ExportAnalyticsTests: XCTestCase {
         let bars = d.blocks.compactMap { if case .bars(let b) = $0 { b } else { nil } }.flatMap { $0 }
         XCTAssertTrue(bars.contains { $0.label == "Budget" }, "topics as bars")
         let people = try XCTUnwrap(d.blocks.compactMap { if case .table(let t) = $0 { t } else { nil } }.first)
-        XCTAssertEqual(people.columns.first?.title, "Name")
+        XCTAssertEqual(people.columns.map(\.title), ["Name", "Calls", "Time", "Share of time", "Talk balance", "Last met"])
+        XCTAssertTrue(people.columns.allSatisfy { $0.title.count <= 13 }, "short headers, so none is cut")
         XCTAssertTrue(people.rows.contains { $0.first == .text("Sam Carter") })
         XCTAssertFalse(d.allText.contains { $0.localizedCaseInsensitiveContains("mossad") }, "no app name")
     }
