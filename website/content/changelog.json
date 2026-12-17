@@ -5,7 +5,7 @@
       "version": "2.32.0",
       "date": "2026-12-17",
       "notes": [
-        "Export. Every page has an Export group in its More menu (the three dots at the top right) and in the File menu. A person's page becomes a designed PDF profile to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks. A meeting (with or without its transcript), its analytics, the prep for an upcoming meeting, a recurring series, your tasks, your bookmarks, the Analytics page, the weekly review, your goals, and a chat also become PDFs. Lists export as CSV for Excel, Numbers, or Google Sheets: meetings, people, a transcript, action items, tasks, bookmarks, recurring meetings, and shares. The file goes where you save it, and nothing leaves your Mac."
+        "Export. Every page has an Export group in its More menu (the three dots at the top right) and in the File menu. A person's page becomes a designed PDF profile to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks. A meeting (with or without its transcript), its analytics, the prep for an upcoming meeting, a recurring series, your tasks, your bookmarks, the Analytics page, the weekly review, your goals, and a chat also become PDFs. Lists export as CSV for Excel, Numbers, or Google Sheets: meetings, people, a transcript, action items, tasks, bookmarks, recurring meetings, and shares. The file goes only where you save it."
       ]
     },
     {

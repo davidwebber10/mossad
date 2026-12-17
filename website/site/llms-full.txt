@@ -177,7 +177,7 @@ Find any meeting, prepare for the next one, and keep the moments that matter.
   - One Export group in the More menu of every page, and in the File menu
   - A meeting with or without its transcript
   - The meeting PDF holds nothing from the coach
-  - Nothing leaves your Mac: the file goes where you save it
+  - The file goes only where you save it
 
 ### Analytics
 
