@@ -13,7 +13,7 @@ extension ChatTools {
         let reviews = Dictionary(uniqueKeysWithValues: records.filter { interval.contains($0.start) }.compactMap { r in
             paths.flatMap { CoachReview.load(in: $0.callDirectory(r.id)) }.map { (r.id, $0) }
         })
-        let commitments = paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.visible ?? []
+        let commitments = exportShown(paths.flatMap { CommitmentBook.peek(in: $0.commitments) }?.visible ?? [])
         return AnalyticsReport(records: records, usage: usage, owner: owner, interval: interval, reviews: reviews, commitments: commitments)
     }
 
