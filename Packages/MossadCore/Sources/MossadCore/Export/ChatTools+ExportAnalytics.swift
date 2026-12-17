@@ -108,7 +108,7 @@ extension ChatTools {
                     together > 0 ? .text("You \(Self.percent(p.mySpeech / together))") : .empty, p.lastMet.map { .date($0) } ?? .empty]
         }
         let table = ExportTable(columns: [ExportColumn("Name", weight: 2.2), ExportColumn("Calls", trailing: true), ExportColumn("Time", trailing: true),
-                                          ExportColumn("Of your time", trailing: true), ExportColumn("Talk balance", trailing: true),
+                                          ExportColumn("Share of time", trailing: true), ExportColumn("Talk balance", trailing: true),
                                           ExportColumn("Last met", trailing: true, weight: 1.3)], rows: rows)
         var blocks: [ExportBlock] = [.section("Who you meet with")]
         if let finding = AnalyticsFindings.people(r) { blocks.append(.text(finding, .lead)) }

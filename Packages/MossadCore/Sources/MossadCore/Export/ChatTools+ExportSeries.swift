@@ -92,10 +92,12 @@ extension ChatTools {
             case .droppedOff: " · Dropped off"
             case .steady: ""
             }
-            let value = "came \(a.came) of \(a.of)" + (a.share.map { " · talks \(Self.percent($0))" } ?? "")
-            return ExportBar(a.name + trend, value: value, fraction: a.of > 0 ? Double(a.came) / Double(a.of) : 0)
+            return ExportBar(a.name + trend, value: "\(a.came) of \(a.of)", fraction: a.of > 0 ? Double(a.came) / Double(a.of) : 0)
         }
         var blocks: [ExportBlock] = [.section("People"), .subsection("Who comes"), .bars(bars)]
+        // Each person's usual part of the talk, as the tab's "Talks" column; a share that is not known is left out.
+        let talks = r.attendees.compactMap { a in a.share.map { ExportBar(a.name, value: Self.percent($0), fraction: $0) } }
+        if !talks.isEmpty { blocks += [.subsection("Their part of the talk"), .bars(talks)] }
         if let who = r.talksMost {
             blocks += [.subsection("Talks most"), .text(who == "You" ? "You talk most in this series" + (r.ownerShare.map { ", \(Self.percent($0)) of the time." } ?? ".")
                                                          : "\(who) talks most in this series.", .body)]
@@ -122,8 +124,16 @@ extension ChatTools {
         if r.planned > 0 {
             facts.append(ExportFact("Start", "Started 5 min or more late \(r.startedLate) of \(r.planned) times; ran 5 min or more over \(r.ranOver) of \(r.planned) times."))
         }
-        if let gaps = r.gaps, let line = s.schedule.skippedText(gaps: gaps) { facts.append(ExportFact("Skipped", line)) }
+        if let gaps = r.gaps, let line = s.schedule.skippedText(gaps: gaps) { facts.append(ExportFact("Skipped", Self.withoutAppName(line))) }
         return [.section("Stats"), .facts(facts)]
+    }
+
+    /// The page's "Skipped" line names the app; a PDF never does, as it may be handed to someone. Only the words
+    /// that name it change.
+    private static func withoutAppName(_ line: String) -> String {
+        line.replacingOccurrences(of: "Mossad recorded every meeting", with: "Every meeting was recorded")
+            .replacingOccurrences(of: "Mossad cannot tell a cancelled meeting from one it did not record.",
+                                  with: "A cancelled meeting and one that was not recorded look the same.")
     }
 
     private func openBlocks(_ r: SeriesReport) -> [ExportBlock] {
