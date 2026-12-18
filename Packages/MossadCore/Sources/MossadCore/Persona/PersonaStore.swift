@@ -95,6 +95,8 @@ public struct PersonaStore: Sendable {
         // One archetype: the person's own, else the newest of the records they took in, by the id of now.
         let own = files.first { $0.person == out.person }?.archetype
         out.archetype = (own ?? files.compactMap(\.archetype).max { $0.written < $1.written })?.rekeyed(to: out.person)
+        // One portrait, by the same rule. Its moments are pointers to lines, with no person id.
+        out.portrait = files.first { $0.person == out.person }?.portrait ?? files.compactMap(\.portrait).max { $0.written < $1.written }
         return out
     }
 
@@ -127,14 +129,17 @@ public struct PersonaStore: Sendable {
         }
     }
 
-    /// A deleted meeting: its evidence goes from each file, and the ledger forgets it.
+    /// A deleted meeting: its evidence goes from each file, with its moments in each portrait, and the ledger
+    /// forgets it. A portrait that only loses a proof keeps the file's date: that dates the evidence.
     @discardableResult
     public func forget(callID: String, at date: Date = Date()) -> Int {
         var changed = 0
         Self.changing {
-            for var p in all() where p.calls.contains(callID) {
-                p.replace(callID: callID, with: [], at: date)
-                if (try? save(p)) != nil { changed += 1 }
+            for var p in all() {
+                let hadEvidence = p.calls.contains(callID)
+                if hadEvidence { p.replace(callID: callID, with: [], at: date) }
+                let hadMoments = p.portrait?.forget(callID: callID) ?? false
+                if hadEvidence || hadMoments, (try? save(p)) != nil { changed += 1 }
             }
         }
         var ledger = PersonaLedger.load(from: directory)

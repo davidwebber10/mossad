@@ -127,6 +127,9 @@ extension PersonReadEvidence {
     struct Renames {
         let name: String
         let context: Context
+        /// The subject is the owner (`OwnerPortraitWriter`): the owner's name is the subject's alone, so the owner's
+        /// first name has one handle and is replaced too.
+        var ofOwner = false
 
         /// `others`: the handle of each other voice of the call. Only the names that the call's words hold.
         func list(_ r: CallRecord, keys: Set<String>, others: [String: String] = [:]) -> [(String, String)] {
@@ -134,7 +137,8 @@ extension PersonReadEvidence {
             if !name.isEmpty { mine.insert(name) }
             var out: [(String, String)] = []
             for one in mine.sorted() {
-                out += PersonaExtractor.renames(r, speakers: [PersonaExtractor.Speaker(person: "", name: one, handle: "P1", keys: keys)], owner: context.owner)
+                out += PersonaExtractor.renames(r, speakers: [PersonaExtractor.Speaker(person: "", name: one, handle: ofOwner ? "Owner" : "P1", keys: keys)],
+                                                owner: ofOwner ? "" : context.owner)
             }
             let have = Set(out.map { $0.0.lowercased() })
             for other in context.names where other.contains(" ") && !have.contains(other.lowercased()) && !mine.contains(other) { out.append((other, "Other")) }

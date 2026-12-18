@@ -2,7 +2,8 @@ import MossadCore
 import SwiftUI
 
 /// "How Sam works": the archetype with its symbol, its line, the habits behind it, and what works and what does
-/// not. A chip opens the Knowledge tab at its habit. The owner can call it not right or give it a name.
+/// not. A chip of a counted habit opens the Knowledge tab at it; a chip from the person's read opens its moment,
+/// and is plain text with none. The owner can call it not right or give it a name.
 struct PersonArchetypeCard: View {
     let archetype: PersonaArchetype
     let chips: [PersonPageData.Chip]
@@ -10,6 +11,7 @@ struct PersonArchetypeCard: View {
     let first: String
     /// Opens the Knowledge tab, at a trait when it has one.
     let openKnowledge: (String?) -> Void
+    let openMoment: (URL) -> Void
     let act: (PersonPageEdit) -> Void
 
     @State private var renaming = false
@@ -68,20 +70,15 @@ struct PersonArchetypeCard: View {
             if !chips.isEmpty {
                 FlowLayout(spacing: Space.s) {
                     ForEach(chips) { chip in
-                        Button { openKnowledge(chip.id) } label: {
-                            HStack(spacing: Space.xs) {
-                                Text(chip.words).foregroundStyle(Palette.ink)
-                                Text(chip.callsText).foregroundStyle(Palette.secondary).monospacedDigit()
-                            }
-                            .font(.system(size: Rhythm.secondarySize))
-                            .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
-                            .background(Palette.fill, in: Capsule())
-                            .contentShape(Capsule())
+                        if let open = open(chip) {
+                            Button(action: open) { chipLabel(chip) }
+                                .buttonStyle(.plain)
+                                .help(chip.link == nil ? "See the moments behind this habit" : "Open the moment behind this")
+                                .accessibilityLabel(spoken(chip))
+                                .accessibilityHint(chip.link == nil ? "Opens Knowledge at this habit" : "Opens the moment behind this")
+                        } else {
+                            chipLabel(chip).accessibilityElement(children: .ignore).accessibilityLabel(spoken(chip))
                         }
-                        .buttonStyle(.plain)
-                        .help("See the moments behind this habit")
-                        .accessibilityLabel("\(chip.words), \(chip.callsText)")
-                        .accessibilityHint("Opens Knowledge at this habit")
                     }
                 }
                 .padding(.top, Space.xs)
@@ -90,15 +87,41 @@ struct PersonArchetypeCard: View {
         }
     }
 
-    /// "From 14 calls. See the moments · Not right · Rename…"
+    /// A counted habit opens the Knowledge tab; a chip from the read opens its moment, when it has one.
+    private func open(_ chip: PersonPageData.Chip) -> (() -> Void)? {
+        if let link = chip.link { return { openMoment(link) } }
+        return chip.calls == nil ? nil : { openKnowledge(chip.id) }
+    }
+
+    private func spoken(_ chip: PersonPageData.Chip) -> String {
+        chip.callsText.map { "\(chip.words), \($0)" } ?? chip.words
+    }
+
+    private func chipLabel(_ chip: PersonPageData.Chip) -> some View {
+        HStack(spacing: Space.xs) {
+            Text(chip.words).foregroundStyle(Palette.ink)
+            if let calls = chip.callsText {
+                Text(calls).foregroundStyle(Palette.secondary).monospacedDigit()
+            }
+        }
+        .font(.system(size: Rhythm.secondarySize))
+        .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+        .background(Palette.fill, in: Capsule())
+        .contentShape(Capsule())
+    }
+
+    /// "From 14 calls. See the moments · Not right · Rename…" The moments of an archetype from the read are the
+    /// read's own, under the card: it has no "See the moments".
     private var actions: some View {
         FlowLayout(spacing: Space.s) {
             if let from = PersonPageWords.fromCalls(calls) {
                 Text(from).font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary)
             }
-            Button("See the moments") { openKnowledge(nil) }
-                .buttonStyle(Self.quiet)
-                .help("What Mossad saw in the calls with \(first)")
+            if !archetype.fromRead {
+                Button("See the moments") { openKnowledge(nil) }
+                    .buttonStyle(Self.quiet)
+                    .help("What Mossad saw in the calls with \(first)")
+            }
             Button("Not right") { act(.archetypeRefused) }
                 .buttonStyle(Self.quiet)
                 .help("This does not fit \(first). Mossad takes it away and never uses this name for \(first) again. You can undo it for a few seconds, while this page is open.")

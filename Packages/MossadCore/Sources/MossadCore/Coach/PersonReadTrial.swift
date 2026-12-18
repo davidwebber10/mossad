@@ -177,7 +177,7 @@ public enum PersonReadTrial {
     }
 
     static let usage = "Usage: Mossad --read-trial \"<person name or id>\" | --read-trial --people \"<a>,<b>\" | --read-trial --all [--limit N] "
-        + "[--model <id or alias>] [--estimate-only] [--profile <id>]"
+        + "[--model <id or alias>] [--estimate-only] [--profile <id>]\n" + PersonPortraitTrial.usage
 
     /// One typed person: the id, or the line that says why there is none.
     static func find(_ typed: String, context: PersonReadEvidence.Context) -> (id: String?, line: String?) {
@@ -204,6 +204,10 @@ public enum PersonReadTrial {
             return 1
         }
         guard let flag = args.firstIndex(of: "--read-trial") else { return 1 }
+        // The portrait's trial reads the saved read and writes none.
+        if PersonPortraitTrial.wants(args) {
+            return await PersonPortraitTrial.command(args, paths: paths, owner: owner, plan: plan, makeModel: makeModel, isLive: isLive, usageFolder: usageFolder, now: now, say: say)
+        }
         let all = args.contains("--all")
         let list = args.firstIndex(of: "--people").map { i in
             (args.indices.contains(i + 1) && !args[i + 1].hasPrefix("--") ? args[i + 1] : "").split(separator: ",").compactMap { String($0).trimmingCharacters(in: .whitespaces).nonBlank }

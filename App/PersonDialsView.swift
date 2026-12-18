@@ -2,20 +2,27 @@ import MossadCore
 import SwiftUI
 
 /// "Style": six pairs of opposites, each a track with the person's dot and the owner's ring. The side the person
-/// leans to is in bold. A track with no dot is not known yet. The dot opens the Knowledge tab at its trait.
+/// leans to is in bold. A track with no dot is not known yet. A dot from the person's read opens the moment it
+/// stands on; a counted dot opens the Knowledge tab at its trait; a dot with neither is no button.
 struct PersonDialsView: View {
     let dials: [PersonaDial]
     let first: String
     let openKnowledge: (String?) -> Void
+    let openMoment: (URL) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Rhythm.rowGap) {
             ForEach(dials) { dial in
-                PersonDialRow(dial: dial, first: first, open: dial.traitID.map { id in { openKnowledge(id) } })
+                PersonDialRow(dial: dial, first: first, open: open(dial), opensMoment: dial.link != nil)
             }
             legend.padding(.top, Space.xs)
         }
         .frame(maxWidth: Rhythm.measure, alignment: .leading)
+    }
+
+    private func open(_ dial: PersonaDial) -> (() -> Void)? {
+        if let link = dial.link { return { openMoment(link) } }
+        return dial.traitID.map { id in { openKnowledge(id) } }
     }
 
     private var legend: some View {
@@ -43,8 +50,10 @@ struct PersonDialsView: View {
 private struct PersonDialRow: View {
     let dial: PersonaDial
     let first: String
-    /// Opens the trait under the dot; nil for a track with no dot.
+    /// Opens what the dot stands on; nil for a track with no dot and for a dot with nothing to open.
     let open: (() -> Void)?
+    /// The dot opens a moment of a call, not a habit of the Knowledge tab.
+    var opensMoment = false
 
     static let dot: CGFloat = 16
     static let ring: CGFloat = 14
@@ -75,7 +84,7 @@ private struct PersonDialRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PersonPageWords.dial(dial, first: first))
         .accessibilityAddTraits(open == nil ? [] : .isButton)
-        .accessibilityHint(open == nil ? "" : "Opens Knowledge at this habit")
+        .accessibilityHint(open == nil ? "" : opensMoment ? "Opens the moment behind this" : "Opens Knowledge at this habit")
         .accessibilityAction { open?() }
     }
 
@@ -112,7 +121,7 @@ private struct PersonDialRow: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(open == nil)
-                    .help(optional: open == nil ? nil : "See the moments behind this")
+                    .help(optional: open == nil ? nil : opensMoment ? "Open the moment behind this" : "See the moments behind this")
                     .position(x: x(person), y: middle)
                 }
             }
