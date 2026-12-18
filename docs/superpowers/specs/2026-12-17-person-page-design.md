@@ -178,8 +178,8 @@ Rules:
   group; it deletes nothing. A person with "Keep a read" off has none.
 - It is in no export, no MCP read, no digest, no sync, no shared payload, and no chat tool. The app's own chat does
   not read it in this version.
-- Storage: `~/Mossad/Coach/people/<id>.smalltalk.json` (this Mac only, mode 0600, a `version`; a newer file is
-  read and never saved).
+- Storage: `~/Mossad/Coach/smalltalk/<id>.json` (this Mac only, mode 0600, a `version`; a newer file is read
+  and never saved). Its own folder, so nothing that lists the persona files reads one.
 
 ### 6. Signature phrases
 
@@ -242,7 +242,7 @@ true) does not count.
 | Signature phrases | After one count of the records, in the background. |
 | Archetype, Superpower, Kryptonite | After one request for each person who has enough shown traits: no call is read again. These run in the usual persona run, 5 people for a run as the sentences do, so a large People list fills over some runs. |
 | The owner's rings and the sentences of "You and them" | After the older calls are read again (prompt version 2). |
-| Small talk | New calls from the update on. Older calls: only the last 90 days. |
+| Small talk | New calls from the update on. Older calls: only the last 90 days, by itself, under a hard cap of $1. |
 
 The read of older calls uses the mechanism of the first fill (`PersonaBacklog`, `PersonaFill`): the estimate in
 Settings › Coach with the model's price, the owner's yes, a cap, never during a call, 10 calls for a run. The new
