@@ -178,7 +178,10 @@ Rules:
 - A fact goes when its meeting is deleted or moves to another profile (`CallForget`'s coach step and the persona
   store's `forget(callID:)` take it, as they take the evidence), and when the person is deleted.
 - A switch in Coach › Settings, "Remember small talk", on by default. Off sends no such request and hides the
-  group; it deletes nothing. A person with "Keep a read" off has none.
+  group; it deletes nothing. A person with "Keep a read" off has none. The group and the "Ask about" prompts
+  follow the reads: with the reads or the coach off they do not show, on the page and in the PDF.
+- After the step, the file of an id that is no live person is removed, only when the people file reads and is
+  not empty.
 - It is in the profile PDF (the owner's word) and nowhere else: no MCP read, no digest, no sync, no shared payload,
   and no chat tool. The app's own chat does not read it in this version.
 - Storage: `~/Mossad/Coach/smalltalk/<id>.json` (this Mac only, mode 0600, a `version`; a newer file is read
@@ -332,8 +335,11 @@ the insight it rests on.
 The reply has room for 64,000 tokens with its thinking (`PersonReadWriter.outputLimit`; every other request keeps
 16,000), and on Anthropic such a request is streamed, as Anthropic's "Long requests" asks for a large `max_tokens`.
 A usual reply is about 12,000 tokens. A reply that is still cut off is asked for once more, with the same pack and
-one more part that says the last answer was too long and asks for at most 3 points for a section. A second cut-off
-is the person's failure: the person is tried again after 20 hours, and the log has the usage of both tries.
+one more part that says the last answer was too long and asks for at most 3 points for a section. That second try
+is sent only when what is already spent and one more full request (the pack with 32,000 tokens for the answer) fit
+in the cap; else, and after a second cut-off, it is the person's failure: the person is tried again after 20
+hours, and the log has the usage of both tries, also of a stream that ended with an error. After 3 failures one
+after the other the person waits for 3 more calls.
 
 The prompt carries the whole standard, and says plainly that nothing checks the writer's judgment after it: what
 it writes is what the owner reads. Its list "test each sentence" has what the judge asked: the platitude, the
@@ -348,7 +354,8 @@ What code still does is verification, never a grade, and none of it is an opinio
 - A point with a word of the privacy list (health, a clinical word, family, religion, origin, gender, age,
   politics, a type) is not shown.
 - "P1" becomes the first name and "the Owner" becomes "you". A point with the name of another saved person is
-  not shown.
+  not shown, also when the name is the first word of a sentence. A name that is also a word a sentence can start
+  with ("Will", "Mark", "May") counts only inside a sentence.
 - An advice point whose insight is not in the answer, or is not shown, is not shown.
 - A point that has 70% of the content words of a sentence the owner marked "Not right" is not shown: the owner's
   own word, not a grade.
@@ -365,6 +372,14 @@ the page and Settings can say "4 of 13 people done". The rewrites of any 30 days
 and the cap of the first round's yes. The cost is logged with the coach's cost, and Settings > Coach shows the
 estimate of the first round before it starts, with the owner's yes, as the first persona fill did. The estimate is
 an upper bound from each person's real pack: its characters at 2.6 for a token, and 16,000 tokens for the answer.
+The test before a person's request asks for room for 32,000, and the yes gives at least the estimate with that
+room. The yes is saved only for the model and the amount that its button showed; a higher estimate of now, or
+another model, prices the row again and saves nothing. A yes during a call is kept and checked when the call
+ends. A model whose price is not known (also a Claude id with no row in the price table) gets a yes with no
+dollars, and the round is limited by its count of people. The round is not done while a person whose request
+failed has no read: the row stays and says that the coach tries again. Before each person and before each save
+the run reads the people and the meetings again: a person who went away or keeps no read is passed over, a call
+that is gone leaves the pack, and a read of a person or from a meeting that went during the request is not saved.
 
 #### The owner's hand
 
