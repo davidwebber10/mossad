@@ -84,9 +84,6 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
     /// Nothing to show: never written, refused by the check, or emptied by the owner's "Not right".
     public var isEmpty: Bool { name.nonBlank == nil || line.nonBlank == nil }
 
-    /// Every trait id it stands on: the chips and the two tiles.
-    var standsOn: Set<String> { Set(traits + [superpowerTrait, kryptoniteTrait].compactMap { $0 }) }
-
     // MARK: Who has one, and when it is written
 
     /// At least 2 shown or confirmed traits in 2 different dimensions.
@@ -110,21 +107,19 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
     }
 
     /// A name is not a mood: written when there is none yet, and again only when the basis changed. Never over the
-    /// owner's own name. With the same basis: not after two "Not right" in a row, not after an answer the word check
-    /// refused; again after one "Not right", and when a trait it stands on no longer shows (the owner's "never" to a
-    /// trait must not leave a tile that rests on it).
+    /// owner's own name. With the same basis only the owner's one "Not right" asks again: not two in a row, and not
+    /// an answer that the word check refused.
     public static func needsWrite(current: PersonaArchetype?, traits: [PersonaTrait]) -> Bool {
         guard eligible(traits: traits) else { return false }
         guard let a = current else { return true }
         if a.ownerNamed { return false }
         if Set(a.basis) != Set(basis(of: traits)) { return true }
-        if a.refusals >= maxRefusals || a.refused != nil { return false }
-        if a.isEmpty { return true }
-        return !a.standsOn.isSubset(of: Set(traits.filter(\.isShown).map(\.id)))
+        return a.isEmpty && a.refusals < maxRefusals && a.refused == nil
     }
 
     /// The archetype as the pages show it, or nil: not eligible, nothing written, or refused twice. The chips are
-    /// the stored trait ids that are still shown traits, and a tile whose trait no longer shows is empty.
+    /// the stored trait ids that are still shown traits. A tile whose trait no longer shows is empty: the owner's
+    /// "never" to a habit must not leave a tile that rests on it.
     public static func shown(_ persona: Persona, traits: [PersonaTrait]) -> PersonaArchetype? {
         guard eligible(traits: traits), var a = persona.archetype, !a.isEmpty, a.refusals < maxRefusals else { return nil }
         let shown = Set(traits.filter(\.isShown).map(\.id))

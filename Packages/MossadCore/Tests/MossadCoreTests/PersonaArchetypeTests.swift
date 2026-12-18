@@ -168,7 +168,7 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertTrue(PersonaArchetype.needsWrite(current: refused, traits: changed))
     }
 
-    func testAnArchetypeThatStandsOnATraitThatNoLongerShowsIsWrittenAgain() {
+    func testATileWhoseTraitNoLongerShowsIsEmptyAndTheNameStays() throws {
         // Four shown traits; the tile stands on the fourth, which is not in the basis.
         let four = three + [(dimension: "decision", value: "in_the_room", days: 6)]
         var p = persona(four)
@@ -176,18 +176,19 @@ final class PersonaArchetypeTests: XCTestCase {
         a.basis = PersonaArchetype.basis(of: traits(p))
         a.superpowerTrait = "p|order|answer_first|any"
         XCTAssertFalse(a.basis.contains("order|answer_first"))
-        XCTAssertFalse(PersonaArchetype.needsWrite(current: a, traits: traits(p)))
-        // The owner's "No, never again" to that trait: the basis is the same, the tile's proof is gone.
+        p.archetype = a
+        XCTAssertEqual(PersonaArchetype.shown(p, traits: traits(p))?.superpower, a.superpower)
+        // The owner's "No, never again" to that habit: the basis is the same, the tile's proof is gone.
         let never = FindingAnswer(CoachFinding(id: "c1|trait|p|order|answer_first|any", callID: "c1", date: t0, kind: .trait, text: "t", skill: "", person: "p",
                                                trait: "p|order|answer_first|any"), verdict: .never, date: t0)
         let after = PersonaTraits.build(p, answers: [never])
         XCTAssertEqual(Set(PersonaArchetype.basis(of: after)), Set(a.basis))
-        XCTAssertTrue(PersonaArchetype.needsWrite(current: a, traits: after))
-        p.archetype = a
-        let shown = try? XCTUnwrap(PersonaArchetype.shown(p, traits: after))
-        XCTAssertEqual(shown?.superpower, "", "meanwhile the tile does not show")
-        XCTAssertNil(shown?.superpowerTrait)
-        XCTAssertEqual(shown?.kryptonite, a.kryptonite)
+        XCTAssertFalse(PersonaArchetype.needsWrite(current: a, traits: after), "written again only when the basis changes")
+        let shown = try XCTUnwrap(PersonaArchetype.shown(p, traits: after))
+        XCTAssertEqual(shown.superpower, "", "the tile does not show")
+        XCTAssertNil(shown.superpowerTrait)
+        XCTAssertEqual(shown.kryptonite, a.kryptonite)
+        XCTAssertEqual(shown.name, a.name)
     }
 
     func testWhatShowsIsNothingWhenNotEligibleEmptyOrRefusedTwiceAndTheChipsAreShownTraits() throws {
