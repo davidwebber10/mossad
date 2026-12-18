@@ -55,21 +55,29 @@ extension AppController {
                                  titles: { [paths, library] in Self.titleLines(for: $0, paths: paths, library: library) }, facts: MeetingAnalyticsStore.shared.facts)
         Task {
             await runner.run { _ in await MainActor.run { self.coachVersion += 1 } }
-            await runPersonas()
-            // The older read only for a person with no card yet: a card replaces it.
-            await writePersonBriefs(PersonBriefWriter.due(profile: coachProfile, records: meetings, owner: ownerName, saved: shownCoachPeople)
-                .filter { persona(of: $0)?.card == nil })
+            await runPeopleSteps()
+            await writeOwnerRead()
             coaching = false
             syncNow()
             await sendCoachEmail()
         }
     }
 
-    /// The coach's read on each person, written one at a time; the profile is read fresh before each save
-    /// because a review may have changed it meanwhile.
+    /// The owner's own read, when it is due: how other people can best work with them, and only while the owner has
+    /// no card yet, which replaces it. A read of another person is `PersonReadRun`'s, in `runPeopleSteps`.
+    func writeOwnerRead() async {
+        guard coachEnabled, mode.does(.coach) else { return }
+        await writePersonBriefs(PersonBriefWriter.due(profile: coachProfile, records: meetings, owner: ownerName, saved: shownCoachPeople)
+            .filter { persona(of: $0)?.card == nil })
+    }
+
+    /// The owner's read; the profile is read fresh before the save because a review may have changed it meanwhile.
+    /// Any other name is passed over: no path writes a read of another person in the older form.
     func writePersonBriefs(_ names: [String]) async {
+        let names = names.filter { $0 == ownerName }
         guard !names.isEmpty, let llm = languageModel else { return }
         let writer = PersonBriefWriter(llm: llm, ownerName: ownerName), records = meetings
+        var written = 0
         for name in names {
             do {
                 let saved = shownCoachPeople
@@ -77,11 +85,13 @@ extension AppController {
                 // With the person: under the name of now, with the note an earlier name had.
                 try changeCoachProfile { $0.setBrief(brief, for: name, people: saved) }
                 coachVersion += 1
+                written += 1
             } catch {
-                Log.error("The coach's read on a person failed: \(error)")
+                Log.error("The coach's read on the owner failed: \(error)")
             }
         }
-        Log.info("The coach updated its read on \(names.count) \(names.count == 1 ? "person" : "people")")
+        guard written > 0 else { return }
+        Log.info("The coach updated its read on the owner")
         syncNow()
     }
 
