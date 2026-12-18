@@ -135,7 +135,7 @@ struct PersonView: View {
             PersonaCardView(card: card, first: first, compact: true)
         } else if !isOwner, let brief = store.profile.people[name]?.brief, brief.shows(ofOwner: false) {
             // Only a read in the style of now: an older sync can have left a read that retold the calls.
-            PersonBriefCard(name: name, brief: brief, calls: stats.meetings.count)
+            PersonBriefCard(name: name, brief: brief)
         }
         LabelColumn(label: "By the numbers") {
             HStack(alignment: .top, spacing: Space.l) {

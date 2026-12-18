@@ -10,7 +10,7 @@ struct PersonAnalyticsTab: View {
     let stats: PersonStats
     let relation: PersonRelation
 
-    private var first: String { relation.name.split(separator: " ").first.map(String.init) ?? relation.name }
+    private var first: String { PersonNames.first(relation.name) }
 
     var body: some View {
         let r = relation
@@ -128,7 +128,7 @@ struct PersonTasksTab: View {
     let relation: PersonRelation?
     @State private var showsDone = false
 
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
+    private var first: String { PersonNames.first(profile.name) }
 
     var body: some View {
         LabelColumnStack(spacing: Rhythm.sectionGap) {

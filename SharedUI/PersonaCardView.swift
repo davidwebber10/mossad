@@ -72,6 +72,8 @@ struct PersonaTraitsView: View {
     let read: PersonaSummary
     /// The start of a call, for the moments' dates.
     let date: (String) -> Date?
+    /// The trait a link came for: it has a quiet ground, and a `ScrollViewReader` finds each trait by its id.
+    var marked: String?
 
     var body: some View {
         LabelColumn(label: "How they think") {
@@ -95,6 +97,12 @@ struct PersonaTraitsView: View {
                         }
                         .textRole(.secondary)
                     }
+                    .background {
+                        if trait.id == marked {
+                            RoundedRectangle(cornerRadius: Radius.control).fill(Palette.accentTint).padding(-Space.s)
+                        }
+                    }
+                    .id(trait.id)
                 }
                 if read.oneCall > 0 {
                     Text("\(read.oneCall) more \(read.oneCall == 1 ? "thing" : "things") seen in one call. One call never shows.")
