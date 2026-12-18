@@ -47,7 +47,7 @@ extension AppController {
     /// Reviews the calls that are due, one at a time, then sends the weekly email when it is due.
     func runCoach() {
         guard mode.does(.coach) else { return }
-        guard coachEnabled, !coaching, let llm = languageModel else { return }
+        guard coachEnabled, !coaching, let llm = languageModel(for: .coach) else { return }
         coaching = true
         linkCoachPeople()
         let runner = CoachRunner(paths: paths, coach: LLMCoach(llm: llm, ownerName: ownerName, people: { [paths] in CoachPeople.read(paths: paths) }), owner: ownerName,
@@ -75,7 +75,7 @@ extension AppController {
     /// Any other name is passed over: no path writes a read of another person in the older form.
     func writePersonBriefs(_ names: [String]) async {
         let names = names.filter { $0 == ownerName }
-        guard !names.isEmpty, let llm = languageModel else { return }
+        guard !names.isEmpty, let llm = languageModel(for: .coach) else { return }
         let writer = PersonBriefWriter(llm: llm, ownerName: ownerName), records = meetings
         var written = 0
         for name in names {
@@ -97,7 +97,7 @@ extension AppController {
 
     /// Once: the coach's first questions, from the last 30 days of calls.
     func runQuestionPass() {
-        guard coachEnabled, !UserDefaults.standard.bool(forKey: "coachQuestionPass2026"), let llm = languageModel else { return }
+        guard coachEnabled, !UserDefaults.standard.bool(forKey: "coachQuestionPass2026"), let llm = languageModel(for: .coach) else { return }
         UserDefaults.standard.set(true, forKey: "coachQuestionPass2026")
         let pass = CoachQuestionPass(llm: llm, ownerName: ownerName), records = meetings, paths = paths
         Task {
@@ -121,7 +121,7 @@ extension AppController {
     /// `now` sends the last period's email even when it was sent already.
     func sendCoachEmail(_ kind: CoachEmailKind? = nil, now: Bool = false) async {
         guard mode.does(.weeklyMail), coachEnabled, let to = coachEmailTo.nonEmpty, coachEmailFrom.nonEmpty != nil,
-              let llm = languageModel, let secret = keychain.get(mailProvider.key) else { return }
+              let llm = languageModel(for: .coach), let secret = keychain.get(mailProvider.key) else { return }
         let mailer = mailSettings.mailer(mailProvider, secret: secret), writer = LLMDigestWriter(llm: llm)
         if (kind == nil && coachEmailEnabled) || kind == .weekly {
             let last = now || coachLastEmail == 0 ? nil : Date(timeIntervalSince1970: coachLastEmail)
@@ -159,7 +159,7 @@ extension AppController {
     /// Sends a reply to the coach about one review; the answer joins the review's thread, and any new
     /// guidance joins the profile.
     func replyToCoach(callID: String, message: String) async throws {
-        guard let llm = languageModel else { throw MissingAPIKey(service: aiProvider.displayName) }
+        guard let llm = languageModel(for: .coach) else { throw MissingAPIKey(service: aiProvider.displayName) }
         let dir = paths.callDirectory(callID)
         guard let review = CoachReview.load(in: dir), let record = try? CallRecord.load(from: dir) else { return }
         let answer = try await UsageContext.$callID.withValue(callID) {

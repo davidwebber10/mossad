@@ -571,7 +571,12 @@ final class AppController: ObservableObject {
     @AppStorage("transcriptionProvider") var transcriptionProvider = TranscriptionProvider.assemblyai
     @AppStorage("transcriptionModel") var transcriptionModel = ""
     @AppStorage("aiProvider") var aiProvider = AIProvider.anthropic
+    /// The model of each job (`ModelJob`): "" is the default of its row. `aiModel` is the Notes model.
     @AppStorage("aiModel") var aiModel = ""
+    @AppStorage("aiModelCoach") var aiModelCoach = ""
+    @AppStorage("aiModelPeople") var aiModelPeople = ""
+    @AppStorage("aiModelChat") var aiModelChat = ""
+    @AppStorage("aiModelSmall") var aiModelSmall = ""
     /// The local AI server's address, such as Ollama's http://localhost:11434/v1. Meeting text goes nowhere else.
     @AppStorage("localServerURL") var localServerURL = LocalServer.ollama.absoluteString
     /// The provider and key the "Latest" models were last read for.
@@ -656,6 +661,10 @@ final class AppController: ObservableObject {
     @Published var coaching = false
     /// Bumped after each review so open Coach tabs reload from disk.
     @Published var coachVersion = 0 { didSet { refreshFindings() } }
+    /// Raised when a "Latest" model or the provider's list changed, so a row that names a model reads it again.
+    @Published var modelsVersion = 0
+    /// The models that the rows of the older calls and of the reads (Settings > Coach) were last priced for.
+    var peopleRowsModels: (habits: String, people: String)?
     /// Bumped when chats change on another device, so the Chat list reloads.
     @Published var chatsVersion = 0
     @Published var commitmentsVersion = 0
@@ -1146,11 +1155,18 @@ final class AppController: ObservableObject {
         guard !LatestModel.aliases(for: provider).isEmpty, key != nil,
               signature != latestModelsSignature || LatestModelCache.shared.needsRefresh(provider) else { return }
         latestModelsSignature = signature
+        // Only the pipeline keeps a model it made: every other job makes its model at each use.
+        let notes = services.model(for: .notes)
         Task.detached { [weak self] in
             guard await LatestModelCache.shared.refresh(provider, apiKey: key) else { return }
             await MainActor.run {
-                guard let self, self.aiProvider == provider, LatestModel.isAlias(self.aiModel) else { return }
-                Log.info("The latest \(provider.displayName) model is now \(provider.resolvedModel(self.aiModel))")
+                guard let self, self.aiProvider == provider else { return }
+                // The rows of Settings that name a model read it again.
+                self.modelsVersion += 1
+                self.peopleModelsChanged()
+                let now = self.services.model(for: .notes)
+                guard now != notes else { return }
+                Log.info("The \(provider.displayName) model of the notes is now \(now)")
                 self.rebuildPipeline()
             }
         }
@@ -1162,9 +1178,44 @@ final class AppController: ObservableObject {
     /// The settings the services are built from, read now: the same keys as the `@AppStorage` lines above.
     var services: ServiceSettings { .read(.standard, fullUserName: NSFullUserName()) }
 
-    /// The chosen AI model, or nil without its key (or without a picked OpenRouter or local server model).
-    var languageModel: (any LanguageModel)? {
-        services.languageModel(key: { keychain.get($0) }, usage: usage)
+    /// The Notes model, or nil without its key (or without a picked OpenRouter or local server model).
+    var languageModel: (any LanguageModel)? { languageModel(for: .notes) }
+
+    /// The model of a job (Settings > AI > Models), made from the settings of now. Nil as for the Notes model.
+    func languageModel(for job: ModelJob) -> (any LanguageModel)? {
+        services.languageModel(for: job, key: { keychain.get($0) }, usage: usage)
+    }
+
+    /// The model of one small step: the Small jobs model, else the step's own.
+    func languageModel(for step: ModelJob.SmallStep) -> (any LanguageModel)? {
+        services.languageModel(for: step, key: { keychain.get($0) }, usage: usage)
+    }
+
+    /// The provider changed: a model of the provider before is no model of the new one, for any job.
+    func clearModels() {
+        for job in ModelJob.allCases { self[model: job] = "" }
+    }
+
+    /// The saved model of a job, by its row.
+    subscript(model job: ModelJob) -> String {
+        get {
+            switch job {
+            case .notes: aiModel
+            case .coach: aiModelCoach
+            case .people: aiModelPeople
+            case .chat: aiModelChat
+            case .small: aiModelSmall
+            }
+        }
+        set {
+            switch job {
+            case .notes: aiModel = newValue
+            case .coach: aiModelCoach = newValue
+            case .people: aiModelPeople = newValue
+            case .chat: aiModelChat = newValue
+            case .small: aiModelSmall = newValue
+            }
+        }
     }
 
     var mailSettings: MailSettings {
@@ -1606,10 +1657,8 @@ final class AppController: ObservableObject {
     /// menu and the list show it while the call runs. The summary's title replaces it.
     private func startLiveTitling(callID: String) {
         guard MoveAfterCall.allows(.liveTitle, choice(forCall: callID)) else { return }
-        let chosen = aiProvider.resolvedModel(aiModel)
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        guard key != nil || !aiProvider.requiresKey, let model = aiProvider.smallModel ?? (chosen.isEmpty ? nil : chosen) else { return }
-        let titler = LiveTitler(llm: aiProvider.model(model, apiKey: key, usage: usage, serverURL: localServerBase))
+        guard let llm = languageModel(for: .liveTitle) else { return }
+        let titler = LiveTitler(llm: llm)
         let owner = ownerName
         liveTitling?.cancel()
         liveTitling = Task { [weak self] in
@@ -1890,7 +1939,7 @@ final class AppController: ObservableObject {
     func chatAnswer(_ question: String, history: [ChatMessage], about callID: String? = nil, earlier: [ChatActionRecord] = [],
                     questionID: UUID = UUID(), onAction: (@Sendable (ChatActionRecord) -> Void)? = nil,
                     onStep: @escaping @Sendable (String) -> Void) async throws -> ChatReply {
-        guard let llm = languageModel else { throw MissingAPIKey(service: aiProvider.displayName) }
+        guard let llm = languageModel(for: .chat) else { throw MissingAPIKey(service: aiProvider.displayName) }
         // The chat's `remember` tool writes the coach's profile.
         defer { coachVersion += 1 }
         // The call that records now carries the owner's choice from memory, as every other gate reads it: the list's
@@ -1910,7 +1959,7 @@ final class AppController: ObservableObject {
 
     /// Writes the chat's short summary for later chats to recall, and syncs it.
     func summarizeChat(_ id: UUID) {
-        guard let llm = languageModel, let chat = chats.all().first(where: { $0.id == id }) else { return }
+        guard let llm = languageModel(for: .chat), let chat = chats.all().first(where: { $0.id == id }) else { return }
         let owner = ownerName, store = chats
         Task {
             guard let summary = try? await ChatAgent(llm: llm, ownerName: owner).summarize(chat) else { return }

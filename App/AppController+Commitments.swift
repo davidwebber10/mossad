@@ -10,7 +10,7 @@ extension AppController {
     /// Reads new calls for what the owner promised, one at a time.
     func runCommitments() {
         guard mode.does(.commitments) else { return }
-        guard !findingCommitments, let llm = languageModel else { return }
+        guard !findingCommitments, let llm = languageModel(for: .commitments) else { return }
         if commitmentsSince == 0 { commitmentsSince = Date().addingTimeInterval(-Self.commitmentsBackfillDays * 86_400).timeIntervalSince1970 }
         findingCommitments = true
         let runner = CommitmentRunner(paths: paths, finder: CommitmentFinder(llm: llm, ownerName: ownerName),

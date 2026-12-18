@@ -15,7 +15,8 @@ enum ReadTrialCommand {
         let typed = (defaults.string(forKey: "ownerName") ?? "").trimmingCharacters(in: .whitespaces)
         let owner = typed.isEmpty ? NSFullUserName() : typed
         let provider = AIProvider(rawValue: defaults.string(forKey: "aiProvider") ?? "") ?? .anthropic
-        let chosen = PersonReadTrial.model(args, provider: provider, chosen: defaults.string(forKey: "aiModel") ?? "")
+        // The trial's own model is the People model of Settings > AI > Models, so it shows what the app would write.
+        let chosen = PersonReadTrial.model(args, people: ModelJob.people.selection(provider: provider, choices: .read(defaults)))
         let server = LocalServer.url(from: defaults.string(forKey: "localServerURL") ?? "") ?? LocalServer.ollama
         let paths = Paths.live
         let home = FileManager.default.homeDirectoryForCurrentUser, environment = ProcessInfo.processInfo.environment

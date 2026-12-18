@@ -95,13 +95,14 @@ struct MossadEntry {
             let defaults = UserDefaults.standard
             let typed = (defaults.string(forKey: "ownerName") ?? "").trimmingCharacters(in: .whitespaces)
             let owner = typed.isEmpty ? NSFullUserName() : typed
-            let provider = AIProvider(rawValue: defaults.string(forKey: "aiProvider") ?? "") ?? .anthropic
-            let chosen = defaults.string(forKey: "aiModel") ?? ""
-            let server = LocalServer.url(from: defaults.string(forKey: "localServerURL") ?? "") ?? LocalServer.ollama
+            // The models of Settings > AI > Models: the habit pass on its small step's model, the archetypes on the People model.
+            let settings = ServiceSettings.read(defaults, fullUserName: NSFullUserName())
+            let key: (APIKey) -> String? = { Keychain.app.get($0) }
             Task {
-                let status = await PersonaFill.command(args, paths: .live, owner: owner, plan: PersonaExtractor.plan(provider: provider, chosen: chosen), makeModel: { usage in
-                    PersonaExtractor.model(provider: provider, chosen: chosen, key: provider.key.flatMap { Keychain.app.get($0) }, usage: usage, serverURL: server)?.llm
-                }, say: { print($0); fflush(stdout) })
+                let status = await PersonaFill.command(args, paths: .live, owner: owner, plan: settings.plan(for: .habits), makeModel: { usage in
+                    settings.languageModel(for: .habits, key: key, usage: usage)
+                }, archetype: settings.plan(for: .people).map { plan in (plan, { settings.languageModel(for: .people, key: key, usage: $0) }) },
+                say: { print($0); fflush(stdout) })
                 exit(status)
             }
             dispatchMain()

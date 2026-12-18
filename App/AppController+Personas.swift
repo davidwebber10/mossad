@@ -114,17 +114,18 @@ extension AppController {
     func runPeopleSteps() async {
         guard personasOn, !isRecording, PeopleSteps.duties.contains(where: mode.does) else { return }
         guard !personasRunning else { peopleStepsAgain = true; return }
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        let models = PeopleSteps.Setup.models(provider: aiProvider, chosen: aiModel, key: key, usage: usage, serverURL: localServerBase)
-        guard models.persona != nil || models.read != nil else {
-            personReadWait = nil
-            return
-        }
-        if personaSince == 0, models.persona != nil, mode.does(.personas) { personaSince = Date().timeIntervalSince1970 }
         personasRunning = true
         defer { personasRunning = false }
         repeat {
             peopleStepsAgain = false
+            // Made for each round: a round that follows a change of a model in Settings runs with the model of now.
+            let models = services.peopleModels(key: { keychain.get($0) }, usage: usage)
+            guard models.persona != nil || models.read != nil else {
+                personReadWait = nil
+                break
+            }
+            if personaSince == 0, models.persona != nil, mode.does(.personas) { personaSince = Date().timeIntervalSince1970 }
+            peopleRowsModels = peopleModelsNow
             let waiting = peopleStepsWaiting
             peopleStepsWaiting = []
             waiting.forEach { $0() }
@@ -157,6 +158,13 @@ extension AppController {
             out.lines.forEach { Log.info($0) }
             if out.changed { coachVersion += 1 }
         } while peopleStepsAgain && personasOn && !isRecording
+        // A model changed during the last round and no round follows (a call started): the rows are priced for the
+        // models of before, so they go until the next run.
+        if let priced = peopleRowsModels, priced != peopleModelsNow {
+            personaFillNote = nil
+            personReadWait = nil
+            peopleRowsModels = nil
+        }
         // No step runs now: what waited for the end of the run does not wait for a next run that may not come.
         let waiting = peopleStepsWaiting
         peopleStepsWaiting = []
@@ -172,22 +180,71 @@ extension AppController {
 
     /// The owner's yes in Settings > Coach for the older calls that wait: for this model, with its own cap.
     func approvePersonaFill() {
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        guard let made = PersonaExtractor.model(provider: aiProvider, chosen: aiModel, key: key, usage: nil, serverURL: localServerBase) else { return }
+        let services = services
+        guard let made = services.plan(for: .habits), hasKey(for: aiProvider) else { return }
+        let people = services.plan(for: .people)
         let paths = paths, owner = ownerName, since = Date(timeIntervalSince1970: personaSince)
         personaFillNote = nil
         Task {
             await Task.detached(priority: .utility) {
-                PersonaBacklog.approve(paths: paths, owner: owner, model: made.name, service: made.service, since: since)
+                PersonaBacklog.approve(paths: paths, owner: owner, model: made.name, service: made.service, since: since,
+                                       archetypePrice: people.map { PersonaFill.price(service: $0.service, model: $0.name).cost })
             }.value
             await runPeopleSteps()
         }
     }
 
+    /// The models the people steps run with now: the habit pass and the reads (which also names the archetypes).
+    private var peopleModelsNow: (habits: String, people: String) {
+        let services = services
+        return (services.model(for: .habits), services.model(for: .people))
+    }
+
+    /// A model may have changed (a row of Settings > AI > Models, the provider, or what a "Latest" choice asks for).
+    /// The two rows of Settings > Coach name a price for the models of their run: when those are no longer the
+    /// models of now, the row of the older calls goes until the next run says it again, and the row of the reads
+    /// names and prices the People model of now, at once. Nothing is sent. A run in work is followed by one with
+    /// the models of now.
+    func peopleModelsChanged() {
+        let now = peopleModelsNow
+        guard let priced = peopleRowsModels, priced != now else { return }
+        if personasRunning {
+            peopleStepsAgain = true
+            return
+        }
+        peopleRowsModels = now
+        personaFillNote = nil
+        guard priced.people != now.people else { return }
+        // During a call the profile is not read for this: the row goes, and the run after the call brings it back.
+        guard personasOn, mode.does(.reads), peopleReferencesReady, !isRecording, let plan = services.plan(for: .people), hasKey(for: aiProvider) else {
+            personReadWait = nil
+            return
+        }
+        let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
+        Task {
+            let state = await Task.detached(priority: .utility) {
+                PersonReadBacklog.state(paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
+            }.value
+            // A later change has its own answer.
+            guard services.plan(for: .people)?.name == plan.name else { return }
+            if case .wait(let wait) = state.decision {
+                personReadWait = wait
+                personReadYesGives = PersonReadBacklog.yesGives(estimate: state.estimate.dollars)
+            } else {
+                personReadWait = nil
+            }
+        }
+    }
+
+    /// Whether the provider's key is there, or it needs none. Builds no client.
+    private func hasKey(for provider: AIProvider) -> Bool {
+        !provider.requiresKey || provider.key.map(hasKey) == true
+    }
+
     /// The owner's yes in Settings > Coach to the first round of the reads: for the reads' model, with its own cap.
     /// The run reads the ledger again before each save, so a yes during a run is not lost.
     func approvePersonRead() {
-        guard let plan = PersonReadWriter.plan(provider: aiProvider, chosen: PeopleSteps.peopleModel(chosen: aiModel)) else { return }
+        guard let plan = services.plan(for: .people) else { return }
         let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
         personReadWait = nil
         Task {
