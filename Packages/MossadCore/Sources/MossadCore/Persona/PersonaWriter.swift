@@ -32,6 +32,24 @@ public struct PersonaWriter: Sendable {
         needsText(t) && (t.text.map { $0.statement.isEmpty && ($0.check ?? 1) < PersonaWords.checkVersion } ?? false)
     }
 
+    /// The traits of one request: the sentences of an older check first, so none of them waits behind another one.
+    static func asked(_ traits: [PersonaTrait]) -> [PersonaTrait] {
+        let due = traits.filter(needsText)
+        return Array((due.filter(dueAgain) + due.filter { !dueAgain($0) }).prefix(maxTraits))
+    }
+
+    /// The refusals of an older check in one request, under the check of now: for a sentence that was asked for and
+    /// got no answer. It was tried, so it waits for the person's next call as any refusal does.
+    static func tried(_ traits: [PersonaTrait]) -> [String: PersonaText] {
+        var out: [String: PersonaText] = [:]
+        for t in asked(traits) where dueAgain(t) {
+            guard var text = t.text else { continue }
+            text.check = PersonaWords.checkVersion
+            out[t.id] = text
+        }
+        return out
+    }
+
     static var system: String {
         """
         You describe how one person at work acts, from moments of their calls. The person is P1. For each trait id you \
@@ -96,7 +114,7 @@ public struct PersonaWriter: Sendable {
     /// not asked again until its evidence changes.
     public func write(_ traits: [PersonaTrait], first: String, line: @Sendable (PersonaPointer) -> (text: String, before: String?)?, notTrue: [String],
                       topicTerms: Set<String>, names: Set<String>, now: Date, retry: Bool = true) async throws -> [String: PersonaText] {
-        let due = Array(traits.filter(Self.needsText).prefix(Self.maxTraits))
+        let due = Self.asked(traits)
         guard !due.isEmpty else { return [:] }
         var out = try await ask(due, first: first, line: line, notTrue: notTrue, topicTerms: topicTerms, names: names, now: now, refused: [:])
         // One more try in the same run for the refused ones, with the reasons named.
