@@ -664,20 +664,26 @@ final class PersonaArchetypeTests: XCTestCase {
     func testOneRunWritesForFivePeopleInAllSentencesFirstAndOnePersonWaitsForTheGap() async throws {
         try writePeople([avery, sam, ana, lee])
         let store = PersonaStore(paths: paths)
-        // Sam has a habit of two calls with no sentence yet, and needs an archetype. Ana and Lee need an archetype.
-        var mixed = persona(three, id: sam.id.rawValue)
+        // Sam has a habit of two calls with no sentence yet. The archetype of each stands on a basis of before: a
+        // rewrite, at the usual pace (a first archetype is not held by it: `PersonaCatchUpTests`).
+        func withOldBasis(_ p: Persona) -> Persona {
+            var p = p
+            p.archetype = archetype(p.person, basis: ["order|answer_first"])
+            return p
+        }
+        var mixed = withOldBasis(persona(three, id: sam.id.rawValue))
         mixed.evidence += [2, 5].map { PersonaTraitsTests.moment($0, "decision", "in_the_room") }
         try store.save(mixed)
-        try store.save(persona(three, id: ana.id.rawValue))
-        try store.save(persona(three, id: lee.id.rawValue))
+        try store.save(withOldBasis(persona(three, id: ana.id.rawValue)))
+        try store.save(withOldBasis(persona(three, id: lee.id.rawValue)))
         let model = ArchetypeStubModel(archetypes: [good])
 
         let first = await runner(model).run(since: nil, only: [], writeLimit: 1, isLive: { false })
         XCTAssertEqual(model.kinds, ["traits", "archetype"], "sentences first, then the archetype of the same person: one person in all")
         XCTAssertEqual(first.requests, 2)
         XCTAssertEqual(first.archetypes, 1)
-        XCTAssertNotNil(try store.load(sam.id.rawValue)?.archetype)
-        XCTAssertNil(try store.load(ana.id.rawValue)?.archetype)
+        XCTAssertEqual(try store.load(sam.id.rawValue)?.archetype?.basis.count, 3, "Sam has the most calls, so Sam is first")
+        XCTAssertEqual(try store.load(ana.id.rawValue)?.archetype?.basis, ["order|answer_first"])
 
         let second = await runner(model, at: 3600).run(since: nil, only: [], writeLimit: 5, isLive: { false })
         XCTAssertEqual(second.archetypes, 2, "the others in a later run")
