@@ -1,5 +1,40 @@
 import Foundation
 
+/// What the person page adds to the profile PDF, made by the page's own rules and passed in.
+public struct PersonExportExtras: Equatable, Sendable {
+    public var archetype: String?
+    public var line: String?
+    public var superpower: String?
+    public var kryptonite: String?
+    public var weeks: ExportWeeks?
+    public var read: ExportRead?
+    public var dials: [ExportDial]
+    /// "You and Sam": the sentences, the talk split of the 1:1s, and up to three tiles.
+    public var pairs: [ExportPair]
+    public var talk: ExportSplit?
+    public var tiles: [ExportTile]
+    /// Each line with its day as `trailing`.
+    public var smallTalk: [ExportItem]
+    public var phrases: [ExportPhrase]
+
+    public init(archetype: String? = nil, line: String? = nil, superpower: String? = nil, kryptonite: String? = nil, weeks: ExportWeeks? = nil,
+                read: ExportRead? = nil, dials: [ExportDial] = [], pairs: [ExportPair] = [], talk: ExportSplit? = nil, tiles: [ExportTile] = [],
+                smallTalk: [ExportItem] = [], phrases: [ExportPhrase] = []) {
+        self.archetype = archetype
+        self.line = line
+        self.superpower = superpower
+        self.kryptonite = kryptonite
+        self.weeks = weeks
+        self.read = read
+        self.dials = dials
+        self.pairs = pairs
+        self.talk = talk
+        self.tiles = Array(tiles.prefix(3))
+        self.smallTalk = smallTalk
+        self.phrases = phrases
+    }
+}
+
 /// The person page as a file: the profile PDF, the Meetings tab as a CSV, and the People list as a CSV. Each fact is
 /// read as `read_person` reads it, by the page's own rules; a group with nothing to show is left out, and a value
 /// that is not known is left out of the PDF and is an empty cell in a CSV.
@@ -31,7 +66,7 @@ extension ChatTools {
 
     // MARK: The profile
 
-    func exportPersonProfile(_ item: String) -> ExportResult? {
+    func exportPersonProfile(_ item: String, extras: PersonExportExtras = PersonExportExtras()) -> ExportResult? {
         guard let s = personSubject(item) else { return nil }
         let name = s.name, first = s.first, isOwner = s.isOwner
         // Two saved people with this name: what is kept by the name can be the other one's.
@@ -44,22 +79,28 @@ extension ChatTools {
         let relation = isOwner ? nil : personRelation(name: name, id: s.id, commitments: commitments)
         let read = isOwner || shared ? nil : s.id.flatMap(shownRead)
 
-        var blocks: [ExportBlock] = []
+        // What the page read about this one person shows only for a sure person who keeps a read; of the page's new
+        // parts the Pulse alone, a count of meetings, shows for everybody.
+        let off = s.id.map { coachPeople.notProfiled.contains(coachPeople.canonical($0)) } ?? false
+        let sure = !isOwner && !shared && !off
+        let reads = sure && showsRead
+        let coachRead = reads ? extras.read.flatMap { $0.isEmpty ? nil : $0 } : nil
+
+        let hero = personHero(s, band: personBand(list.together, isOwner: isOwner, rows: list.rows), extras: reads ? extras : PersonExportExtras())
+        var blocks: [ExportBlock] = [.hero(hero)]
         if shared { blocks.append(.text("Two saved people have this name, so the numbers by name count both.", .note)) }
 
-        // 2. Next time I see Sam.
-        if !isOwner, let id = s.id, let book = paths.flatMap({ NextTimeBook.peek(in: $0.nextTime) }) {
-            let points = book.points(forPerson: id, people: savedPeople).filter(\.isOpen)
-            if !points.isEmpty {
-                blocks.append(.section("Next time I see \(first)"))
-                blocks.append(.list(points.map { p in
-                    ExportItem(p.text, detail: p.lastMention.map { m in m.note(meeting: records.first { $0.id == m.callID }) })
-                }, .check))
-            }
+        let pulse = extras.weeks.flatMap { $0.counts.isEmpty ? nil : $0 }
+        if let pulse {
+            blocks += [.section("Pulse"), .weeks(pulse)]
+            // The first page is the head and the Pulse: the read opens the next one whole.
+            if hero.hasPanel, coachRead != nil { blocks.append(.pageBreak) }
         }
 
-        // 3. How to present to Sam: the card, else the older brief, only where the app shows them.
-        if !isOwner {
+        // The coach's read; without one, "How to present to Sam": the card, else the older brief, where the app shows them.
+        if let coachRead {
+            blocks += [.section("The coach’s read"), .read(coachRead)]
+        } else if !isOwner {
             if let card = read?.card {
                 let lead = card.lines.first { $0.text == card.headline }
                 var inside: [ExportBlock] = [.text(card.headline, .lead)]
@@ -78,7 +119,24 @@ extension ChatTools {
             }
         }
 
-        // 4. By the numbers, then the two of you together.
+        // Style, the two of you, small talk, and the phrases.
+        if reads, extras.dials.contains(where: { $0.value != nil }) { blocks += [.section("Style"), .dials(extras.dials, name: first)] }
+        if sure {
+            var both: [ExportBlock] = []
+            if reads, !extras.pairs.isEmpty { both.append(.pairs(extras.pairs)) }
+            if let talk = extras.talk, !talk.isEmpty { both.append(.split(talk)) }
+            if !extras.tiles.isEmpty { both.append(.tiles(extras.tiles)) }
+            if !both.isEmpty { blocks += [.section("You and \(first)")] + both }
+            if !extras.smallTalk.isEmpty {
+                blocks += [.section("Small talk"), .list(extras.smallTalk, .bullet), .text("Only what \(first) said in a call.", .note)]
+            }
+            if !extras.phrases.isEmpty {
+                blocks += [.section("Signature phrases"), .phrases(extras.phrases),
+                           .text("The words \(first) says much more often than the other people in your meetings.", .note)]
+            }
+        }
+
+        // By the numbers, then the two of you together.
         var numbers: [ExportBlock] = []
         if !stats.meetings.isEmpty {
             var figures: [ExportTile] = []
@@ -101,7 +159,7 @@ extension ChatTools {
         }
         if !numbers.isEmpty { blocks += [.section("By the numbers")] + numbers }
 
-        // 5. Topics and Often with.
+        // Topics and Often with.
         if let topics = relation?.topics, relation?.calls ?? 0 > 0, !topics.isEmpty { blocks += [.section("Topics"), .tags(topics)] }
         let often = Array(stats.oftenWith.prefix(8))
         if let most = often.first?.meetings, most > 0 {
@@ -110,13 +168,7 @@ extension ChatTools {
             })]
         }
 
-        // 6. How you two talk: the Analytics tab.
-        if let r = relation, r.calls > 0 { blocks += personTalk(r, stats: stats, first: first) }
-
-        // 7. Tasks.
-        blocks += personTasks(relation, stats: stats, first: first, isOwner: isOwner)
-
-        // 8. What you confirmed: the Knowledge tab.
+        // What you confirmed: the Knowledge tab.
         if !isOwner {
             let byID = s.id.map { coach.learnings(about: $0, people: coachPeople) } ?? []
             let confirmed = byID.isEmpty && !shared ? coach.learnings(named: name) : byID
@@ -129,7 +181,22 @@ extension ChatTools {
             blocks += knowledge
         }
 
-        // 9. Meetings, newest first.
+        // How you two talk: the Analytics tab.
+        if let r = relation, r.calls > 0 { blocks += personTalk(r, stats: stats, first: first, pulse: pulse != nil) }
+
+        // The owner's own lists come last: the points for next time, then the tasks.
+        if !isOwner, let id = s.id, let book = paths.flatMap({ NextTimeBook.peek(in: $0.nextTime) }) {
+            let points = book.points(forPerson: id, people: savedPeople).filter(\.isOpen)
+            if !points.isEmpty {
+                blocks.append(.section("Next time I see \(first)"))
+                blocks.append(.list(points.map { p in
+                    ExportItem(p.text, detail: p.lastMention.map { m in m.note(meeting: records.first { $0.id == m.callID }) })
+                }, .check))
+            }
+        }
+        blocks += personTasks(relation, stats: stats, isOwner: isOwner)
+
+        // Meetings, newest first.
         if !list.rows.isEmpty {
             let shown = list.rows.prefix(Self.personMeetingRows)
             var columns = [ExportColumn("Date", weight: 1.3), ExportColumn("Title", weight: 4), ExportColumn("Minutes", trailing: true, weight: 1)]
@@ -144,8 +211,7 @@ extension ChatTools {
             if earlier > 0 { blocks.append(.text("and \(earlier) earlier \(earlier == 1 ? "meeting" : "meetings")", .note)) }
         }
 
-        let document = ExportDocument(eyebrow: "Person profile", title: name, subtitle: personSubtitle(s), monogram: Self.personInitials(name),
-                                      tiles: personBand(list.together, isOwner: isOwner, rows: list.rows), blocks: blocks, footer: exportFooter(name))
+        let document = ExportDocument(eyebrow: "Person profile", title: name, blocks: blocks, footer: exportFooter(name))
         return ExportResult(name: ExportFileName.make(name, suffix: "Profile"), content: .document(document))
     }
 
@@ -159,15 +225,16 @@ extension ChatTools {
                               nameIsUnique: same.count <= 1, now: now)
     }
 
-    /// "Staff Engineer · Platform · Northwind", then the addresses.
-    private func personSubtitle(_ s: PersonSubject) -> [String] {
-        var lines: [String] = []
+    /// The first page's head: the name, "VP Finance · Finance · Northwind", the addresses, and the archetype when the
+    /// page has one.
+    private func personHero(_ s: PersonSubject, band: [ExportTile], extras: PersonExportExtras) -> ExportHero {
         let role = [s.person?.directory?.jobTitle, s.person?.directory?.department, s.person?.company].compactMap { $0?.nonBlank }
-        if !role.isEmpty { lines.append(role.joined(separator: " · ")) }
         var emails = s.person?.emails.filter { $0.state != .rejected && !$0.shared }.map(\.address) ?? []
         for e in s.voice?.emails ?? [] where !emails.contains(where: { $0.caseInsensitiveCompare(e) == .orderedSame }) { emails.append(e) }
-        if !emails.isEmpty { lines.append(emails.joined(separator: ", ")) }
-        return lines
+        let archetype = extras.archetype?.nonBlank
+        return ExportHero(name: s.name, subtitle: role.joined(separator: " · "), detail: emails.joined(separator: ", "),
+                          monogram: Self.personInitials(s.name), label: archetype == nil ? nil : "How \(s.first) works", archetype: archetype,
+                          line: extras.line, superpower: extras.superpower, kryptonite: extras.kryptonite, figures: band)
     }
 
     /// The band's four figures. A figure that is not known is left out, and a person never met has none.
@@ -188,7 +255,7 @@ extension ChatTools {
         return tiles
     }
 
-    private func personTalk(_ r: PersonRelation, stats: PersonStats, first: String) -> [ExportBlock] {
+    private func personTalk(_ r: PersonRelation, stats: PersonStats, first: String, pulse: Bool) -> [ExportBlock] {
         var blocks: [ExportBlock] = [.section("How you two talk")]
         var together = "\(r.calls) \(r.calls == 1 ? "call" : "calls") together, \(Self.personLength(r.seconds))"
         if let gap = r.averageGapDays { together += String(format: ", about every %.0f days", gap) }
@@ -204,14 +271,15 @@ extension ChatTools {
         blocks.append(.table(ExportTable(columns: [ExportColumn("", weight: 2), ExportColumn("You", trailing: true), ExportColumn(first, trailing: true)],
                                          rows: rows)))
         let weeks = r.weekly.reduce(0) { $0 + $1.calls }
-        if weeks > 0 {
+        // The Pulse shows the same weeks on the first page.
+        if weeks > 0, !pulse {
             blocks.append(.charts([ExportChart(title: "Calls a week", caption: "\(weeks) \(weeks == 1 ? "call" : "calls") in the last 26 weeks",
                                                points: r.weekly.map { ExportPoint($0.start, Double($0.calls)) }, unit: "calls")]))
         }
         let byMeeting = Array(stats.meetings.filter { $0.talk > 0 }.prefix(8))
         if let longest = byMeeting.map(\.talk).max() {
             blocks += [.subsection("Talk time by meeting"),
-                       .bars(byMeeting.map { ExportBar("\($0.title), \(shortDay($0.start))", value: Self.personLength($0.talk), fraction: $0.talk / longest) })]
+                       .bars(byMeeting.map { ExportBar("\(Self.personShort($0.title)), \(shortDay($0.start))", value: Self.personLength($0.talk), fraction: $0.talk / longest) })]
         }
         let total = r.value.values.reduce(0, +)
         if total > 0 {
@@ -224,7 +292,9 @@ extension ChatTools {
         return blocks
     }
 
-    private func personTasks(_ relation: PersonRelation?, stats: PersonStats, first: String, isOwner: Bool) -> [ExportBlock] {
+    /// The Tasks groups that the PDF keeps. What the owner promised the person and what the person owes are left out:
+    /// they are often long and out of date, and the Tasks exports have them.
+    private func personTasks(_ relation: PersonRelation?, stats: PersonStats, isOwner: Bool) -> [ExportBlock] {
         func item(_ i: PersonRelation.Item) -> ExportItem { ExportItem(i.task, detail: "\(i.title) · \(shortDay(i.date))") }
         var groups: [ExportBlock] = []
         if isOwner {
@@ -232,19 +302,9 @@ extension ChatTools {
                 groups += [.subsection("Your action items"),
                            .list(stats.actionItems.prefix(30).map { ExportItem($0.item.task, detail: "\($0.meetingTitle) · \(shortDay($0.start))") }, .bullet)]
             }
-        } else if let r = relation {
-            // Open first, then done, as the page shows them once "done" is open.
-            let promises = r.myCommitments.filter { $0.done == nil } + r.myCommitments.filter { $0.done != nil }
-            if !promises.isEmpty {
-                groups += [.subsection("You promised \(first)"), .list(promises.map { c in
-                    let made = [c.callTitle?.nonBlank, shortDay(c.madeAt)].compactMap { $0 }.joined(separator: " · ")
-                    let when = c.done.map { "Done \(shortDay($0))" } ?? c.due.map { "Due \(shortDay($0))" }
-                    return ExportItem(c.text, detail: made, trailing: when, done: c.done != nil)
-                }, .check)]
-            }
+        } else if let r = relation, !r.myItems.isEmpty {
             // An action item has no state of its own: a plain row, never a box.
-            if !r.theirItems.isEmpty { groups += [.subsection("\(first) owes you"), .list(r.theirItems.map(item), .bullet)] }
-            if !r.myItems.isEmpty { groups += [.subsection("Yours from your 1:1s"), .list(r.myItems.map(item), .bullet)] }
+            groups += [.subsection("Yours from your 1:1s"), .list(r.myItems.map(item), .bullet)]
         }
         return groups.isEmpty ? [] : [.section("Tasks")] + groups
     }
@@ -301,6 +361,14 @@ extension ChatTools {
     }
 
     private static func personMinutes(_ seconds: TimeInterval) -> ExportCell { .number((seconds / 60).rounded(), decimals: 0) }
+
+    /// A title for a bar's label, which has room for about two lines with its day: cut at a word.
+    private static func personShort(_ title: String, limit: Int = 32) -> String {
+        guard title.count > limit else { return title }
+        let head = title.prefix(limit)
+        let cut = head.lastIndex(of: " ").map { head[..<$0] } ?? head
+        return cut.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters)) + "…"
+    }
 
     /// "SC" for Sam Carter; one letter for a name of one word.
     private static func personInitials(_ name: String) -> String? {
