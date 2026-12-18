@@ -636,14 +636,14 @@ final class AppController: ObservableObject {
     @AppStorage("personaSince") var personaSince: Double = 0
     /// One line for Settings > Coach when older calls wait for the owner (`PersonaBudget`). No notification.
     @Published var personaFillNote: String?
-    /// What the owner's yes adds, for the button.
-    @Published var personaFillYesGives: Double?
+    /// What that row offers: its button holds it, and the yes is for that and no more (`YesOffer.approves`).
+    @Published var personaFillOffer: YesOffer?
     /// "Remember small talk" (Settings > Coach): on until the owner turns it off.
     @AppStorage(ServiceSettings.rememberSmallTalkKey) var rememberSmallTalk = true
     /// The first round of the reads waits for the owner (`PersonReadBacklog`): the row of Settings > Coach.
     @Published var personReadWait: PersonReadBacklog.Wait?
-    /// What the owner's yes gives, for the button.
-    @Published var personReadYesGives: Double?
+    /// What that row offers: its button holds it, and the yes is for that and no more (`YesOffer.approves`).
+    @Published var personReadOffer: YesOffer?
     /// How far the first round of the reads is while it runs: the same row then says so in place of the question.
     @Published var personReadProgress: PersonReadBacklog.Progress?
     /// The references step of this launch is done: the records have their people's ids. The reads wait for it.

@@ -167,8 +167,11 @@ public enum PersonaBacklog {
         public var decision: PersonaBudget.Decision = .done
         /// The line for Settings > Coach, or nil.
         public var note: String?
-        /// What the owner's yes would add, for the button.
+        /// What the owner's yes would add, for the button. Nil with a price that is not known: the yes is a
+        /// number of calls then.
         public var yesGives: Double?
+        /// What the row offers, for the check of the yes.
+        public var offer: YesOffer?
     }
 
     /// The due calls in two groups: new (from `since`, never read) and older (the rest that is due).
@@ -214,7 +217,8 @@ public enum PersonaBacklog {
                                               archetypePrice: archetypePrice).dollars
         // The worst cost of one call's request: a room under it is used up, for older calls only.
         let request = price.cost(PersonaRunner.writeInputTokens * 2, PersonaRunner.worstOutputTokens)
-        out.yesGives = PersonaBudget.yesGives(estimate: estimate)
+        out.offer = offer(model: model, calls: older.count, estimate: estimate, priceKnown: price.known)
+        out.yesGives = out.offer?.dollars
         out.decision = budget.decide(backlog: older.count, estimate: estimate, priceKnown: price.known, free: service == .local, model: model,
                                      referencesReady: referencesReady, now: now(), request: request)
         var round = 0
@@ -242,6 +246,12 @@ public enum PersonaBacklog {
             if report.stopped != nil || report.handled == 0 { break }
         }
         if older.isEmpty { out.decision = .done }
+        // The row is for the calls that still wait: its yes is for no more than they cost.
+        if round > 0, !older.isEmpty {
+            let rest = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost, archetypePrice: archetypePrice).dollars
+            out.offer = offer(model: model, calls: older.count, estimate: rest, priceKnown: price.known)
+            out.yesGives = out.offer?.dollars
+        }
         let cap = max(PersonaBudget.cap, budget.approval(for: model, now: now())?.cap ?? 0)
         if !older.isEmpty, out.olderCalls.stopped == "the cap" {
             out.decision = .wait(.capReached(calls: older.count, spent: budget.spent(now: now()), cap: cap))
@@ -259,9 +269,24 @@ public enum PersonaBacklog {
         return out
     }
 
-    /// The owner's yes for the older calls that wait.
-    public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date,
-                               archetypePrice: ((Int, Int) -> Double)? = nil, now: Date = Date()) {
+    /// The answer to the owner's yes: whether it was saved, and the row of now (its line and its offer) when not.
+    public struct Yes: Sendable, Equatable {
+        public var saved: Bool
+        public var offer: YesOffer
+        /// The line of the row of now. Nil when nothing waits.
+        public var note: String?
+    }
+
+    /// What the row of the older calls offers: with a price that is not known, a number of calls and no dollars.
+    static func offer(model: String, calls: Int, estimate: Double, priceKnown: Bool) -> YesOffer {
+        YesOffer(model: model, count: calls, dollars: priceKnown ? PersonaBudget.yesGives(estimate: estimate) : nil, free: false)
+    }
+
+    /// The owner's yes for the older calls that wait. It is saved only when the offer of now asks for no more than
+    /// the row showed (`YesOffer.approves`); else nothing is saved, and the answer is the row of now.
+    @discardableResult
+    public static func approve(shown: YesOffer, paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date,
+                               archetypePrice: ((Int, Int) -> Double)? = nil, now: Date = Date()) -> Yes {
         let dir = PersonaStore(paths: paths).directory
         let price = PersonaFill.price(service: service, model: model)
         let older = split(PersonaRunner.records(paths: paths, owner: owner), ledger: PersonaLedger.load(from: dir), since: since, saved: CoachPeople.read(paths: paths),
@@ -269,7 +294,17 @@ public enum PersonaBacklog {
         let estimate = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost,
                                               archetypePrice: archetypePrice).dollars
         var budget = PersonaBudget.load(from: dir)
+        let offer = offer(model: model, calls: older.count, estimate: estimate, priceKnown: price.known)
+        guard shown.approves(offer) else {
+            let request = price.cost(PersonaRunner.writeInputTokens * 2, PersonaRunner.worstOutputTokens)
+            let decision = budget.decide(backlog: older.count, estimate: estimate, priceKnown: price.known, free: service == .local, model: model, referencesReady: true,
+                                         now: now, request: request)
+            var note: String?
+            if case .wait(let wait) = decision { note = wait.text }
+            return Yes(saved: false, offer: offer, note: note)
+        }
         budget.approve(model: model, estimate: estimate, priceKnown: price.known, backlog: older.count, now: now)
         budget.save(to: dir)
+        return Yes(saved: true, offer: offer, note: nil)
     }
 }

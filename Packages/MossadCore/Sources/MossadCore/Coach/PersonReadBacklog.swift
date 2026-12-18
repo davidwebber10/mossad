@@ -164,6 +164,11 @@ public enum PersonReadBacklog {
         /// A model on this Mac or on the owner's own server.
         public var free: Bool
         public var model: String
+
+        /// What the row of Settings > Coach offers for this estimate, and what its yes is checked against.
+        public var offer: YesOffer {
+            YesOffer(model: model, count: people, dollars: free || !priceKnown ? nil : PersonReadBacklog.yesGives(estimate: dollars), free: free)
+        }
     }
 
     /// The dollars of a request's tokens for the coach's model, and whether the price is known.
@@ -338,7 +343,8 @@ public enum PersonReadBacklog {
         return (estimate, decide(ledger: ledger, estimate: estimate, now: now), progress(candidates: candidates, ledger: ledger))
     }
 
-    /// The owner's yes in Settings > Coach: for this model, with the cap of its estimate.
+    /// A yes for the estimate of now, whatever a row showed. The app's yes is `PeopleSteps.approveReads`, which
+    /// checks it against the row.
     public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, now: Date = Date()) {
         let estimate = state(paths: paths, owner: owner, model: model, service: service, now: now).estimate
         approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)

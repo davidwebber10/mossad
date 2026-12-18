@@ -158,7 +158,11 @@ struct NotesRows: View {
             controller.rebuildPipeline()
             controller.peopleModelsChanged()
         }
-        .onChange(of: controller.aiModel) { _, _ in controller.rebuildPipeline() }
+        .onChange(of: controller.aiModel) { _, _ in
+            controller.rebuildPipeline()
+            // "Same as Notes": the rows of Settings › Coach that name a price follow the Notes model.
+            controller.peopleModelsChanged()
+        }
         // The provider's own list once its key is saved, with the price.
         if modelRow {
             ChoiceRow(title: "Model") {

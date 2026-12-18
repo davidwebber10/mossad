@@ -107,6 +107,8 @@ public enum PersonReadRun {
         /// The line for Settings > Coach while the first round waits, and what a yes would give.
         public var note: String?
         public var yesGives: Double?
+        /// What the row offers, for the check of the yes (`YesOffer.approves`).
+        public var offer: YesOffer?
         /// Why the run ended early: "a call", "the coach is off", "the cap", "the cap of the rewrites", "an error".
         public var stopped: String?
         /// How far the first round is. Nil when no round runs: before the yes, and after the round.
@@ -145,7 +147,8 @@ public enum PersonReadRun {
         let estimate = PersonReadBacklog.estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now())
         out.estimate = estimate
         out.decision = PersonReadBacklog.decide(ledger: ledger, estimate: estimate, now: now())
-        out.yesGives = PersonReadBacklog.yesGives(estimate: estimate.dollars)
+        out.offer = estimate.offer
+        out.yesGives = estimate.offer.dollars
         if case .wait(let wait) = out.decision { out.note = wait.text }
 
         var firsts: Int?, dollars: Double?

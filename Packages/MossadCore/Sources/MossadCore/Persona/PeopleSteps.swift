@@ -151,11 +151,17 @@ public enum PeopleSteps {
         return out
     }
 
-    /// The owner's yes to the first round of the reads, for the estimate that the row of Settings showed: made with
-    /// the same rows of history as the run's.
-    public static func approveReads(paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]?, now: Date = Date()) {
-        let estimate = PersonReadBacklog.state(paths: paths, owner: owner, model: model, service: service, facts: facts, now: now).estimate
-        PersonReadBacklog.approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)
+    /// The owner's yes to the first round of the reads. It is saved only when the estimate of now, made with the same
+    /// rows of history as the run's, asks for no more than the row showed (`YesOffer.approves`): the same model, no
+    /// more people, no more dollars. Else nothing is saved, and the answer is the row of now.
+    @discardableResult
+    public static func approveReads(shown: YesOffer, paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]?,
+                                    now: Date = Date()) -> (saved: Bool, decision: PersonReadBacklog.Decision, offer: YesOffer) {
+        let state = PersonReadBacklog.state(paths: paths, owner: owner, model: model, service: service, facts: facts, now: now)
+        guard shown.approves(state.estimate.offer) else { return (false, state.decision, state.estimate.offer) }
+        let ledger = PersonReadBacklog.approved(PersonReadLedger.load(from: paths.coach), estimate: state.estimate, now: now)
+        ledger.save(to: paths.coach)
+        return (true, PersonReadBacklog.decide(ledger: ledger, estimate: state.estimate, now: now), state.estimate.offer)
     }
 
     /// What the read knows of each person, for the archetype's request: read once for a run, by person id.

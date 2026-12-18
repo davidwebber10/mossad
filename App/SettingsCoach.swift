@@ -44,20 +44,23 @@ struct CoachSettings: View {
                                       isOn: Binding(get: { controller.personaEnabled }, set: { controller.personaEnabled = $0; controller.coachVersion += 1 }))
                     if controller.personaEnabled, let note = controller.personaFillNote {
                         SettingsRow(title: "Your older calls", detail: note) {
-                            Button(controller.personaFillYesGives.map { String(format: "Read them, up to $%.2f more", $0) } ?? "Read them") {
-                                controller.approvePersonaFill()
+                            // The button holds what the row offers: its yes is for that model and amount, and no more.
+                            if let offer = controller.personaFillOffer {
+                                Button(offer.dollars.map { String(format: "Read them, up to $%.2f more", $0) } ?? "Read them") {
+                                    controller.approvePersonaFill(offer)
+                                }
+                                .buttonStyle(.settings)
                             }
-                            .buttonStyle(.settings)
                         }
                     }
                     if controller.personaEnabled, let round = controller.personReadProgress {
                         SettingsRow(title: round.title, detail: round.detail) { ProgressView().controlSize(.small) }
                     } else if controller.personaEnabled, let wait = controller.personReadWait {
-                        // The first round of the reads, in the shape of the row of the older calls. No button for a
-                        // price that is not known.
+                        // The first round of the reads, in the shape of the row of the older calls. The button holds
+                        // what the row offers: its yes is for that model and amount, and no more.
                         SettingsRow(title: wait.title, detail: wait.detail) {
-                            if let label = wait.button(yesGives: controller.personReadYesGives) {
-                                Button(label) { controller.approvePersonRead() }.buttonStyle(.settings)
+                            if let offer = controller.personReadOffer, let label = wait.button(yesGives: offer.dollars) {
+                                Button(label) { controller.approvePersonRead(offer) }.buttonStyle(.settings)
                             }
                         }
                     }

@@ -192,13 +192,14 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(none.ran, [.personas, .smallTalk])
     }
 
-    func testTheYesIsForTheEstimateOfTheRow() async {
+    func testTheYesIsForTheEstimateOfTheRow() async throws {
         let waits = await PeopleSteps.run(setup(StepsStubModel(), runs: [.reads]))
-        let dollars = try? XCTUnwrap(waits.reads?.estimate?.dollars)
-        PeopleSteps.approveReads(paths: paths, owner: ReadFixture.owner, model: model, service: .claude, facts: nil, now: ReadFixture.now)
+        let shown = try XCTUnwrap(waits.reads?.offer)
+        XCTAssertEqual(shown.dollars, waits.reads?.yesGives)
+        XCTAssertTrue(PeopleSteps.approveReads(shown: shown, paths: paths, owner: ReadFixture.owner, model: model, service: .claude, facts: nil, now: ReadFixture.now).saved)
         let approval = PersonReadLedger.load(from: paths.coach).approval
         XCTAssertEqual(approval?.model, model)
-        XCTAssertEqual(approval?.cap, dollars.map(PersonReadBacklog.yesGives(estimate:)))
+        XCTAssertEqual(approval?.cap, shown.dollars)
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub, runs: [.reads]))
         XCTAssertEqual(out.reads?.written, 1)
