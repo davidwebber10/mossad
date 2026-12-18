@@ -146,6 +146,7 @@ final class AnthropicReplyRoomTests: XCTestCase {
         StubURLProtocol.handler = { _ in (200, reply) }
         let session = StubURLProtocol.session()
         StubURLProtocol.staysOpen = true
+        addTeardownBlock { StubURLProtocol.staysOpen = false }
         let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: session, usage: usage)
         // The stream is read as far as it came, and it has no end.
         let reading = XCTestExpectation(description: "the text of the stream arrived")
