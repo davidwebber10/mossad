@@ -52,6 +52,9 @@ public struct PersonReadWriter: Sendable {
     static let replyTokens = 4_000
     /// A provider that refuses a pack as too large gets half of it, this many times.
     static let smallerTries = 2
+    /// The room for the reply and its thinking. A usual reply is about 12,000 tokens; one in three passed 16,000 in
+    /// the first trial with real calls, and a reply that is cut off is paid for and lost.
+    public static let outputLimit = 64_000
 
     private let llm: any LanguageModel
 
@@ -62,6 +65,13 @@ public struct PersonReadWriter: Sendable {
         guard case SummaryError.http(let code, let body) = error, code == 400 || code == 413 else { return false }
         let text = body.lowercased()
         return ["too long", "too large", "context length", "context_length", "context window", "maximum context"].contains(where: text.contains)
+    }
+
+    /// Whether a reply ended at the provider's output limit. The other providers say it in their own error's words.
+    static func isCutOff(_ error: any Error) -> Bool {
+        if case SummaryError.cutOff = error { return true }
+        if case ProviderError.failed(_, let message) = error { return message.contains("cut off") }
+        return false
     }
 
     /// The pack that this model can read: the budget of a large context, or what a small context holds.
@@ -81,23 +91,27 @@ public struct PersonReadWriter: Sendable {
     }
 
     public func read(_ evidence: PersonReadEvidence, now: Date) async throws -> PersonReadResult {
-        var budget = PersonReadEvidence.packCharacters, requests = 0
+        var budget = PersonReadEvidence.packCharacters, requests = 0, smaller = 0, shorter = false
         while true {
             let pack = try await pack(evidence, budget: budget)
-            let user = PersonReadPrompt.writerUser(pack)
+            let user = PersonReadPrompt.writerUser(pack) + (shorter ? "\n\n" + PersonReadPrompt.shorter : "")
             requests += 1
             do {
                 // No call id: the cost is the coach's own, as the read of before.
-                let out = try await llm.json(system: PersonReadPrompt.writerSystem, user: user, schema: PersonReadPrompt.writerSchema, effort: .high, purpose: .coach,
-                                             as: PersonReadPrompt.WriterOutput.self)
+                let out = try await llm.json(system: PersonReadPrompt.writerSystem, user: user, schema: PersonReadPrompt.writerSchema, effort: .high,
+                                             replyTokens: Self.outputLimit, purpose: .coach, as: PersonReadPrompt.WriterOutput.self)
                 let draft = out.draft
                 let verified = PersonReadRules.verify(draft, evidence: pack)
                 return PersonReadResult(brief: PersonReadRules.brief(from: verified.kept, evidence: pack, now: now), draft: draft, kept: verified.kept,
                                         dropped: verified.dropped, removedIDs: verified.removed, requests: requests,
                                         writerCharacters: PersonReadPrompt.writerSystem.count + user.count, packCalls: pack.conversations.count,
                                         leftCalls: pack.left, packCharacters: pack.characters)
-            } catch where Self.isTooLarge(error) && requests <= Self.smallerTries {
+            } catch where Self.isTooLarge(error) && smaller < Self.smallerTries {
+                smaller += 1
                 budget = pack.characters / 2
+            } catch where Self.isCutOff(error) && !shorter {
+                // One more try, told to be shorter. A second cut-off is the person's failure.
+                shorter = true
             }
         }
     }

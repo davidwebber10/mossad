@@ -4,6 +4,10 @@ import Foundation
 public struct AnthropicModel: LanguageModel {
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     static let maxRounds = 12
+    /// The output limit of a request that asks for no more. The reply and its thinking count against it.
+    static let replyTokens = 16_000
+    /// What the current models can write in one reply, by Anthropic's models overview.
+    static let mostReplyTokens = 128_000
 
     private let apiKey: String
     private let model: String
@@ -24,7 +28,7 @@ public struct AnthropicModel: LanguageModel {
     private func send(_ body: [String: Any], purpose: UsageEvent.Purpose) async throws -> [String: Any] {
         var body = body
         body["model"] = model
-        body["max_tokens"] = 16_000
+        body["max_tokens"] = Self.replyTokens
         // Haiku has no server-side fallback, so the field is left out for it.
         if !model.hasPrefix("claude-haiku") { body["fallbacks"] = "default" }
         let reply = try await postJSON(Self.endpoint, headers: headers, body: body, session: session)
@@ -38,10 +42,11 @@ public struct AnthropicModel: LanguageModel {
     }
 
     /// The same request as `send`, streamed: `onText` gets the reply's text so far after each piece.
-    private func sendStreaming(_ body: [String: Any], purpose: UsageEvent.Purpose, onText: @Sendable (String) -> Void) async throws -> [String: Any] {
+    private func sendStreaming(_ body: [String: Any], maxTokens: Int = replyTokens, purpose: UsageEvent.Purpose,
+                               onText: @Sendable (String) -> Void) async throws -> [String: Any] {
         var body = body
         body["model"] = model
-        body["max_tokens"] = 16_000
+        body["max_tokens"] = maxTokens
         body["stream"] = true
         if !model.hasPrefix("claude-haiku") { body["fallbacks"] = "default" }
         var request = URLRequest(url: Self.endpoint)
@@ -81,26 +86,44 @@ public struct AnthropicModel: LanguageModel {
             .joined(separator: "\n\n")
     }
 
+    /// One request that is not a chat. With room past the usual limit it is streamed: Anthropic's "Long requests" says
+    /// not to set a large `max_tokens` without streaming, since a long reply that is not streamed sends no data until
+    /// its end and a network can drop it before that.
+    private func ask(_ body: [String: Any], replyTokens: Int?, purpose: UsageEvent.Purpose) async throws -> [String: Any] {
+        guard let replyTokens, replyTokens > Self.replyTokens else { return try await send(body, purpose: purpose) }
+        return try await sendStreaming(body, maxTokens: min(replyTokens, Self.mostReplyTokens), purpose: purpose) { _ in }
+    }
+
     public func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort,
                                         purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+        try await answer(system: system, user: user, schema: schema, effort: effort, replyTokens: nil, purpose: purpose)
+    }
+
+    public func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int,
+                                        purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+        try await answer(system: system, user: user, schema: schema, effort: effort, replyTokens: replyTokens, purpose: purpose)
+    }
+
+    private func answer<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int?,
+                                           purpose: UsageEvent.Purpose) async throws -> Output {
         do {
-            let reply = try await send([
+            let reply = try await ask([
                 "system": system,
                 "output_config": ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema]],
                 "messages": [["role": "user", "content": user]],
-            ], purpose: purpose)
+            ], replyTokens: replyTokens, purpose: purpose)
             try Self.checkComplete(reply)
             return try decodeOutput(Self.text(reply), as: Output.self)
         } catch SummaryError.http(400, let body) where body.contains("grammar is too large") {
             // Claude can refuse a large strict schema; the same schema in the instructions still gets valid JSON.
             Log.info("Claude refused the strict schema as too large; asking with the schema in the instructions")
             let data = try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys])
-            let reply = try await send([
+            let reply = try await ask([
                 "system": system + "\n\nReply with one JSON object and nothing else. It must match this JSON Schema exactly:\n"
                     + String(decoding: data, as: UTF8.self),
                 "output_config": ["effort": effort.rawValue],
                 "messages": [["role": "user", "content": user]],
-            ], purpose: purpose)
+            ], replyTokens: replyTokens, purpose: purpose)
             try Self.checkComplete(reply)
             return try decodeOutput(Self.jsonObject(in: Self.text(reply)), as: Output.self)
         }
