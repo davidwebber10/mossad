@@ -308,7 +308,12 @@ final class PersonaPartsTests: XCTestCase {
         XCTAssertNotEqual(texts["p|risk|downside_first|any"]?.statement, "Sam is anxious about freight.", "a refused sentence never shows")
         XCTAssertEqual(model.users.count, 2, "one more try in the same run for the refused one")
         XCTAssertTrue(model.users[1].contains("were refused") && model.users[1].contains("banned"), "with the reasons named")
-        XCTAssertTrue(model.users.joined().contains("Not true") && !model.users.joined().contains("Sam"))
+        XCTAssertTrue(model.users.joined().contains("Not true"))
+        // The first name is on its own line, in each try; everywhere else the person is the handle.
+        for user in model.users {
+            XCTAssertTrue(user.hasPrefix("P1's first name: Sam\n\n"), user)
+            XCTAssertFalse(user.dropFirst("P1's first name: Sam".count).contains("Sam"))
+        }
     }
 
     func testASentenceIsWrittenAgainOnlyWhenTheEvidenceChanged() {

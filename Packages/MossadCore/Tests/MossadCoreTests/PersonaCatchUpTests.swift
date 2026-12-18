@@ -135,7 +135,7 @@ final class PersonaCatchUpTests: XCTestCase {
         let model = CatchUpStubModel()
         _ = await runner(model).run(since: nil, only: [], isLive: { false })
         XCTAssertEqual(model.blocks.first, 2, "one request for the person holds both")
-        XCTAssertTrue(try XCTUnwrap(model.users.first).hasPrefix("T1 | Order and format"), "the sentence of the older check comes first")
+        XCTAssertTrue(try XCTUnwrap(model.users.first).contains("\n\nT1 | Order and format"), "the sentence of the older check comes first")
         XCTAssertEqual(try texts(id).count, 2)
     }
 
