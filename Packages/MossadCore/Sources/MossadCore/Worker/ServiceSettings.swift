@@ -6,6 +6,8 @@ import Foundation
 public struct ServiceSettings: Equatable, Sendable {
     public static let hidesNumbersKey = "hideSensitiveNumbers"
     public static let assemblyAIHidesKey = "assemblyAIHidesNumbers"
+    /// "Remember small talk" (Settings > Coach), on until the owner turns it off: one key for the step and the tools.
+    public static let rememberSmallTalkKey = ToolSettings.smallTalkKey
 
     public enum MissingKey: String, Sendable { case transcription, notes }
 
@@ -40,6 +42,7 @@ public struct ServiceSettings: Equatable, Sendable {
     public var personaEnabled: Bool
     public var personaInMCP: Bool
     public var personaSince: Double
+    public var rememberSmallTalk: Bool
     public var commitmentsSince: Double
     /// Nil when the owner never chose: then the Mac's calendar reads every calendar.
     public var calendarIDs: [String]?
@@ -78,6 +81,7 @@ public struct ServiceSettings: Equatable, Sendable {
             personaEnabled: bool("personaEnabled", true),
             personaInMCP: bool("personaInMCP", true),
             personaSince: d.object(forKey: "personaSince") as? Double ?? 0,
+            rememberSmallTalk: bool(rememberSmallTalkKey, true),
             commitmentsSince: d.object(forKey: "commitmentsSince") as? Double ?? 0,
             calendarIDs: d.stringArray(forKey: "calendarIDs"),
             googleScopes: d.stringArray(forKey: "googleScopes").map { Set($0.compactMap(GoogleScope.init(rawValue:))) } ?? Set(GoogleScope.allCases),

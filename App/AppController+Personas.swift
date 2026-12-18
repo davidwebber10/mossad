@@ -12,7 +12,7 @@ extension AppController {
 
     /// The coach's memory as the pages show it: nothing it learned about a person who keeps no read. A view; the
     /// file keeps it all.
-    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople) }
+    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople, owner: ownerName) }
 
     /// The people for the reads: the store's when it runs, else a look at `people.json` that only reads (a preview,
     /// or the time before the store is ready). The reads are by id, so they need the ids either way.
@@ -46,7 +46,7 @@ extension AppController {
             try store.setDoNotProfile(!on, for: PersonID(rawValue: id))
             // The coach's memory is kept as it is: the pages and the tools hide it while the switch is off, and the
             // next sync overwrites the copies that left the Mac without it.
-            if !on { forgetPersona(id) } else { rereadCalls(of: id) }
+            if !on { forgetReads(of: id) } else { rereadCalls(of: id) }
             Log.info(on ? "The coach keeps a read on a person again" : "The coach keeps no read on a person; its files are deleted")
         } catch {
             Log.error("The switch for a person's read was not saved: \(error)")
@@ -56,19 +56,49 @@ extension AppController {
         syncNow()
     }
 
-    /// Deletes what the coach knows about how a person thinks: each file of the person and of the records they took in.
+    /// A person who is gone (deleted, or made only by a meeting that moved): what the coach kept of how they think,
+    /// and their line in the ledger of the reads.
     func forgetPersona(_ id: String) {
-        let store = PersonaStore(paths: paths)
-        for one in personaPeople.ids(of: id) + [id] { store.delete(one) }
+        let ids = forgetReads(of: id), dir = paths.coach
+        whenNoStepRuns { ids.forEach { PersonReadLedger.forget(person: $0, in: dir) } }
     }
 
-    /// The read is on again: the person's calls are due again, so the old calls count.
+    /// Deletes what the coach knows about how a person thinks and their small talk: each file of the person and of
+    /// the records they took in. The read in the coach's memory stays, hidden by the rule of `visibleCoachProfile`.
+    @discardableResult
+    private func forgetReads(of id: String) -> [String] {
+        let ids = personaPeople.ids(of: id) + [id]
+        let personas = PersonaStore(paths: paths), smallTalk = SmallTalkStore(paths: paths)
+        for one in ids {
+            personas.delete(one)
+            smallTalk.delete(person: one)
+        }
+        return ids
+    }
+
+    /// The read is on again: the person's calls are due again for the persona step and for the small talk, so the
+    /// old calls count.
     private func rereadCalls(of id: String) {
         let saved = personaPeople, dir = PersonaStore(paths: paths).directory
+        let calls = Set(meetings.filter { PersonaReads.callsWith([$0], saved: saved)[id] != nil }.map(\.id))
         var ledger = PersonaLedger.load(from: dir)
         // Due, and older: they draw on the budget of older calls, never as new calls.
-        ledger.markDue(Set(meetings.filter { PersonaReads.callsWith([$0], saved: saved)[id] != nil }.map(\.id)))
+        ledger.markDue(calls)
         ledger.save(to: dir)
+        let smallTalk = SmallTalkStore(paths: paths).directory
+        whenNoStepRuns {
+            var ledger = SmallTalkLedger.load(from: smallTalk)
+            ledger.markDue(calls)
+            ledger.save(to: smallTalk)
+        }
+    }
+
+    /// A change of a ledger that a step keeps in memory while it runs: now when no step runs, else before the next
+    /// run, which then follows at once.
+    private func whenNoStepRuns(_ change: @escaping @Sendable () -> Void) {
+        guard personasRunning else { return change() }
+        peopleStepsWaiting.append(change)
+        peopleStepsAgain = true
     }
 
     /// "Delete" on the People page: the person's read goes with them.
@@ -76,30 +106,68 @@ extension AppController {
         if let id = personID(of: name) { forgetPersona(id) }
     }
 
-    /// The persona step: new calls with the usual step, older calls within the budget of `PersonaBudget` (the first
-    /// fill, calls read again after a change), then the sentences. After the coach's run and at launch, never while a
-    /// call is recorded, and only after the records have their people's ids.
-    func runPersonas() async {
-        guard mode.does(.personas), personasOn, !personasRunning, !isRecording else { return }
+    /// The steps about people (`PeopleSteps`), one after the other and never two at once: the persona step (new
+    /// calls, older calls within the budget of `PersonaBudget`, the sentences, the archetypes), the small talk, and
+    /// the reads. After the coach's run and at launch, each by `Duty`, never while a call is recorded, and only
+    /// after the records have their people's ids. A run in work stops before its next request when a call starts or
+    /// when the coach or the reads go off. A run asked for during a run follows it once.
+    func runPeopleSteps() async {
+        guard personasOn, !isRecording, PeopleSteps.duties.contains(where: mode.does) else { return }
+        guard !personasRunning else { peopleStepsAgain = true; return }
         let key = aiProvider.key.flatMap { keychain.get($0) }
-        guard let made = PersonaExtractor.model(provider: aiProvider, chosen: aiModel, key: key, usage: usage, serverURL: localServerBase) else { return }
-        if personaSince == 0 { personaSince = Date().timeIntervalSince1970 }
+        let models = PeopleSteps.Setup.models(provider: aiProvider, chosen: aiModel, key: key, usage: usage, serverURL: localServerBase)
+        guard models.persona != nil || models.read != nil else {
+            personReadWait = nil
+            return
+        }
+        if personaSince == 0, models.persona != nil, mode.does(.personas) { personaSince = Date().timeIntervalSince1970 }
         personasRunning = true
         defer { personasRunning = false }
-        let usage = usage
-        let out = await PersonaBacklog.run(runner: PersonaRunner(paths: paths, llm: made.llm, owner: ownerName), paths: paths, owner: ownerName, model: made.name,
-                                           service: made.service, since: Date(timeIntervalSince1970: personaSince), referencesReady: peopleReferencesReady,
-                                           callsPerRound: Self.personaCallsPerRun,
-                                           spent: { from in usage.all().filter { $0.purpose == .persona && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                                           isLive: { await MainActor.run { self.isRecording } })
-        personaFillNote = out.note
-        personaFillYesGives = out.yesGives
-        let calls = out.newCalls.calls + out.olderCalls.calls
-        if calls + out.newCalls.people > 0 {
-            // Counts only, never words.
-            Log.info("Persona step: \(out.newCalls.calls) new calls, \(out.olderCalls.calls) older calls, \(out.newCalls.requests + out.olderCalls.requests) requests, sentences for \(out.newCalls.people) people")
-            coachVersion += 1
-        }
+        repeat {
+            peopleStepsAgain = false
+            let waiting = peopleStepsWaiting
+            peopleStepsWaiting = []
+            waiting.forEach { $0() }
+            let mode = mode, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
+            var setup = PeopleSteps.Setup(
+                paths: paths, owner: owner, runs: { mode.does($0) }, on: { await MainActor.run { self.personasOn } }, persona: models.persona, read: models.read,
+                usage: usage,
+                personaSince: Date(timeIntervalSince1970: personaSince), referencesReady: peopleReferencesReady,
+                smallTalkOn: { await MainActor.run { self.rememberSmallTalk } },
+                isLive: { await MainActor.run { self.isRecording } },
+                facts: { facts.facts(for: records, owner: owner) },
+                saveRead: { name, brief in try await MainActor.run { try self.saveRead(brief, for: name) } })
+            setup.callsPerRound = Self.personaCallsPerRun
+            setup.readProgress = { step in await MainActor.run { self.personReadProgress = step } }
+            let out = await PeopleSteps.run(setup)
+            personReadProgress = nil
+            if let persona = out.persona {
+                personaFillNote = persona.note
+                personaFillYesGives = persona.yesGives
+            }
+            if out.ran.contains(.reads) || models.read == nil {
+                if case .wait(let wait)? = out.reads?.decision {
+                    personReadWait = wait
+                    personReadYesGives = out.reads?.yesGives
+                } else {
+                    personReadWait = nil
+                }
+            }
+            // Counts and a stop reason only, never words.
+            out.lines.forEach { Log.info($0) }
+            if out.changed { coachVersion += 1 }
+        } while peopleStepsAgain && personasOn && !isRecording
+        // No step runs now: what waited for the end of the run does not wait for a next run that may not come.
+        let waiting = peopleStepsWaiting
+        peopleStepsWaiting = []
+        waiting.forEach { $0() }
+    }
+
+    /// A read of a person, saved through the one writer of the coach's memory.
+    private func saveRead(_ brief: PersonBrief, for name: String) throws {
+        let saved = personaPeople
+        try changeCoachProfile { $0.setBrief(brief, for: name, people: saved) }
+        coachVersion += 1
     }
 
     /// The owner's yes in Settings > Coach for the older calls that wait: for this model, with its own cap.
@@ -112,7 +180,21 @@ extension AppController {
             await Task.detached(priority: .utility) {
                 PersonaBacklog.approve(paths: paths, owner: owner, model: made.name, service: made.service, since: since)
             }.value
-            await runPersonas()
+            await runPeopleSteps()
+        }
+    }
+
+    /// The owner's yes in Settings > Coach to the first round of the reads: for the reads' model, with its own cap.
+    /// The run reads the ledger again before each save, so a yes during a run is not lost.
+    func approvePersonRead() {
+        guard let plan = PersonReadWriter.plan(provider: aiProvider, chosen: PeopleSteps.peopleModel(chosen: aiModel)) else { return }
+        let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
+        personReadWait = nil
+        Task {
+            await Task.detached(priority: .utility) {
+                PeopleSteps.approveReads(paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
+            }.value
+            await runPeopleSteps()
         }
     }
 

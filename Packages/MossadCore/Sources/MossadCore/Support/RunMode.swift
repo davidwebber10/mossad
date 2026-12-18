@@ -27,8 +27,9 @@ public enum RunMode: Equatable, Sendable {
 
 /// Each thing a process of Mossad may do.
 public enum Duty: String, CaseIterable, Sendable {
-    // What a worker does, as the window app does too.
-    case recover, people, queue, inviteMatch, sync, digest, serverConfig, backup, coach, commitments, nextTime, personas, takeInMoved, statusFile
+    // What a worker does, as the window app does too. `personas`, `smallTalk`, and `reads` are the three steps of
+    // `PeopleSteps`, in that order.
+    case recover, people, queue, inviteMatch, sync, digest, serverConfig, backup, coach, commitments, nextTime, personas, smallTalk, reads, takeInMoved, statusFile
     // What only the app in front does.
     case detect, record, geminiNotes, calendarSnapshot, upcoming, hotKeys, loginItem, updater, notifications, weeklyMail, usageStats, retention, askPermission
     /// `window` is a window, a menu bar item, and a Dock icon; `sharedItems` the iCloud Keychain items for the iPhone;
@@ -38,12 +39,12 @@ public enum Duty: String, CaseIterable, Sendable {
     /// It reaches past the profile's folder: a provider, a store, a calendar, a server.
     public var leavesTheFolder: Bool {
         switch self {
-        case .inviteMatch, .sync, .digest, .serverConfig, .backup, .coach, .commitments, .nextTime, .personas: true
+        case .inviteMatch, .sync, .digest, .serverConfig, .backup, .coach, .commitments, .nextTime, .personas, .smallTalk, .reads: true
         default: false
         }
     }
 
     static let workerDuties: Set<Duty> = [.recover, .people, .queue, .inviteMatch, .sync, .digest, .serverConfig, .backup,
-                                          .coach, .commitments, .nextTime, .personas, .takeInMoved, .statusFile]
+                                          .coach, .commitments, .nextTime, .personas, .smallTalk, .reads, .takeInMoved, .statusFile]
     static let inertDuties: Set<Duty> = [.upcoming, .notifications, .window]
 }

@@ -459,14 +459,16 @@ public struct CoachProfile: Codable, Equatable, Sendable {
     }
 
     /// Removes what the memory holds of a deleted meeting: its lines, its moments, its place in the history,
-    /// its results on a focus, and the questions from it that wait for an answer. What the owner confirmed is a
-    /// fact of its own and stays, and so do the names of patterns, the notes on people, and the answers to cards.
+    /// its results on a focus, the questions from it that wait for an answer, and the proof that a read's points
+    /// keep of it. What the owner confirmed is a fact of its own and stays, and so do the names of patterns, the
+    /// notes on people, and the answers to cards.
     public mutating func forget(callID: String) {
         advice.removeAll { $0.callID == callID }
         observations.removeAll { $0.callID == callID }
         history.removeAll { $0.callID == callID }
         for i in foci.indices { foci[i].results.removeAll { $0.callID == callID } }
         questions.removeAll { $0.callID == callID && $0.status == .open }
+        forgetReadMoments(of: [callID])
         // The owner's answers to the cards stay: each is a signal about the coaching, not about the meeting, and
         // the other device keeps them too.
     }
@@ -500,6 +502,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         history.removeAll { calls.contains($0.callID) }
         advice.removeAll { calls.contains($0.callID) }
         for i in foci.indices { foci[i].results.removeAll { calls.contains($0.callID) } }
+        forgetReadMoments(of: calls)
     }
 
     /// A person whom a moved meeting alone made: the notes on them, under any name, and each fact, guidance,

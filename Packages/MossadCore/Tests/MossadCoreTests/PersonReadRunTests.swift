@@ -344,6 +344,34 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertNil(CoachProfile.peek(in: paths.coach).people["Sam Carter"]?.brief)
     }
 
+    func testAReplyCutOffTwiceIsAFailureForTwentyHoursAndBothTriesAreInTheLog() async throws {
+        try write(ReadFixture.samOverTheBar())
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        let usage = UsageLog(directory: tempDirectory())
+        model.log = usage
+        model.tokens = (input: 200_000, output: 64_000, model: "claude-sonnet-4-5")
+        model.cutOffAt = [1, 2]
+        var out = await run(model)
+        XCTAssertEqual([out.tried, out.failed, out.written], [1, 1, 0])
+        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertEqual(usage.all().map(\.outputTokens), [64_000, 64_000], "the owner paid for both tries")
+        let ledger = PersonReadLedger.load(from: paths.coach)
+        XCTAssertEqual(ledger.people.values.first, PersonReadLedger.Entry(date: now, calls: 6, result: .failed))
+        XCTAssertEqual(PersonReadBacklog.retryHours, 20)
+        out = await run(model)
+        XCTAssertEqual(out.tried, 0, "not again in the same day")
+        XCTAssertEqual(model.requests.count, 2)
+        // One cut-off costs the person nothing: the second answer is the read.
+        try write(ReadFixture.samOverTheBar())
+        try? FileManager.default.removeItem(at: paths.coach.appendingPathComponent(PersonReadLedger.fileName))
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        model.cutOffAt = [3]
+        out = await run(model)
+        XCTAssertEqual([out.tried, out.failed, out.written, out.requests], [1, 0, 1, 2])
+        XCTAssertEqual(model.requests.count, 4)
+    }
+
     func testTheOwnersReadIsNotTouchedByTheRun() async throws {
         try write(ReadFixture.samOverTheBar())
         var profile = CoachProfile()

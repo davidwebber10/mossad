@@ -74,7 +74,7 @@ public enum SyncPass {
                 let changed = try await cloud.push()
                 result.received = try await cloud.pull(includeMeetings: false)
                 let shared = try await cloud.pushShared(people: true, personas: inputs.personas, stop: callStarted,
-                                                        digest: inputs.serverIsMain ? makeDigest() : nil)
+                                                        digest: inputs.serverIsMain ? makeDigest() : nil, owner: owner)
                 if changed + shared > 0 { Log.info("Sync: \(changed + shared) changes sent to \(place)") }
                 // The server's tools read what time the Mac last sent everything: never the age of one record.
                 if inputs.serverIsMain, let connection {
@@ -94,7 +94,7 @@ public enum SyncPass {
                 // What the server's MCP reads besides the meetings, one way, by the same allowed-field lists:
                 // never during a call, when the disk and the network belong to the recording.
                 if !inputs.calling {
-                    let shared = try await mirror.pushShared(people: true, personas: inputs.personas, mirror: true, stop: callStarted, digest: makeDigest())
+                    let shared = try await mirror.pushShared(people: true, personas: inputs.personas, mirror: true, stop: callStarted, digest: makeDigest(), owner: owner)
                     if shared > 0 { Log.info("Server: \(shared) people, tasks, points, coach, and chat records copied") }
                     if !callStarted(), let connection {
                         try? await inputs.serverClient(connection).putConfig(owner: owner, personasInMCP: personasHere, syncedAt: Date())

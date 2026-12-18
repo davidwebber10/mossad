@@ -90,9 +90,10 @@ final class MeetingPrepStore {
     }
 
     private func inputs(_ meeting: UpcomingMeeting, key: Key, controller: AppController) -> Inputs {
-        // The coach's memory as the other pages show it: read one time for each change of it.
+        // The coach's memory as the other pages show it (nothing on a person who keeps no read, no older read of
+        // another person): read one time for each change of it.
         Inputs(meeting: meeting, owner: key.owner, records: controller.meetings, profiles: controller.library.profiles,
-               coach: controller.shownCoachProfile, reads: controller.personasOn ? controller.personaReads : [:], people: controller.paths.people, ownerEmails: [UserDefaults.standard.string(forKey: "ownerEmail") ?? ""],
+               coach: controller.visibleCoachProfile, reads: controller.personasOn ? controller.personaReads : [:], people: controller.paths.people, ownerEmails: [UserDefaults.standard.string(forKey: "ownerEmail") ?? ""],
                commitments: controller.paths.commitments, keep: key.keep)
     }
 
