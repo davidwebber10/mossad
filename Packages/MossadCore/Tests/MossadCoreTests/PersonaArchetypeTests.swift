@@ -893,5 +893,10 @@ extension PersonaArchetypeTests {
         XCTAssertEqual(two.input, one.input)
         let archetype = Double(PersonaRunner.archetypeInputTokens + PersonaRunner.archetypeOutputTokens)
         XCTAssertEqual(two.dollars - one.dollars, archetype * 9, accuracy: 0.001, "one archetype, at its own price")
+        // A model can price a request by the length of its own prompt (Haiku 5.5), so each request is priced by
+        // itself: never the tokens of all requests as one long prompt.
+        let each = PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { _, _ in 1 })
+        XCTAssertGreaterThan(each.requests, 2)
+        XCTAssertEqual(each.dollars, Double(each.requests), accuracy: 0.001)
     }
 }

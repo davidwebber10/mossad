@@ -81,4 +81,14 @@ final class ClaudePricingTests: XCTestCase {
         XCTAssertTrue(price.known)
         XCTAssertEqual(price.cost(1_000_000, 100_000), 8 + 4, accuracy: 1e-9)
     }
+
+    /// An estimate of several requests prices each by its own prompt: two prompts of 60,000 tokens are not one of
+    /// 120,000.
+    func testTheReadsEstimatePricesEachRequestByItsOwnPrompt() {
+        let price = PersonReadBacklog.price(service: .claude, model: "claude-haiku-5-5").cost
+        let two = PersonReadBacklog.dollars(of: [(60_000, 1_000), (60_000, 1_000)], price: price)
+        XCTAssertEqual(two, 2 * (0.06 * 0.10 + 0.001 * 0.50), accuracy: 0.000001)
+        let long = PersonReadBacklog.dollars(of: [(120_000, 1_000)], price: price)
+        XCTAssertEqual(long, 0.12 * 0.50 + 0.001 * 2.50, accuracy: 0.000001, "one long prompt pays the higher prices")
+    }
 }

@@ -83,15 +83,18 @@ public actor PersonaRunner {
         let saved = CoachPeople.read(paths: paths)
         let ledger = PersonaLedger.load(from: PersonaStore(paths: paths).directory)
         let due = due(records, ledger: ledger, since: since, saved: saved, owner: owner).filter { only?.contains($0.id) ?? true }
-        var requests = 0, input = 0, output = 0
+        // Each request is priced by itself: a model can price a request by the length of its own prompt.
+        var requests = 0, input = 0, output = 0, dollars = 0.0
         var people: [String: Int] = [:]
         for r in due {
             let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
             for s in speakers where s.handle != PersonaExtractor.ownerHandle { people[s.person, default: 0] += 1 }
             guard let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner) else { continue }
             requests += 1
-            input += (req.system.count + req.user.count) / 4
+            let tokens = (req.system.count + req.user.count) / 4
+            input += tokens
             output += extractOutputTokens
+            dollars += price(tokens, extractOutputTokens)
         }
         // One request of sentences for each person who reaches 2 calls, and for each person with a sentence that an
         // older word check refused: those are asked for again with no new call. One person is one request.
@@ -106,11 +109,11 @@ public actor PersonaRunner {
         requests += writes
         input += writes * writeInputTokens
         output += writes * writeOutputTokens
+        dollars += Double(writes) * price(writeInputTokens, writeOutputTokens)
         // One small request for the archetype of each person who gets enough calls for two shown traits.
         let named = people.values.filter { $0 >= archetypeCalls }.count
         requests += named
-        let archetypes = archetypePrice.map { $0(named * archetypeInputTokens, named * archetypeOutputTokens) } ?? price(named * archetypeInputTokens, named * archetypeOutputTokens)
-        let dollars = price(input, output) + archetypes
+        dollars += Double(named) * (archetypePrice.map { $0(archetypeInputTokens, archetypeOutputTokens) } ?? price(archetypeInputTokens, archetypeOutputTokens))
         input += named * archetypeInputTokens
         output += named * archetypeOutputTokens
         return (due.count, requests, input, output, dollars)
