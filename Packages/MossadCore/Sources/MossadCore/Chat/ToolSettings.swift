@@ -15,6 +15,8 @@ public struct ToolSettings: Sendable, Equatable {
     public var coach = false
     public var personaReads = true
     public var personaInMCP = true
+    /// "Remember small talk".
+    public var smallTalk = true
     public var liveTranscript = true
     public var captureScreens = false
     public var voiceFingerprints = true
@@ -42,6 +44,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.coach = d.bool(forKey: "coachEnabled")
         s.personaReads = d.object(forKey: "personaEnabled") as? Bool ?? true
         s.personaInMCP = d.object(forKey: "personaInMCP") as? Bool ?? true
+        s.smallTalk = d.object(forKey: ServiceSettings.rememberSmallTalkKey) as? Bool ?? true
         s.liveTranscript = d.object(forKey: "liveTranscript") as? Bool ?? true
         s.captureScreens = d.bool(forKey: "captureScreens")
         s.voiceFingerprints = d.object(forKey: "voiceFingerprints") as? Bool ?? true

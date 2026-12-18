@@ -9,6 +9,7 @@ final class RunModeTests: XCTestCase {
             .inviteMatch: (true, true, false), .sync: (true, true, false), .digest: (true, true, false),
             .serverConfig: (true, true, false), .backup: (true, true, false), .coach: (true, true, false),
             .commitments: (true, true, false), .nextTime: (true, true, false), .personas: (true, true, false),
+            .smallTalk: (true, true, false), .reads: (true, true, false),
             .takeInMoved: (true, true, false), .statusFile: (false, true, false),
             .detect: (true, false, false), .record: (true, false, false), .geminiNotes: (true, false, false),
             .calendarSnapshot: (true, false, false), .upcoming: (true, false, true), .hotKeys: (true, false, false),
@@ -40,7 +41,7 @@ final class RunModeTests: XCTestCase {
         let stays: Set<Duty> = [.recover, .people, .queue, .takeInMoved, .statusFile]
         for duty in Duty.allCases { XCTAssertEqual(RunMode.worker.runs(duty, madeUpRegistry: true), stays.contains(duty), "\(duty)") }
         for duty in Duty.allCases { XCTAssertEqual(RunMode.worker.runs(duty, madeUpRegistry: false), RunMode.worker.does(duty)) }
-        let leaves: Set<Duty> = [.inviteMatch, .sync, .digest, .serverConfig, .backup, .coach, .commitments, .nextTime, .personas]
+        let leaves: Set<Duty> = [.inviteMatch, .sync, .digest, .serverConfig, .backup, .coach, .commitments, .nextTime, .personas, .smallTalk, .reads]
         XCTAssertEqual(Set(Duty.allCases.filter(\.leavesTheFolder)), leaves)
     }
 }
