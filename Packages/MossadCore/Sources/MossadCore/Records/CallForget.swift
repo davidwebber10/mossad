@@ -129,6 +129,8 @@ public enum CallForget {
                 CoachRunner.forget(callID, paths: paths)
                 try stop("coach: the reads")
                 _ = PersonaStore(paths: paths).forget(callID: callID, at: now)
+                try stop("coach: the small talk")
+                SmallTalkStore(paths: paths).forget(callID: callID)
             case .books:
                 try stop("books: the tasks")
                 var tasks = try CommitmentBook.load(from: paths.commitments)
