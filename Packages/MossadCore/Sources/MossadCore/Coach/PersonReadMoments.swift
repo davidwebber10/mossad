@@ -65,7 +65,8 @@ extension PersonReadEvidence {
             var list: [(String, String)] = []
             for (whole, handle) in [(name, "P1"), (context.owner, "Owner")] where !whole.isEmpty {
                 list.append((whole, handle))
-                if let first = whole.split(whereSeparator: \.isWhitespace).first.map(String.init), first.count >= 2, first != whole { list.append((first, handle)) }
+                let first = PersonNames.first(whole)
+                if first.count >= 2, first != whole { list.append((first, handle)) }
             }
             for other in context.names where other.contains(" ") && other != name { list.append((other, "Other")) }
             return PersonaExtractor.replaceNames(text, list.sorted { ($0.0.count, $0.0) > ($1.0.count, $1.0) })
@@ -229,7 +230,7 @@ extension PersonReadEvidence {
     /// What the owner confirmed, what the owner said is not true, the earlier read, and the other people's reads.
     mutating func fill(from profile: CoachProfile, name: String, context c: Context) {
         let renames = Renames(name: name, context: c)
-        let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let first = PersonNames.first(name)
         var yes = profile.learnings(about: person, people: c.saved).map(\.text)
         yes += profile.answers.filter { $0.traitID != nil && $0.verdict == .yes && $0.person.map(c.saved.canonical) == person }.map(\.text)
         var no = PersonaRunner.rejected(person, profile: profile, first: first)
@@ -247,7 +248,7 @@ extension PersonReadEvidence {
         }
         otherReads = profile.people.sorted { $0.key < $1.key }.compactMap { key, note -> [String]? in
             guard key != own?.key, let brief = note.brief, (brief.style ?? 1) >= PersonBrief.currentStyle, !c.saved.isOwner(name: key), key != c.owner else { return nil }
-            let theirs = key.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? key
+            let theirs = PersonNames.first(key)
             let texts = ([brief.headline] + brief.sections.flatMap(\.points).map(\.text)).compactMap(\.nonBlank)
                 .map { PersonaExtractor.replaceNames($0, [(key, "P1"), (theirs, "P1")]) }
             return texts.isEmpty ? nil : texts

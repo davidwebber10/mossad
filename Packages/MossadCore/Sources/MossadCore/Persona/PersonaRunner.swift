@@ -192,7 +192,7 @@ public actor PersonaRunner {
             let traits = PersonaTraits.build(persona, answers: profile.answers)
             guard traits.contains(where: PersonaWriter.needsText) else { continue }
             guard canSpend(price(Self.writeInputTokens, Self.worstOutputTokens)) else { report.stopped = "the cap"; break }
-            let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+            let first = PersonNames.first(name)
             let calls = persona.calls.compactMap { byID[$0] }
             let names = Set(saved.others.map(\.name)).union(calls.flatMap { $0.speakerNames.values }).union([owner]).subtracting([name])
             do {
@@ -301,7 +301,7 @@ public actor PersonaRunner {
         guard let r = records[p.callID], let u = p.utterance(in: r, person: person, saved: saved), let i = r.utterances.firstIndex(of: u) else { return nil }
         var names: [(String, String)] = [(name, "P1"), (owner, "Owner")]
         for other in Set(r.speakerNames.values).subtracting([name, owner]) where !other.hasPrefix("Speaker ") { names.append((other, "another person")) }
-        if let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) { names.append((first, "P1")) }
+        names.append((PersonNames.first(name), "P1"))
         names.sort { $0.0.count > $1.0.count }
         let before = i > 0 ? PersonaExtractor.replaceNames(String(r.utterances[i - 1].text.prefix(PersonaExtractor.lineCharacters)), names) : nil
         return (PersonaExtractor.replaceNames(String(u.text.prefix(PersonaExtractor.lineCharacters)), names), before)
@@ -319,7 +319,7 @@ public actor PersonaRunner {
     /// What the owner said is not true of these people, with their handles: the statements of blocked traits.
     static func notTrue(_ speakers: [PersonaExtractor.Speaker], profile: CoachProfile) -> [String] {
         speakers.flatMap { s -> [String] in
-            let first = s.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? s.name
+            let first = PersonNames.first(s.name)
             return rejected(s.person, profile: profile, first: first).map { $0.replacingOccurrences(of: "P1", with: s.handle) }
         }
     }

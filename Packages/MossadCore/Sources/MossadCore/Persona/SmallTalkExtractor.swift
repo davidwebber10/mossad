@@ -230,7 +230,7 @@ public struct SmallTalkExtractor: Sendable {
         let trimmed = fact.trimmingCharacters(in: .whitespacesAndNewlines)
         let pattern = "\\b" + NSRegularExpression.escapedPattern(for: handle) + "\\b"
         guard trimmed.range(of: "^" + pattern, options: .regularExpression) != nil else { return nil }
-        let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let first = PersonNames.first(name)
         return trimmed.replacingOccurrences(of: pattern, with: first, options: .regularExpression)
     }
 

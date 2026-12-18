@@ -59,7 +59,8 @@ public struct PersonaArchetypeWriter: Sendable {
     /// The person's name as the handle, in a sentence that code or another step wrote with the name.
     static func handled(_ text: String, name: String) -> String {
         var names = [(name, "P1")]
-        if let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init), first != name { names.append((first, "P1")) }
+        let first = PersonNames.first(name)
+        if first != name { names.append((first, "P1")) }
         return PersonaExtractor.replaceNames(text, names)
     }
 
@@ -115,7 +116,7 @@ public struct PersonaArchetypeWriter: Sendable {
                      reasons: [String]) async throws -> PersonaArchetype {
         let reply = try await llm.json(system: Self.system, user: Self.user(shown, current: current, name: name, read: read, reasons: reasons), schema: Self.schema,
                                        effort: .low, purpose: .persona, as: Output.self)
-        let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let first = PersonNames.first(name)
         let sent = Dictionary(uniqueKeysWithValues: shown.enumerated().map { ("T\($0.offset + 1)", $0.element.id) })
         func plain(_ id: String) -> String { id.trimmingCharacters(in: .whitespaces) }
         let title = reply.name.split(whereSeparator: \.isWhitespace).joined(separator: " ")

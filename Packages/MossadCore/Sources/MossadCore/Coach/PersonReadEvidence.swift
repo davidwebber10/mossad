@@ -169,7 +169,7 @@ public struct PersonReadEvidence: Sendable, Equatable {
         Dictionary((moments + lines).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    public var first: String { name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name }
+    public var first: String { PersonNames.first(name) }
 
     /// The series the person is met in: a pattern needs two of them when there are two.
     public var seriesCount: Int { Set(calls.map(\.series)).count }
