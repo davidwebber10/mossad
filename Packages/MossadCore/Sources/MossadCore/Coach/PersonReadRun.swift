@@ -336,27 +336,27 @@ public enum PersonReadRun {
                 return .none(entry, first: isFirst)
             }
             let t = PersonReadBacklog.tokens(evidence)
-            let before = spent(phase)
             // The room that a request must find in the cap of the yes: a reply can be twice the estimate's. While
             // it is out, it keeps the room of a reply of the whole output limit.
             let full = PersonReadBacklog.capCost(input: t.input, price: price.cost)
             let worst = PersonReadBacklog.worstCost(input: t.input, price: price.cost)
+            let before: Double
             if isFirst {
-                guard await flight.startFirst(candidate.person, full: full, worst: worst, spent: before) else {
+                guard let spent = await flight.startFirst(candidate.person, full: full, worst: worst) else {
                     return lane.flying.isEmpty ? .stop("the cap", cancels: false) : .wait
                 }
-                left -= 1
+                (before, left) = (spent, left - 1)
             } else {
                 // A read outside the first round has no yes of its own: the 30 days have their cap.
                 let room = PersonReadBacklog.rewriteRoom(ledger: ledger, priceKnown: price.known, free: service == .local, now: now())
-                guard await flight.startRewrite(candidate.person, cost: price.cost(t.input, t.output), worst: worst, room: room, spent: before) else {
+                guard let spent = await flight.startRewrite(candidate.person, cost: price.cost(t.input, t.output), worst: worst, room: room) else {
                     guard lane.flying.isEmpty else { return .wait }
                     // The people stay due.
                     let due = candidates[index...].filter { !($0.due == .first && !ledger.firstRoundDone) }.count
                     Log.info(capLine(due: due, room: room))
                     return .stop("the cap of the rewrites", cancels: false)
                 }
-                rewrites += 1
+                (before, rewrites) = (spent, rewrites + 1)
             }
             // With nobody out, the dollars of the ledger count from here, as with one request at a time.
             if lane.flying.isEmpty { counted = before }

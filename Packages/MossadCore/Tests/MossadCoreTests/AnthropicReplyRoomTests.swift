@@ -140,6 +140,27 @@ final class AnthropicReplyRoomTests: XCTestCase {
         XCTAssertEqual(usage.all().map(\.outputTokens), [1_000])
     }
 
+    func testAStreamWhoseTaskIsCancelledEndsAndStillLogsItsUsage() async throws {
+        let usage = UsageLog(directory: tempDirectory())
+        let reply = open(characters: 3_000)
+        StubURLProtocol.handler = { _ in (200, reply) }
+        let session = StubURLProtocol.session()
+        StubURLProtocol.staysOpen = true
+        let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: session, usage: usage)
+        // The stream is read as far as it came, and it has no end.
+        let reading = XCTestExpectation(description: "the text of the stream arrived")
+        reading.assertForOverFulfill = false
+        let request = Task {
+            try await model.streamTools(system: "s", history: [], question: "q", tools: [], purpose: .coach, execute: { _, _ in "" }, onText: { _ in reading.fulfill() })
+        }
+        await fulfillment(of: [reading], timeout: 10)
+        request.cancel()
+        guard case .failure = await request.result else { return XCTFail("a cancelled request has no answer") }
+        XCTAssertEqual(usage.all().map(\.inputTokens), [200], "the provider bills what it read and wrote before the stop")
+        XCTAssertEqual(usage.all().map(\.outputTokens), [1_000])
+        XCTAssertEqual(usage.all().map(\.purpose), [.coach])
+    }
+
     func testAStreamThatEndsWithNoStopReasonRecordsTheOutputTokensItCounted() async throws {
         let usage = UsageLog(directory: tempDirectory())
         let reply = open(characters: 3_000)

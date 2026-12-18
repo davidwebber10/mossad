@@ -9,7 +9,7 @@ actor PersonReadFlight {
     private var worst: [String: Double] = [:]
     /// What is left of the first round's yes at the start of the run. Nil: no dollar limit.
     private let dollars: Double?
-    /// The dollars of the run so far, for the second try: a start is told them, read once before its person.
+    /// The dollars of the run so far. Each test reads them one time, in the same step as the requests that are out.
     private let spent: @Sendable () -> Double
     /// The rewrites: their room and the run's dollars when the first of the ones now out started, and the
     /// rewrites that started since. The ledger's room of now is not asked while one is out: it has the ones that
@@ -34,26 +34,28 @@ actor PersonReadFlight {
     }
 
     /// A request of the first round. `full`: the room that the test before a request asks for
-    /// (`PersonReadBacklog.capCost`). `spent`: the dollars of the run so far. False: it does not fit now, and
-    /// nothing is kept for it.
-    func startFirst(_ person: String, full: Double, worst cost: Double, spent: Double) -> Bool {
-        guard fitsFirst(person, full, spent: spent) else { return false }
+    /// (`PersonReadBacklog.capCost`). Nil: it does not fit now, and nothing is kept for it. Else the dollars of the
+    /// run at this start, which the run counts the request's cost from.
+    func startFirst(_ person: String, full: Double, worst cost: Double) -> Double? {
+        let spent = spent()
+        guard fitsFirst(person, full, spent: spent) else { return nil }
         worst[person] = cost
-        return true
+        return spent
     }
 
     /// A read outside the first round. `cost`: its estimate. `room`: what the ledger gives the rewrites now.
-    func startRewrite(_ person: String, cost: Double, worst most: Double, room now: PersonReadBacklog.Room, spent: Double) -> Bool {
+    func startRewrite(_ person: String, cost: Double, worst most: Double, room now: PersonReadBacklog.Room) -> Double? {
+        let spent = spent()
         if worst.isEmpty { (room, base, started) = (now, spent, 0) }
         let fits = switch room {
         case .unlimited: true
         case .dollars(let left): max(0, spent - base) + others(person) + cost <= left
         case .people(let left): started < left
         }
-        guard fits else { return false }
+        guard fits else { return nil }
         worst[person] = most
         started += 1
-        return true
+        return spent
     }
 
     /// Whether one more request of a person who is out fits, after a reply that was cut off and billed.
