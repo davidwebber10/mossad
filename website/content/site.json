@@ -341,7 +341,7 @@
           ],
           "icon": "brain.head.profile",
           "comingSoon": false,
-          "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaArchetype.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaDials.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaPairs.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SignaturePhrases.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SmallTalkRunner.swift", "Packages/MossadCore/Sources/MossadCore/People/PersonPulse.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadRun.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PeopleSteps.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadWriter.swift", "App/PersonReadView.swift"]
+          "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaArchetype.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonPortraitWriter.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaDials.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaPairs.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SignaturePhrases.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SmallTalkRunner.swift", "Packages/MossadCore/Sources/MossadCore/People/PersonPulse.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadRun.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PeopleSteps.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadWriter.swift", "App/PersonReadView.swift"]
         },
         {
           "id": "person-pdf",
