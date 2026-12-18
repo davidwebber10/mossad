@@ -74,6 +74,15 @@ public struct PersonReadWriter: Sendable {
         return false
     }
 
+    /// Whether a provider had no room for the request now: "too many requests" (429) or "overloaded" (529). Nothing
+    /// is wrong with the request itself.
+    static func isBusy(_ error: any Error) -> Bool {
+        switch error {
+        case SummaryError.http(let code, _), ProviderError.http(_, let code, _): code == 429 || code == 529
+        default: false
+        }
+    }
+
     /// The pack that this model can read: the budget of a large context, or what a small context holds.
     func pack(_ evidence: PersonReadEvidence, budget: Int) async throws -> PersonReadEvidence {
         var pack = evidence.fitted(to: budget)

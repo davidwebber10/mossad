@@ -142,7 +142,17 @@ public enum PersonReadRun {
         return r.status == .written && r.moveTo == nil
     }
 
-    /// Two people in a row whose request fails end the run: the provider does not answer, and the people left stay due.
+    /// The people whose requests are out at the same time, at most.
+    public static let width = 3
+
+    /// One request at a time for a model on this Mac and for a model with a small context: such a model answers
+    /// one request after the other, and a second one beside it only waits.
+    static func width(llm: any LanguageModel, service: UsageEvent.Service, most: Int = width) -> Int {
+        llm is any ContextLimitedModel || service == .local ? 1 : max(1, most)
+    }
+
+    /// Two failures with no reply between them, in the order the answers arrive, end the run: the provider does not
+    /// answer, and the people left stay due.
     static let failuresInARow = 2
     /// The room left of a yes is kept in hundredths of a cent, rounded down: a request that fits exactly still fits.
     static let roomSlack = 0.000_1
