@@ -40,10 +40,13 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
     /// Why the word check refused the answer, by reason ("judging: bossy", "name form"). Nil when it passed. With
     /// the owner's name: the last rewrite was refused, and the sentence and the tiles of before stay.
     public var refused: [String]?
+    /// Written from the person's read (`PersonPortraitWriter`), not from counted habits: no trait ids, no basis.
+    /// It shows where the read shows.
+    public var fromRead: Bool
 
     public init(name: String, line: String, superpower: String, kryptonite: String, symbol: String = PersonaArchetype.defaultSymbol, traits: [String] = [],
                 superpowerTrait: String? = nil, kryptoniteTrait: String? = nil, written: Date, basis: [String] = [], refusedNames: [String] = [], refusals: Int = 0,
-                ownerNamed: Bool = false, refused: [String]? = nil) {
+                ownerNamed: Bool = false, refused: [String]? = nil, fromRead: Bool = false) {
         self.name = name
         self.line = line
         self.superpower = superpower
@@ -58,10 +61,11 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
         self.refusals = refusals
         self.ownerNamed = ownerNamed
         self.refused = refused
+        self.fromRead = fromRead
     }
 
     enum CodingKeys: String, CodingKey {
-        case name, line, superpower, kryptonite, symbol, traits, superpowerTrait, kryptoniteTrait, written, basis, refusedNames, refusals, ownerNamed, refused
+        case name, line, superpower, kryptonite, symbol, traits, superpowerTrait, kryptoniteTrait, written, basis, refusedNames, refusals, ownerNamed, refused, fromRead
     }
 
     public init(from decoder: Decoder) throws {
@@ -80,6 +84,7 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
         refusals = try c.decodeIfPresent(Int.self, forKey: .refusals) ?? 0
         ownerNamed = try c.decodeIfPresent(Bool.self, forKey: .ownerNamed) ?? false
         refused = try c.decodeIfPresent([String].self, forKey: .refused)
+        fromRead = try c.decodeIfPresent(Bool.self, forKey: .fromRead) ?? false
     }
 
     /// Nothing to show: never written, refused by the check, or emptied by the owner's "Not right".
@@ -110,19 +115,27 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
     /// A name is not a mood: written when there is none yet, and again only when the basis changed. With the owner's
     /// own name too: then the name stays, and the sentence, the tiles, the chips, and the symbol are written again
     /// (`PersonaArchetypeWriter`). With the same basis only the owner's one "Not right" asks again: not two in a
-    /// row, and not an answer that the word check refused.
-    public static func needsWrite(current: PersonaArchetype?, traits: [PersonaTrait]) -> Bool {
-        guard eligible(traits: traits) else { return false }
+    /// row, and not an answer that the word check refused. `hasRead`: the person has a read that shows; then the
+    /// archetype is the portrait's, from the read, and the counted habits ask for none. One that was written from a
+    /// read is never written over from the habits.
+    public static func needsWrite(current: PersonaArchetype?, traits: [PersonaTrait], hasRead: Bool = false) -> Bool {
+        guard !hasRead, current?.fromRead != true, eligible(traits: traits) else { return false }
         guard let a = current else { return true }
         if Set(a.basis) != Set(basis(of: traits)) { return true }
         return a.isEmpty && a.refusals < maxRefusals && a.refused == nil
     }
 
+    /// An archetype that the owner's "Not right" emptied and that waits for another name.
+    public var waitsForName: Bool { isEmpty && refusals < Self.maxRefusals && refused == nil }
+
     /// The archetype as the pages show it, or nil: not eligible, nothing written, or refused twice. The chips are
     /// the stored trait ids that are still shown traits. A tile whose trait no longer shows is empty: the owner's
-    /// "never" to a habit must not leave a tile that rests on it.
+    /// "never" to a habit must not leave a tile that rests on it. One written from the read needs no habit: it
+    /// shows as it is, and the caller shows it only where the read shows.
     public static func shown(_ persona: Persona, traits: [PersonaTrait]) -> PersonaArchetype? {
-        guard eligible(traits: traits), var a = persona.archetype, !a.isEmpty, a.refusals < maxRefusals else { return nil }
+        guard var a = persona.archetype, !a.isEmpty, a.refusals < maxRefusals else { return nil }
+        if a.fromRead { return a.refused == nil ? a : nil }
+        guard eligible(traits: traits) else { return nil }
         let shown = Set(traits.filter(\.isShown).map(\.id))
         a.traits = a.traits.filter(shown.contains)
         if let t = a.superpowerTrait, !shown.contains(t) {
