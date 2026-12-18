@@ -28,6 +28,11 @@ public struct SmallTalkStore: Sendable {
         try StoredFile.load(SmallTalkFile.self, from: url(person), decoder: .coach)
     }
 
+    /// The person's file as it is, or nil: nothing is moved aside.
+    func peek(_ person: String) -> SmallTalkFile? {
+        (try? Data(contentsOf: url(person))).flatMap { try? JSONDecoder.coach.decode(SmallTalkFile.self, from: $0) }
+    }
+
     /// Writes the file, unless the file on disk is from a later build. A file with no fact and no mark is removed.
     public func save(_ file: SmallTalkFile) throws {
         let target = url(file.person)
@@ -180,11 +185,12 @@ public struct SmallTalkStore: Sendable {
     }
 
     /// A person's facts, newest first: their own file and the file of each record they took in, as one list with one
-    /// fact for a subject. None for a person the owner keeps no read on. A file that does not read gives none.
-    public func facts(of person: String, saved: CoachPeople = .none) -> [SmallTalkFact] {
+    /// fact for a subject. None for a person the owner keeps no read on. A file that does not read gives none, and
+    /// with `readOnly` it also stays where it is: a reader that only shows the facts moves nothing aside.
+    public func facts(of person: String, saved: CoachPeople = .none, readOnly: Bool = false) -> [SmallTalkFact] {
         let now = saved.isEmpty ? person : saved.canonical(person)
         guard !saved.notProfiled.contains(now) else { return [] }
-        let files = (saved.isEmpty ? [person] : saved.ids(of: person)).compactMap { (try? load($0)) ?? nil }
+        let files = (saved.isEmpty ? [person] : saved.ids(of: person)).compactMap { readOnly ? peek($0) : (try? load($0)) ?? nil }
         // Under the person of now, so a subject in two files is one; the id stays, so a delete finds its file.
         let all = files.flatMap(\.facts).map { f -> SmallTalkFact in
             var f = f

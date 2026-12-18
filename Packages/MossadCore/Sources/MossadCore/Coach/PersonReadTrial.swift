@@ -181,7 +181,7 @@ public enum PersonReadTrial {
         guard matches.count == 1, let id = matches.first, let name = saved.name(of: id) else {
             return (nil, matches.isEmpty ? "\(typed): no saved person has that name or id." : "\(typed): two saved people have that name: give the id.")
         }
-        let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let first = PersonNames.first(name)
         if let line = context.bar(of: id).line(first: first) { return (nil, "\(name): \(line)") }
         return (id, nil)
     }
@@ -242,7 +242,7 @@ public enum PersonReadTrial {
             ? String(format: "Estimated cost: $%.2f (about %d input and %d output tokens).", estimate.dollars, estimate.inputTokens, estimate.outputTokens)
             : "The price of \(plan.name) is not known.")
         if args.contains("--estimate-only") || chosen.isEmpty {
-            for u in under { say("\(u.name): \(u.bar.line(first: u.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? u.name) ?? "")") }
+            for u in under { say("\(u.name): \(u.bar.line(first: PersonNames.first(u.name)) ?? "")") }
             say("Nothing was sent.")
             return 0
         }
@@ -266,7 +266,7 @@ public enum PersonReadTrial {
         }
         if !under.isEmpty {
             say(rule("UNDER THE BAR: NO REQUEST"))
-            for u in under { say("\(u.name): \(u.bar.line(first: u.name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? u.name) ?? "")") }
+            for u in under { say("\(u.name): \(u.bar.line(first: PersonNames.first(u.name)) ?? "")") }
         }
         say(rule("TOTAL: \(numbers.people) \(numbers.people == 1 ? "person" : "people"), \(numbers.requests) \(numbers.requests == 1 ? "request" : "requests"), \(numbers.inputTokens) tokens in, "
             + "\(numbers.outputTokens) tokens out, " + String(format: "$%.2f", numbers.dollars)))

@@ -1,7 +1,7 @@
 import Foundation
 
 /// A phrase a person says much more often than the other people of the owner's meetings.
-public struct SignaturePhrase: Equatable, Sendable, Identifiable {
+public struct SignaturePhrase: Codable, Equatable, Sendable, Identifiable {
     /// As the person says it: lowercased, with an apostrophe kept ("what's the ask").
     public var text: String
     public var count: Int

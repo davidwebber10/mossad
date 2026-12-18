@@ -6,7 +6,7 @@ import Foundation
 extension ChatTools {
     static var peopleDefinitions: [ToolSpec] { [
         ToolSpec(name: "read_person",
-                 description: "Reads one person as the owner's People page shows them: person_id, every written form of the name, addresses, job and team, how many meetings (spoke or only invited), when last met, how often, time together; the owner's points for next time with them; how to present to them (when the coach has a read); talk numbers; topics; who they are often with; the meetings with them (call_id); their action items and the owner's promises to them; how the two talk (who starts, questions, cut-ins, reply times); what the owner confirmed about them; and the number of voice samples. person is a person_id, a whole name, or an address; a first name alone is not enough. sections narrows the answer to overview, meetings, tasks, analytics, knowledge, or voice.",
+                 description: "Reads one person as the owner's People page shows them: person_id, every written form of the name, addresses, job and team, how many meetings (spoke or only invited), when last met, how often, time together; the owner's points for next time with them; how to present to them (when the coach has a read); where the coach's read of them shows, also the archetype (its name and line, Superpower, Kryptonite), the pulse of the meetings, the coach's read in sections with what to try, the style dials, \"You and them\", and their signature phrases with counts; talk numbers; topics; who they are often with; the meetings with them (call_id); their action items and the owner's promises to them; how the two talk (who starts, questions, cut-ins, reply times); what the owner confirmed about them; and the number of voice samples. person is a person_id, a whole name, or an address; a first name alone is not enough. sections narrows the answer to overview, meetings, tasks, analytics, knowledge, or voice.",
                  schema: ["type": "object", "properties": [
                     "person": ["type": "string", "description": "A person_id, a whole name, or an email address."],
                     "sections": ["type": "array", "items": ["type": "string", "enum": PersonSection.allCases.map(\.rawValue)]],
@@ -58,7 +58,7 @@ extension ChatTools {
         let wanted = Set((input["sections"] as? [String] ?? []).compactMap(PersonSection.init(rawValue:)))
         func shows(_ s: PersonSection) -> Bool { wanted.isEmpty || wanted.contains(s) }
         let limit = min(input["limit"] as? Int ?? Self.defaultLimit, Self.maxLimit)
-        let id = p.id.rawValue, name = p.displayName, first = SeriesSuggestion.first(name)
+        let id = p.id.rawValue, name = p.displayName, first = PersonNames.first(name)
         let isOwner = p.isOwner
         // Two saved people with this name: what is kept by the name can be the other one's.
         let shared = Self.sharedName(name, in: savedPeople)
@@ -99,12 +99,14 @@ extension ChatTools {
                 parts.append("Next time I see \(first):\n" + (points.isEmpty ? "- nothing saved" : points.map { "- \($0.text) (point_id: \($0.id.uuidString))" }.joined(separator: "\n")))
             }
             if !isOwner {
+                // The page's own parts, from its one maker and only where the read shows. Never the small talk.
+                let page = showsRead ? toolPage(of: id) : nil
+                if let page { parts += archetypeParts(page) }
                 let read = shared ? nil : shownRead(of: id)
                 if let read, read.card != nil || !read.traits.isEmpty {
                     parts.append("How \(first) thinks (the coach's read, by code from several calls):\n" + read.text(name: first))
-                } else if showsRead, let brief = coach.note(on: name, people: coachPeople)?.value.brief {
-                    parts.append("The coach's read (from \(brief.calls) calls): \(brief.headline)\n" + brief.sections.map { "\($0.title): " + $0.points.map(\.text).joined(separator: " ") }.joined(separator: "\n"))
                 }
+                if let page { parts += readParts(page) + styleParts(page) }
             }
             var numbers = ["\(stats.totalTalk > 0 ? Self.duration(stats.totalTalk) : "none") \(isOwner ? "total talk time" : "\(first) talking")"]
             numbers.append("average talk share " + (stats.averageShare.map(Self.percent) ?? "not known"))

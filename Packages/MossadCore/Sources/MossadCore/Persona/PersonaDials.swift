@@ -1,8 +1,8 @@
 import Foundation
 
 /// One Style dial of the person page: a pair of opposite values, the person's dot and the owner's ring on one track.
-public struct PersonaDial: Equatable, Sendable, Identifiable {
-    public enum Side: String, Sendable { case left, right }
+public struct PersonaDial: Codable, Equatable, Sendable, Identifiable {
+    public enum Side: String, Codable, Sendable { case left, right }
 
     /// The dimension's raw value.
     public var id: String
@@ -115,7 +115,9 @@ public enum PersonaDials {
         let leaning = leans.map { $0 == .left ? spec.leftValues : spec.rightValues } ?? sides
         let strongest = standsOn.sorted { ($0.confidence, $1.id) > ($1.confidence, $0.id) }
         guard let pick = strongest.first(where: { leaning.contains($0.value) }) ?? strongest.first else { return nil }
-        return Place(at: endInset + (1 - 2 * endInset) * right / (left + right), leans: leans, traitID: pick.id, setting: setting)
+        // Rounded far below what shows: the weights are sums in no fixed order, and the same moments must give the same place.
+        let at = endInset + (1 - 2 * endInset) * (right / (left + right))
+        return Place(at: (at * 1e9).rounded() / 1e9, leans: leans, traitID: pick.id, setting: setting)
     }
 
     static func help(dot: PersonaSetting?, ring: PersonaSetting?) -> String? {

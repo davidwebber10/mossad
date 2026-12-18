@@ -1,8 +1,8 @@
 import Foundation
 
 /// One sentence of "You and <first name>": how a habit of the owner sits beside the same kind of habit of the person.
-public struct PersonaPair: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Sendable { case differs, matches }
+public struct PersonaPair: Codable, Equatable, Sendable, Identifiable {
+    public enum Kind: String, Codable, Sendable { case differs, matches }
 
     /// One row for a dimension.
     public var id: String { dimension.rawValue }

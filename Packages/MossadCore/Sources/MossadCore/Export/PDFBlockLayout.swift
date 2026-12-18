@@ -17,6 +17,8 @@ struct PDFBlockLayout {
     private var cards = 0
     private var block: Int?
     private var pendingBreak = false
+    /// A line that says what the next block is waits above it.
+    private var captioned = false
     /// The document's eyebrow, drawn by a hero that takes the header's place.
     var heroEyebrow: String?
 
@@ -43,12 +45,16 @@ struct PDFBlockLayout {
     }
 
     /// A page may end before the block only when no label waits above it.
-    var opens: Bool { last != .sectionLabel && last != .subsection && last != .cardStart }
+    var opens: Bool { !captioned && last != .sectionLabel && last != .subsection && last != .cardStart }
+
+    /// The block just added says what the next one is, as "Your talk share" over its bars: no page ends between the two.
+    mutating func holdNext() { captioned = !slices.isEmpty }
 
     mutating func append(_ new: [PDFSlice], gap: CGFloat) {
         guard !new.isEmpty else { return }
         var new = new
         new[0].gap = gap
+        captioned = false
         if pendingBreak {
             new[0].forcesBreak = true
             pendingBreak = false
@@ -226,8 +232,12 @@ struct PDFBlockLayout {
         last = .text
     }
 
+    /// Bars up to this many are one small figure: a page never ends inside it.
+    static let wholeBars = 8
+
     /// `pairs`: short rows that never stand alone at a page's foot or head; tall rows such as charts may.
-    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true) {
+    /// `whole`: no page ends between the rows.
+    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true, whole: Bool = false) {
         guard !new.isEmpty else { return }
         var new = new
         let opening = opens
@@ -235,7 +245,7 @@ struct PDFBlockLayout {
         let count = new.count
         for i in new.indices {
             if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
-            new[i].breakable = i == 0 ? opening : (!pairs || keepsRows(i, of: count))
+            new[i].breakable = i == 0 ? opening : (!whole && (!pairs || keepsRows(i, of: count)))
         }
         append(new, gap: first)
         last = .other
@@ -410,7 +420,7 @@ struct PDFBlockLayout {
                               color: PDFStyle.ink))
             return PDFSlice(height: max(label.height, lineHeight), marks: marks)
         }
-        rows(new)
+        rows(new, whole: new.count <= Self.wholeBars)
     }
 
     private mutating func charts(_ charts: [ExportChart]) {

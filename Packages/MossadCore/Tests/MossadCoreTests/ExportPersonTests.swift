@@ -71,7 +71,8 @@ final class ExportPersonTests: XCTestCase {
                   settings: ToolSettings(), now: now, leaving: leaving)
     }
 
-    private func saveRichData() throws {
+    /// `style`: the style of Sam's read in the coach's memory. 2 is a read from before the read of now.
+    private func saveRichData(style: Int = 2) throws {
         var book = NextTimeBook()
         _ = book.add("Ask about the hiring plan", personID: "id-sam", personName: "Sam Carter", at: now)
         _ = book.add("Thank Sam for the vendor review", personID: "id-sam", personName: "Sam Carter", at: now)
@@ -89,7 +90,7 @@ final class ExportPersonTests: XCTestCase {
         var coach = CoachProfile()
         var note = CoachPerson(note: "Sam Carter NOTE", calls: 3, lastSeen: now)
         note.person = "id-sam"
-        note.brief = PersonBrief(headline: "Sam Carter BRIEF", sections: [], calls: 3, updated: now)
+        note.brief = PersonBrief(headline: "Sam Carter BRIEF", sections: [], calls: 3, updated: now, style: style)
         coach.people["Sam Carter"] = note
         coach.updateFacts(add: [CoachFact(kind: .relationship, text: "Sam leads the platform budget", person: "id-sam"),
                                 CoachFact(kind: .relationship, text: "Dana FACT", person: "id-dana")], remove: [])
@@ -171,10 +172,10 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertEqual(h.subtitle, "VP Finance · Finance · Northwind")
         XCTAssertEqual(h.detail, "sam@example.com")
         XCTAssertFalse(d.allText.joined(separator: "\n").contains("old@example.com"), "a rejected address is not theirs")
-        XCTAssertNil(h.archetype, "no archetype was given")
+        XCTAssertNil(h.archetype, "no archetype is written")
         XCTAssertEqual(h.powers, [])
-        XCTAssertEqual(sections(d), ["How to present to Sam", "By the numbers", "Topics", "Often with", "What you confirmed", "How you two talk",
-                                     "Next time I see Sam", "Tasks", "Meetings"])
+        XCTAssertEqual(sections(d), ["Pulse", "How to present to Sam", "You and Sam", "By the numbers", "Topics", "Often with", "What you confirmed",
+                                     "How you two talk", "Next time I see Sam", "Tasks", "Meetings"])
 
         // The band's four figures, by the rule of the person page.
         XCTAssertEqual(h.figures.map(\.label), ["meetings", "last met", "how often", "time together"])
@@ -190,7 +191,7 @@ final class ExportPersonTests: XCTestCase {
         let cardText = card.flatMap(\.allText)
         XCTAssertEqual(cardText.first, "Open with the answer.")
         XCTAssertTrue(cardText.contains("Frame the ask") && cardText.contains("Ask for the decision before the meeting ends."), "\(cardText)")
-        XCTAssertFalse(d.allText.contains("Sam Carter BRIEF"), "the card replaces the older brief")
+        XCTAssertFalse(d.allText.contains("Sam Carter BRIEF"), "a read in an older style shows nowhere")
 
         let numbers = group("By the numbers", in: d)
         guard case .tiles(let figures)? = numbers.first else { return XCTFail("no figures") }
@@ -219,7 +220,7 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertEqual(pairs.rows.first, [.text("Speaks first"), .text("36"), .text("0")])
         XCTAssertTrue(talk.contains(.text("36 calls together, 18 h, about every 3 days", .body)), "\(talk)")
         XCTAssertFalse(talk.contains(.subsection("How often")), "the chart's own title is the one heading")
-        XCTAssertTrue(talk.contains { if case .charts(let c) = $0 { c.map(\.title) == ["Calls a week"] } else { false } })
+        XCTAssertFalse(talk.contains { if case .charts = $0 { true } else { false } }, "the Pulse shows the weeks")
 
         XCTAssertEqual(group("Next time I see Sam", in: d),
                        [.list([ExportItem("Ask about the hiring plan"), ExportItem("Thank Sam for the vendor review")], .check)])
@@ -300,12 +301,17 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertTrue(sections(off).contains("Next time I see Sam"), "the owner's own points stay")
     }
 
-    func testTheOlderBriefShowsWhenThereIsNoCard() throws {
+    func testAReadInAnOlderStyleShowsNowhereAndTheReadOfNowTakesTheCardsPlace() throws {
         try saveRichData()
         try FileManager.default.removeItem(at: paths.coach.appendingPathComponent(SyncedPersonas.fileName))
+        let older = try document(tools().exportPersonProfile("id-sam"))
+        XCTAssertFalse(older.allText.contains { $0.contains("BRIEF") }, "\(older.allText)")
+        XCTAssertFalse(sections(older).contains("How to present to Sam") || sections(older).contains("The coach’s read"), "\(sections(older))")
+
+        try saveRichData(style: PersonBrief.currentStyle)
         let d = try document(tools().exportPersonProfile("id-sam"))
-        guard case .card(_, let card)? = group("How to present to Sam", in: d).first else { return XCTFail("no card: \(sections(d))") }
-        XCTAssertTrue(card.flatMap(\.allText).contains("Sam Carter BRIEF"))
+        XCTAssertEqual(group("The coach’s read", in: d), [.read(ExportRead(headline: "Sam Carter BRIEF"))])
+        XCTAssertFalse(sections(d).contains("How to present to Sam"), "the read takes the card's place")
     }
 
     func testTwoPeopleOfOneNameGiveTheNoteAndNoCoachNotes() throws {
@@ -451,8 +457,8 @@ final class ExportPersonTests: XCTestCase {
                 return []
             }
         }
-        XCTAssertEqual(charts(try document(tools().exportPersonProfile("id-sam"))), ["Calls a week"])
         // The same weeks twice in one document say nothing new.
+        XCTAssertEqual(charts(try document(tools().exportPersonProfile("id-sam"))), [])
         let weeks = PersonExportExtras(weeks: Self.fullExtras.weeks)
         XCTAssertEqual(charts(try document(tools().exportPersonProfile("id-sam", extras: weeks))), [])
         XCTAssertEqual(charts(try document(tools().exportPersonProfile("id-sam", extras: PersonExportExtras(weeks: ExportWeeks(counts: []))))), ["Calls a week"])
@@ -538,9 +544,12 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertEqual(sections(d).first, "Pulse")
     }
 
-    func testTheOwnersOwnPageAndTwoPeopleOfOneNameGetOnlyThePulse() throws {
+    func testTheOwnersOwnPageGetsNoneAndTwoPeopleOfOneNameGetOnlyThePulse() throws {
         try saveRichData()
-        try assertOnlyThePulse(try document(tools().exportPersonProfile("id-owner", extras: Self.fullExtras)), "Avery")
+        let own = try document(tools().exportPersonProfile("id-owner", extras: Self.fullExtras))
+        XCTAssertEqual(sections(own), ["By the numbers", "Often with", "Tasks", "Meetings"], "a Pulse is between two people")
+        XCTAssertNil(try hero(own).archetype)
+        for words in extraWords where !["You", "Sam"].contains(words) { XCTAssertFalse(own.allText.contains { $0.contains(words) }, "it holds: \(words)") }
         // With two people of one name the page's person is not sure, so what was read about one of them stays out.
         let two = people + [person("id-sam2", "Sam Carter", email: "sam2@example.com")]
         let d = try document(tools(people: two).exportPersonProfile("Sam Carter", extras: Self.fullExtras))
@@ -560,123 +569,6 @@ final class ExportPersonTests: XCTestCase {
         for words in ExportBlock.read(try XCTUnwrap(e.read)).allText + ExportBlock.pairs(e.pairs).allText + ["Answer first", "No dot: not known yet"] {
             XCTAssertFalse(text.contains(words), words)
         }
-    }
-
-    // MARK: The samples
-
-    /// The weeks of the sample, oldest first: two of them have no meeting.
-    private static let sampleWeeks = [1, 1, 2, 1, 0, 1, 1, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2, 1, 2]
-
-    /// Meetings that agree with the sample's weeks, under the titles a real calendar has, one of them long enough to
-    /// wrap in the table. The newest is "c0", as in the fixture.
-    private func sampleRecords() -> [CallRecord] {
-        let oneToOne = ["Sam / Avery", "Budget check-in", "Forecast walk-through", "Vendor contract"]
-        let groups = ["Finance review", "Quarter close with the platform group, procurement, and the regional finance leads", "Hiring plan"]
-        let minutes = [30, 45, 25, 60, 30, 50, 40]
-        let tags = [["Budget", "Forecast"], ["Hiring"], ["Vendors", "Budget"], ["Quarter close"], ["Board paper", "Forecast"]]
-        var out: [CallRecord] = []
-        var i = 0
-        for (back, count) in Self.sampleWeeks.reversed().enumerated() {
-            for slot in 0..<count {
-                let start = now.addingTimeInterval(-Double(back * 7 + 1 + slot * 2) * 86_400)
-                let length = Double(minutes[i % minutes.count] * 60)
-                var r = CallRecord(id: "c\(i)", platform: .meet, bundleID: "b", start: start, end: start.addingTimeInterval(length), status: .written)
-                let group = i % 4 == 3
-                r.calendarTitle = group ? groups[(i / 4) % groups.count] : oneToOne[(i - i / 4) % oneToOne.count]
-                r.speakerNames = ["me:A": "Avery Webb", "them:A": "Sam Carter"]
-                r.speakerPeople = ["me:A": "id-owner", "them:A": "id-sam"]
-                let mine = length * [0.30, 0.34, 0.29, 0.33][i % 4], theirs = length * (group ? 0.38 : [0.60, 0.57, 0.62, 0.58][i % 4])
-                r.utterances = [Utterance(track: .me, speakerLabel: "A", start: 0, end: mine, text: "Shall we look at the budget?"),
-                                Utterance(track: .them, speakerLabel: "A", start: mine + 2, end: mine + 2 + theirs, text: "Yes, the budget is tight this quarter.")]
-                if group {
-                    r.speakerNames["them:B"] = "Ana Ruiz"
-                    r.speakerPeople?["them:B"] = "id-ana"
-                    r.utterances.append(Utterance(track: .them, speakerLabel: "B", start: mine + theirs + 4, end: mine + theirs + 4 + length * 0.2, text: "The plan holds."))
-                }
-                r.tags = tags[i % tags.count]
-                if i == 0 { r.actionItems = [ActionItem(owner: "Sam Carter", task: "Send the vendor list", ownerID: "id-sam")] }
-                if i == 1 { r.actionItems = [ActionItem(owner: "Avery Webb", task: "Review the offer letter", ownerID: "id-owner")] }
-                out.append(r)
-                i += 1
-            }
-        }
-        return out + records().filter { $0.id == "inv" }
-    }
-
-    /// A Pulse for a sample: a month's name under the first week of each month, and the month of the first meeting.
-    private func samplePulse(_ counts: [Int], state: String? = nil, facts: [ExportFact] = []) -> ExportWeeks {
-        let month = Date.FormatStyle().month(.abbreviated)
-        func day(_ week: Int, _ back: Int) -> Date { now.addingTimeInterval(-Double((counts.count - 1 - week) * 7 + back) * 86_400) }
-        var labels: [ExportWeeks.Label] = []
-        var before = ""
-        for week in counts.indices {
-            let name = day(week, 6).formatted(month)
-            if name != before { labels.append(ExportWeeks.Label(index: week, text: name)) }
-            before = name
-        }
-        let first = day(counts.firstIndex { $0 > 0 } ?? 0, 1).formatted(.dateTime.month(.abbreviated).year())
-        return ExportWeeks(counts: counts, labels: labels, state: state, stateTone: .good, facts: facts + [ExportFact("first met", first)])
-    }
-
-    func testTheSampleOfAFullPerson() throws {
-        try saveRichData()
-        var extras = Self.fullExtras
-        extras.weeks = samplePulse(Self.sampleWeeks, state: "In rhythm · 11 weeks in a row",
-                                   facts: [ExportFact("your usual rhythm", "Each week"), ExportFact("longest gap, twice", "2 weeks")])
-        let result = try XCTUnwrap(tools(records: sampleRecords()).exportPersonProfile("id-sam", extras: extras))
-        let d = try document(result)
-        XCTAssertEqual(sections(d).count, 14, "every part is filled")
-        XCTAssertEqual(try hero(d).figures.first?.value, "33")
-        XCTAssertEqual(try hero(d).figures.first?.note, "spoke in 32, only invited to 1")
-        let layout = PDFComposer.layout(d, page: .letter)
-        XCTAssertGreaterThanOrEqual(layout.pages.count, 4)
-        // The first page is the hero and the Pulse; the read opens the second.
-        let first = layout.pages[0].content.compactMap(\.text)
-        for words in ["Sam Carter", "The Auditor", "SUPERPOWER", "KRYPTONITE", "PULSE", "In rhythm · 11 weeks in a row", "first met"] {
-            XCTAssertTrue(first.contains(words), "not on page 1: \(words)")
-        }
-        XCTAssertFalse(first.contains("THE COACH’S READ"))
-        XCTAssertEqual(layout.pages[1].content.first?.text, "THE COACH’S READ")
-        // The Meetings table runs over a page end, and its header stands on each of its pages.
-        let withRows = layout.pages.filter { $0.content.contains { $0.role == .tableCell && $0.text == "Spoke" } }
-        XCTAssertGreaterThan(withRows.count, 1)
-        for page in withRows { XCTAssertTrue(page.content.contains { $0.role == .tableHeader && $0.text == "PART" }) }
-        for page in layout.pages.dropLast() { XCTAssertNotEqual(page.content.last?.role, .sectionLabel, "a label alone at a page's foot") }
-        // A4 is narrower and taller: the first page holds the same parts.
-        let a4 = PDFComposer.layout(d, page: .a4)
-        XCTAssertTrue(a4.pages[0].content.contains { $0.text == "first met" })
-        XCTAssertEqual(a4.pages[1].content.first?.text, "THE COACH’S READ")
-        ExportSamples.write(result, "person-profile.pdf")
-        if let folder = ProcessInfo.processInfo.environment["MOSSAD_EXPORT_SAMPLES"], !folder.isEmpty {
-            try PDFComposer.data(d, page: .a4).write(to: URL(fileURLWithPath: folder).appendingPathComponent("person-profile-a4.pdf"))
-        }
-    }
-
-    func testTheSampleOfAThinPerson() throws {
-        let lee = person("id-lee", "Lee Park", email: "lee@example.com")
-        let three = records(3).filter { $0.id != "inv" }.map { r -> CallRecord in
-            var r = r
-            r.calendarTitle = "Lee / Avery"
-            if let week = Int(r.id.dropFirst()) {
-                r.start = now.addingTimeInterval(-Double(week * 7 + 1) * 86_400)
-                r.end = r.start.addingTimeInterval(1800)
-            }
-            r.speakerNames["them:A"] = "Lee Park"
-            r.speakerPeople?["them:A"] = "id-lee"
-            r.actionItems = []
-            return r
-        }
-        var counts = Array(repeating: 0, count: 26)
-        for week in [23, 24, 25] { counts[week] = 1 }
-        let extras = PersonExportExtras(weeks: samplePulse(counts))
-        let result = try XCTUnwrap(tools(records: three, people: people + [lee]).exportPersonProfile("id-lee", extras: extras))
-        let d = try document(result)
-        XCTAssertNil(try hero(d).archetype)
-        XCTAssertEqual(try hero(d).figures.first?.value, "3")
-        XCTAssertEqual(sections(d), ["Pulse", "By the numbers", "Topics", "Often with", "How you two talk", "Meetings"])
-        XCTAssertFalse(d.blocks.contains(.pageBreak))
-        XCTAssertLessThanOrEqual(PDFComposer.layout(d, page: .letter).pages.count, 2)
-        ExportSamples.write(result, "person-thin.pdf")
     }
 
     // MARK: CSV

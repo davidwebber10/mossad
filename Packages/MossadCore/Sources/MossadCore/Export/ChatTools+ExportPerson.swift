@@ -1,23 +1,24 @@
 import Foundation
 
-/// What the person page adds to the profile PDF, made by the page's own rules and passed in.
-public struct PersonExportExtras: Equatable, Sendable {
-    public var archetype: String?
-    public var line: String?
-    public var superpower: String?
-    public var kryptonite: String?
-    public var weeks: ExportWeeks?
-    public var read: ExportRead?
-    public var dials: [ExportDial]
+/// What the person page adds to the profile PDF, as blocks: a step between the page's one maker
+/// (`ChatTools.personPage`) and the document.
+struct PersonExportExtras: Equatable, Sendable {
+    var archetype: String?
+    var line: String?
+    var superpower: String?
+    var kryptonite: String?
+    var weeks: ExportWeeks?
+    var read: ExportRead?
+    var dials: [ExportDial]
     /// "You and Sam": the sentences, the talk split of the 1:1s, and up to three tiles.
-    public var pairs: [ExportPair]
-    public var talk: ExportSplit?
-    public var tiles: [ExportTile]
+    var pairs: [ExportPair]
+    var talk: ExportSplit?
+    var tiles: [ExportTile]
     /// Each line with its day as `trailing`.
-    public var smallTalk: [ExportItem]
-    public var phrases: [ExportPhrase]
+    var smallTalk: [ExportItem]
+    var phrases: [ExportPhrase]
 
-    public init(archetype: String? = nil, line: String? = nil, superpower: String? = nil, kryptonite: String? = nil, weeks: ExportWeeks? = nil,
+    init(archetype: String? = nil, line: String? = nil, superpower: String? = nil, kryptonite: String? = nil, weeks: ExportWeeks? = nil,
                 read: ExportRead? = nil, dials: [ExportDial] = [], pairs: [ExportPair] = [], talk: ExportSplit? = nil, tiles: [ExportTile] = [],
                 smallTalk: [ExportItem] = [], phrases: [ExportPhrase] = []) {
         self.archetype = archetype
@@ -49,7 +50,7 @@ extension ChatTools {
         var isOwner: Bool
         /// The voice profile of the People list, for the addresses of a voice with no saved person.
         var voice: VoiceProfile?
-        var first: String { SeriesSuggestion.first(name) }
+        var first: String { PersonNames.first(name) }
     }
 
     private func personSubject(_ item: String) -> PersonSubject? {
@@ -66,8 +67,11 @@ extension ChatTools {
 
     // MARK: The profile
 
-    func exportPersonProfile(_ item: String, extras: PersonExportExtras = PersonExportExtras()) -> ExportResult? {
+    /// `extras`: nil makes them from the person page's own maker, which is what every export does; a test of the
+    /// document's order and breaks gives its own.
+    func exportPersonProfile(_ item: String, extras given: PersonExportExtras? = nil) -> ExportResult? {
         guard let s = personSubject(item) else { return nil }
+        let extras = given ?? personExportExtras(id: s.id, name: s.name, isOwner: s.isOwner)
         let name = s.name, first = s.first, isOwner = s.isOwner
         // Two saved people with this name: what is kept by the name can be the other one's.
         let shared = Self.sharedName(name, in: savedPeople)
@@ -80,7 +84,7 @@ extension ChatTools {
         let read = isOwner || shared ? nil : s.id.flatMap(shownRead)
 
         // What the page read about this one person shows only for a sure person who keeps a read; of the page's new
-        // parts the Pulse alone, a count of meetings, shows for everybody.
+        // parts the Pulse alone, a count of meetings, shows for everybody but the owner.
         let off = s.id.map { coachPeople.notProfiled.contains(coachPeople.canonical($0)) } ?? false
         let sure = !isOwner && !shared && !off
         let reads = sure && showsRead
@@ -90,33 +94,25 @@ extension ChatTools {
         var blocks: [ExportBlock] = [.hero(hero)]
         if shared { blocks.append(.text("Two saved people have this name, so the numbers by name count both.", .note)) }
 
-        let pulse = extras.weeks.flatMap { $0.counts.isEmpty ? nil : $0 }
+        let pulse = isOwner ? nil : extras.weeks.flatMap { $0.counts.isEmpty ? nil : $0 }
         if let pulse {
             blocks += [.section("Pulse"), .weeks(pulse)]
             // The first page is the head and the Pulse: the read opens the next one whole.
             if hero.hasPanel, coachRead != nil { blocks.append(.pageBreak) }
         }
 
-        // The coach's read; without one, "How to present to Sam": the card, else the older brief, where the app shows them.
+        // The coach's read; without one, "How to present to Sam": the card, where the app shows it. A read in an
+        // older style shows nowhere.
         if let coachRead {
             blocks += [.section("The coach’s read"), .read(coachRead)]
-        } else if !isOwner {
-            if let card = read?.card {
-                let lead = card.lines.first { $0.text == card.headline }
-                var inside: [ExportBlock] = [.text(card.headline, .lead)]
-                if let lead { inside.append(.text(Self.personSentence(lead.confidenceLine), .note)) }
-                for line in card.lines where line.id != lead?.id {
-                    inside += [.text(line.kind.title, .secondary), .text(line.text, .body), .text(Self.personSentence(line.confidenceLine), .note)]
-                }
-                blocks += [.section("How to present to \(first)"), .card(title: nil, blocks: inside)]
-            } else if showsRead, let brief = coach.note(on: name, people: coachPeople)?.value.brief {
-                var inside: [ExportBlock] = [.text(brief.headline, .lead),
-                                             .text("From \(brief.calls) \(brief.calls == 1 ? "call" : "calls")", .note)]
-                for section in brief.sections where !section.points.isEmpty {
-                    inside += [.text(section.title, .secondary), .text(section.points.map(\.text).joined(separator: " "), .body)]
-                }
-                blocks += [.section("How to present to \(first)"), .card(title: "The coach’s read", blocks: inside)]
+        } else if !isOwner, let card = read?.card {
+            let lead = card.lines.first { $0.text == card.headline }
+            var inside: [ExportBlock] = [.text(card.headline, .lead)]
+            if let lead { inside.append(.text(Self.personSentence(lead.confidenceLine), .note)) }
+            for line in card.lines where line.id != lead?.id {
+                inside += [.text(line.kind.title, .secondary), .text(line.text, .body), .text(Self.personSentence(line.confidenceLine), .note)]
             }
+            blocks += [.section("How to present to \(first)"), .card(title: nil, blocks: inside)]
         }
 
         // Style, the two of you, small talk, and the phrases.
