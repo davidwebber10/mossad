@@ -85,7 +85,7 @@ public enum PersonPortraitTrial {
         if all {
             chosen = limit.map { Array(known.prefix(max(0, $0))) } ?? known
         } else {
-            for one in list ?? typed.map { [$0] } ?? [] {
+            for one in list ?? typed.map({ [$0] }) ?? [] {
                 let found = find(one, among: known, context: context)
                 if let line = found.line { say(line) }
                 if let s = found.subject, !chosen.contains(where: { $0.id == s.id }) { chosen.append(s) }
