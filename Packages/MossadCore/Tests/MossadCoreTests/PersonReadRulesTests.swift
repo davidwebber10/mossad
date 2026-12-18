@@ -112,10 +112,56 @@ final class PersonReadRulesTests: XCTestCase {
         XCTAssertEqual(reason(insight("P1 hears Lee's plan first."), e), .otherPerson)
         let advice = PersonReadDraft.Point(id: "A1", section: .toEngage, text: "Wait for the plan in P1's words.", say: "Ask what Park thinks.", restsOn: "T1")
         XCTAssertEqual(reason(advice, e, others: [insight(good)]), .otherPerson)
-        // The first word of a sentence has its capital anyway, and the person's own name is no other person.
+        // A word that starts a sentence and is also an ordinary word is no name, and the person's own name is no
+        // other person.
         XCTAssertNil(reason(insight("P1 says: \"Park it for now.\" Park the idea and P1 comes back to it."), e))
         XCTAssertNil(PersonReadRules.otherPerson(in: "Carter decides late, and what Sam hears first counts most.", evidence: e))
         XCTAssertNil(PersonReadRules.otherPerson(in: "P1 leaves the lee side of a plan alone.", evidence: e))
+    }
+
+    func testAnotherPersonsNameAtTheStartOfASentenceDropsThePointToo() {
+        let e = evidence()
+        XCTAssertEqual(reason(insight("Ruiz agrees first, and then P1 agrees."), e), .otherPerson)
+        XCTAssertEqual(reason(insight("P1 waits. Lee decides, and P1 follows."), e), .otherPerson)
+        XCTAssertEqual(reason(insight("Ana's yes comes before the yes of P1."), e), .otherPerson)
+        XCTAssertEqual(reason(insight("P1 says it plainly: \"Ruiz will not like it.\""), e), .otherPerson, "after a colon and a quote mark too")
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "Ruiz agrees first, and then P1 agrees.", evidence: e), "Ruiz")
+        let advice = PersonReadDraft.Point(id: "A1", section: .toEngage, text: "Wait for the plan in P1's words.", say: "Ana should hear it first.", restsOn: "T1")
+        XCTAssertEqual(reason(advice, e, others: [insight(good)]), .otherPerson)
+    }
+
+    func testAFirstNameThatIsAlsoAnOrdinaryWordIsNoNameAtTheStartOfASentence() {
+        let firsts = ["Will", "Mark", "May", "Grant", "Bill", "Art", "Chase", "Rich", "Dawn", "Hope", "Faith", "Joy", "Frank", "Sue", "Rob", "Pat", "Drew"]
+        let e = evidence { f in f.more = firsts.map { ReadFixture.person("\($0) Voss") } }
+        XCTAssertTrue(e.names.contains("Will Voss") && e.names.contains("Drew Voss"))
+        let asWords = [
+            "Will P1 agree? Only after P1 has seen the numbers.", "Mark the date, and P1 holds to it.", "May is when P1 plans the year.",
+            "Grant P1 the point and move on.", "Bill the work by the hour and P1 agrees.", "Art is not what P1 asks for; P1 asks for the count.",
+            "Chase the answer once, not twice.", "Rich detail wins P1 over.", "Dawn calls suit P1.", "Hope is no plan for P1.",
+            "Faith in a plan comes after the numbers for P1.", "Joy shows when the plan lands.", "Frank answers work best with P1.",
+            "Sue is a word that P1 does not use lightly.", "Rob a plan of its detail and P1 says no.", "Pat answers lose P1.",
+            "Drew a line early: P1 said no twice.",
+        ]
+        XCTAssertEqual(asWords.count, firsts.count)
+        for text in asWords { XCTAssertNil(PersonReadRules.otherPerson(in: text, evidence: e), text) }
+        XCTAssertNil(reason(insight("P1 waits for the count. Will P1 agree without it? No."), e), "also after the first sentence")
+        // Inside a sentence the capital says that it is the name, as before.
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "P1 asks what Will thinks before P1 decides.", evidence: e), "Will")
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "P1 waits for Mark.", evidence: e), "Mark")
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "P1 hears Hope's plan first.", evidence: e), "Hope's")
+        // The whole name is a name anywhere, and the surname is no ordinary word.
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "Mark Voss decides, and P1 follows.", evidence: e), "Mark Voss")
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "Voss decides, and P1 follows.", evidence: e), "Voss")
+        // A short name that is a small word of a sentence: no point is lost to "An", "Do", or "So".
+        let short = evidence { f in f.more = ["An Tran", "Do Kim", "So Vann", "Long Vu"].map { ReadFixture.person($0) } }
+        for text in ["An early yes from P1 is no yes.", "Do not push P1 for a date.", "So P1 waits. To P1, a date is a promise.", "Long answers lose P1."] {
+            XCTAssertNil(PersonReadRules.otherPerson(in: text, evidence: short), text)
+        }
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "P1 asks what An thinks.", evidence: short), "An")
+        XCTAssertEqual(PersonReadRules.otherPerson(in: "Tran decides, and P1 follows.", evidence: short), "Tran")
+        // Each word of the list is one that a sentence can start with as a word.
+        XCTAssertTrue(PersonReadRules.sentenceStartWords.isSuperset(of: firsts.map { $0.lowercased() }))
+        XCTAssertTrue(PersonReadRules.sentenceStartWords.isDisjoint(with: ["sam", "ana", "lee", "ruiz", "carter", "avery", "webb"]))
     }
 
     // MARK: The cited lines
