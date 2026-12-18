@@ -21,21 +21,19 @@ extension PersonaWords {
         "lazy", "lazi*", "difficult", "stubborn*", "weak*", "cold", "colder", "coldly", "icy", "frosty", "bossy", "boss around", "slow", "slower", "slowest",
         "slowly", "slowpoke", "sluggish", "toxic", "political", "politician", "rigid*", "needy", "clingy", "arrogan*", "aggressi*", "passive", "controlling",
         "control freak", "paranoi*", "obsess*", "picky", "fussy", "finicky", "petty", "pedant*", "micromanag*", "bully*", "bullies", "tyrant", "tyrann*",
-        "dictator*", "despot", "nitpick*", "nag", "nags", "nagging", "bottleneck", "blocker", "know-it-all", "hothead*", "pushy", "stingy", "sloppy",
-        "careless", "clueless", "naive", "timid", "meek", "coward*", "abrasive", "blunt*", "inflexible", "indecisive", "wishy-washy", "flaky", "unreliable",
-        "slacker", "procrastinat*", "perfectionis*", "bureaucrat*", "pessimis*", "cynic*", "grump*", "worr*", "doubter", "naysayer", "contrarian", "skeptic*",
-        "sceptic*", "dominat*", "domineering", "overbearing", "aloof", "robot*", "dogmatic", "obstinate", "hard-headed", "pig-headed", "bulldoz*",
-        "steamroll*", "sneaky", "schemer", "scheming", "gatekeep*", "hoarder", "whin*", "complain*", "diva", "stickler", "impatient", "rude", "defensive",
-        "selfish", "greedy", "vain", "moody", "scatterbrain*", "forgetful", "nervous", "insecure", "fragile", "touchy", "prickly", "bitter", "jealous",
-        "petulant", "condescending", "patroniz*", "dismissive", "combative", "confrontational", "ruthless", "cutthroat", "tactless", "nosy", "meddl*",
-        "overthink*", "fault", "faults", "flaw", "flaws", "shortcoming*",
+        "dictator*", "despot", "nitpick*", "nag", "nags", "nagging", "know-it-all", "hothead*", "pushy", "stingy", "sloppy", "clueless", "naive", "timid",
+        "meek", "coward*", "abrasive", "blunt*", "inflexible", "indecisive", "wishy-washy", "flaky", "unreliable", "slacker", "procrastinat*", "perfectionis*",
+        "bureaucrat*", "pessimis*", "cynic*", "grump*", "worr*", "doubter", "naysayer", "contrarian", "skeptic*", "sceptic*", "domineering", "overbearing",
+        "aloof", "robot*", "dogmatic", "obstinate", "hard-headed", "pig-headed", "bulldoz*", "steamroll*", "sneaky", "schemer", "scheming", "gatekeep*",
+        "hoarder", "whin*", "diva", "stickler", "impatient", "rude", "defensive", "selfish", "greedy", "moody", "scatterbrain*", "forgetful", "nervous",
+        "insecure", "touchy", "prickly", "bitter", "jealous", "petulant", "condescending", "patroniz*", "dismissive", "combative", "confrontational",
+        "ruthless", "cutthroat", "tactless", "nosy", "meddl*", "overthink*",
     ]
 
-    /// Words of a date. A habit holds on any day.
+    /// Words of a date. A habit holds on any day. Not "may" and "march", which are plain words first.
     static let dateWords: [String] = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "april", "june", "july", "august", "september",
-        "october", "november", "december", "today", "yesterday", "tomorrow", "last week", "last month", "last quarter", "last year", "next week", "next month",
-        "next quarter", "next year", "this week", "this month", "this quarter", "this year",
+        "october", "november", "december", "yesterday", "tomorrow", "last week", "last month", "last year", "next week", "next month", "next year",
     ]
 
     /// The first word of a text that judges a person, among the words that `banned` does not already refuse.

@@ -6,6 +6,7 @@ import Foundation
 public struct PersonaArchetypeWriter: Sendable {
     static let maxTraits = 8
     static let maxReadLines = 6
+    static let readLineCharacters = 240
 
     private let llm: any LanguageModel
 
@@ -17,7 +18,8 @@ public struct PersonaArchetypeWriter: Sendable {
         person is P1. Each habit has an id (T1, T2, and so on), its dimension, its value, the number of calls that show \
         it, and a sentence when there is one. Use these habits only.
         name: "The" and one or two words, \(PersonaArchetype.nameCharacters) characters at most, such as "The Auditor". \
-        A name for how P1 works, not for who P1 is. Invent it freely. P1 must be glad to read it. Never P1's own name.
+        A name for how P1 works, not for who P1 is. Invent it freely. P1 must be glad to read it: not a name such as \
+        "The Skeptic", "The Stickler", or "The Contrarian". Never P1's own name.
         line: one sentence of \(PersonaArchetype.lineWords) words at most about how P1 works, from the habits only. \
         Start with P1.
         superpower: what P1 does well for a team, \(PersonaArchetype.tileWords) words at most, from one habit.
@@ -63,7 +65,8 @@ public struct PersonaArchetypeWriter: Sendable {
 
     /// The request for one person, with no request sent: for the tests. `traits` are the shown traits, the strongest
     /// first. `read`: the headline and the points of "How <first name> thinks" of the person's read, when the caller
-    /// has them. `reasons`: why the answer before was refused.
+    /// has them. `reasons`: why the answer before was refused, as the word check says it (the reasons name a word
+    /// of the answer, never the answer).
     static func user(_ traits: [PersonaTrait], current: PersonaArchetype?, name: String, read: [String] = [], reasons: [String] = []) -> String {
         var parts: [String] = []
         if !reasons.isEmpty { parts.append("Your earlier answer was refused. Write it again without these: " + reasons.joined(separator: "; ")) }
@@ -76,20 +79,9 @@ public struct PersonaArchetypeWriter: Sendable {
         }.joined(separator: "\n"))
         if let now = current?.name.nonBlank { parts.append("The name now: \(now). Keep it when it still fits.") }
         if let refused = current?.refusedNames, !refused.isEmpty { parts.append("The Owner refused these names, never use them: " + refused.joined(separator: ", ")) }
-        let known = read.compactMap(\.nonBlank).prefix(maxReadLines).map { "- " + handled($0, name: name) }
+        let known = read.compactMap(\.nonBlank).prefix(maxReadLines).map { "- " + handled(String($0.prefix(readLineCharacters)), name: name) }
         if !known.isEmpty { parts.append("What is known of how P1 thinks:\n" + known.joined(separator: "\n")) }
         return parts.joined(separator: "\n\n")
-    }
-
-    /// The reasons for the second request: a listed word is named, so the model can leave it out; a topic and a
-    /// name are the owner's own words, and only their kind is said.
-    static func reasons(_ problems: [String]) -> [String] {
-        var out: [String] = []
-        for p in problems {
-            let reason = p.hasPrefix("topic:") ? "a topic word" : p.hasPrefix("name:") ? "a name of a person" : p
-            if !out.contains(reason) { out.append(reason) }
-        }
-        return out
     }
 
     /// The archetype to save, or nil when none is due (`PersonaArchetype.needsWrite`). An answer that fails the
@@ -104,7 +96,7 @@ public struct PersonaArchetypeWriter: Sendable {
         let sameBasis = current.map { Set($0.basis) == Set(basis) } ?? false
         var made = try await ask(shown, current: current, name: name, read: read, topicTerms: topicTerms, names: names, reasons: [])
         if let problems = made.refused, retry {
-            let again = try await ask(shown, current: current, name: name, read: read, topicTerms: topicTerms, names: names, reasons: Self.reasons(problems))
+            let again = try await ask(shown, current: current, name: name, read: read, topicTerms: topicTerms, names: names, reasons: problems)
             if again.refused == nil { made = again }
         }
         if let problems = made.refused {

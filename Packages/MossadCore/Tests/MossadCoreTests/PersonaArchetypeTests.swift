@@ -324,6 +324,7 @@ final class PersonaArchetypeTests: XCTestCase {
         for text in ["Sam asks on Monday what changed.", "Sam asks in January for the plan.", "Sam asks what changed since last year.", "Sam asks for it by tomorrow."] {
             XCTAssertEqual(problems(line: text), ["date"], text)
         }
+        XCTAssertEqual(problems(kryptonite: "A plan with no figure for this quarter loses Sam."), [], "a time that is true on any day")
         XCTAssertEqual(problems(line: "Sam may ask what a figure compares with."), [], "may is no month here")
     }
 
@@ -342,7 +343,7 @@ final class PersonaArchetypeTests: XCTestCase {
     func testNoWordThatJudgesAPerson() {
         let fixed = ["lazy", "difficult", "stubborn", "weak", "cold", "bossy", "slow", "toxic", "political", "rigid", "needy", "arrogant", "aggressive", "passive",
                      "controlling", "paranoid", "obsessive", "picky", "pedantic", "micromanager", "bully", "tyrant", "dictator"]
-        for word in fixed + ["stubbornly", "micromanages", "nitpicker", "bottleneck", "pushy", "blunt", "indecisive", "perfectionist", "gatekeeper", "know-it-all"] {
+        for word in fixed + ["stubbornly", "micromanages", "nitpicker", "contrarian", "pushy", "blunt", "indecisive", "perfectionist", "gatekeeper", "know-it-all"] {
             let found = problems(line: "Sam asks in a \(word) way what changed.")
             XCTAssertEqual(found.count, 1, word)
             XCTAssertTrue(found.first.map { $0.hasPrefix("judging: ") || $0.hasPrefix("banned: ") } == true, word)
@@ -350,6 +351,9 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertTrue(problems(name: "The Gatekeeper").contains("judging: gatekeeper"))
         XCTAssertTrue(problems(name: "The Bulldozer").contains("judging: bulldozer"))
         XCTAssertEqual(problems(line: "Sam scolds nobody and asks what a figure compares with."), [], "a word that only holds a listed one")
+        // Words about a plan or a meeting, not about the person.
+        XCTAssertEqual(problems(superpower: "Sam finds the flaw in a plan before the team commits."), [])
+        XCTAssertEqual(problems(kryptonite: "A meeting that one voice dominates loses Sam, so ask Sam early."), [])
     }
 
     func testNoneOfTheRefusedNamesAndEachTraitWasSent() {
@@ -457,9 +461,8 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertNil(made?.refused)
         XCTAssertEqual(model.users.count, 2)
         XCTAssertTrue(model.users[1].contains("Your earlier answer was refused. Write it again without these: "), model.users[1])
-        XCTAssertTrue(model.users[1].contains("judging: bossy"), "a listed word is named")
-        XCTAssertTrue(model.users[1].contains("a topic word") && model.users[1].contains("a name of a person"), "the reason, never the owner's own words")
-        XCTAssertFalse(model.users[1].contains("freight") || model.users[1].contains("Ruiz") || model.users[1].contains("ruiz"))
+        XCTAssertTrue(model.users[1].contains("judging: bossy; topic: freight; name: ruiz"), "the reasons as the sentences' second request has them")
+        XCTAssertFalse(model.users[1].contains("The Bossy Ruiz") || model.users[1].contains("asks about freight"), "never the refused answer")
 
         // Refused both times: saved empty, with why.
         let twice = ArchetypeStubModel(archetypes: [bad])
@@ -643,6 +646,54 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertEqual(later.requests, 0)
     }
 
+    func testTheOwnersHandDuringARequestWins() async throws {
+        try writePeople([avery, sam])
+        let store = PersonaStore(paths: paths)
+        var p = persona(three, id: sam.id.rawValue)
+        p.archetype = archetype(sam.id.rawValue, basis: ["order|answer_first"])
+        try store.save(p)
+        let saved = CoachPeople.read(paths: paths)
+        var next = good
+        next["name"] = "The Planner"
+        let model = ArchetypeStubModel(archetypes: [next])
+        let id = sam.id.rawValue, at = t0
+        model.during = { _ = try? store.renameArchetype(of: id, to: "The Number Friend", saved: saved, now: at) }
+        let report = await runner(model).run(since: nil, only: [], isLive: { false })
+        XCTAssertEqual(report.requests, 1, "the basis changed: asked")
+        XCTAssertEqual(report.archetypes, 0, "but the owner named it meanwhile")
+        let kept = try XCTUnwrap(try store.load(id)?.archetype)
+        XCTAssertEqual(kept.name, "The Number Friend")
+        XCTAssertTrue(kept.ownerNamed)
+    }
+
+    func testAChangeOfAFileIsOneAtATime() throws {
+        let saved = CoachPeople(people: [avery, sam])
+        let store = PersonaStore(paths: paths)
+        let id = sam.id.rawValue
+        var p = persona(three, id: id)
+        p.archetype = archetype(id)
+        let before = p.evidence.count
+        try store.save(p)
+        // The runner's save of a call's moments and the owner's rename, 200 times each, on two threads.
+        let rounds = 200, at = t0
+        DispatchQueue.concurrentPerform(iterations: 2) { thread in
+            for i in 0..<rounds {
+                if thread == 0 {
+                    PersonaStore.changing {
+                        guard var own = (try? store.load(id)) ?? nil else { return }
+                        own.evidence.append(PersonaTraitsTests.moment(100 + i, "trust", "track_record", call: "x\(i)"))
+                        try? store.save(own)
+                    }
+                } else {
+                    _ = try? store.renameArchetype(of: id, to: "The Friend \(i)", saved: saved, now: at)
+                }
+            }
+        }
+        let after = try XCTUnwrap(try store.load(id))
+        XCTAssertEqual(after.evidence.count, before + rounds, "no moment lost to a rename")
+        XCTAssertEqual(after.archetype?.name, "The Friend \(rounds - 1)", "and no rename lost to a save")
+    }
+
     func testTheEstimateCountsAnArchetypeForAPersonWithThreeCalls() throws {
         try writePeople([avery, sam])
         func call(_ id: String, day: Int) throws {
@@ -674,6 +725,8 @@ final class ArchetypeStubModel: LanguageModel, @unchecked Sendable {
     private(set) var users: [String] = []
     private(set) var purposes: [UsageEvent.Purpose] = []
     private(set) var kinds: [String] = []
+    /// Runs while an archetype's request is out: the owner's hand in the same seconds.
+    var during: (() -> Void)?
 
     init(archetypes: [[String: Any]]) { self.archetypes = archetypes }
 
@@ -688,6 +741,7 @@ final class ArchetypeStubModel: LanguageModel, @unchecked Sendable {
         case "evidence": out = ["evidence": [[String: Any]]()]
         case "traits": out = ["traits": [[String: Any]]()]
         default:
+            during?()
             guard let next = archetypes.first else { throw SummaryError.malformed }
             if archetypes.count > 1 { archetypes.removeFirst() }
             out = next

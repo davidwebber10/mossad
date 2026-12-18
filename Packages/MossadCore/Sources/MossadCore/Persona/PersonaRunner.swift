@@ -143,10 +143,12 @@ public actor PersonaRunner {
                 if result.sent { report.requests += 1 }
                 // The call's evidence, read again, replaces its old evidence for every person: a voice named as
                 // someone else takes its moments from the first person.
-                for id in Set(result.evidence.keys).union(store.people().filter { (try? store.load($0))?.calls.contains(r.id) == true }) {
-                    var p = (try store.load(id)) ?? Persona(person: id, updated: now())
-                    p.replace(callID: r.id, with: result.evidence[id] ?? [], at: now())
-                    if p.isBare { store.delete(id) } else { try store.save(p) }
+                try PersonaStore.changing {
+                    for id in Set(result.evidence.keys).union(store.people().filter { (try? store.load($0))?.calls.contains(r.id) == true }) {
+                        var p = (try store.load(id)) ?? Persona(person: id, updated: now())
+                        p.replace(callID: r.id, with: result.evidence[id] ?? [], at: now())
+                        if p.isBare { store.delete(id) } else { try store.save(p) }
+                    }
                 }
                 ledger.markRead(r, saved: saved, owner: owner)
                 ledger.save(to: store.directory)
@@ -205,10 +207,12 @@ public actor PersonaRunner {
                 ledger.written[person] = now()
                 ledger.save(to: store.directory)
                 guard !texts.isEmpty else { continue }
-                var own = (try store.load(person)) ?? Persona(person: person, updated: now())
-                for (id, text) in texts { own.texts[id] = text }
-                own.updated = now()
-                try store.save(own)
+                try PersonaStore.changing {
+                    var own = (try store.load(person)) ?? Persona(person: person, updated: now())
+                    for (id, text) in texts { own.texts[id] = text }
+                    own.updated = now()
+                    try store.save(own)
+                }
                 ledger.written[person] = now()
                 ledger.save(to: store.directory)
                 report.people += 1
@@ -251,10 +255,16 @@ public actor PersonaRunner {
                 ledger.archetypes[person] = at
                 ledger.save(to: store.directory)
                 guard let made else { continue }
-                // `updated` stays: it dates what the copy for the phone carries, and an archetype is not in it.
-                var own = (try store.load(person)) ?? Persona(person: person, updated: at)
-                own.archetype = made
-                try store.save(own)
+                let kept = try PersonaStore.changing {
+                    // The owner's "Not right" or "Rename…" during the request wins: the next run decides again.
+                    guard store.persona(of: person, saved: saved)?.archetype == persona.archetype else { return false }
+                    // `updated` stays: it dates what the copy for the phone carries, and an archetype is not in it.
+                    var own = (try store.load(person)) ?? Persona(person: person, updated: at)
+                    own.archetype = made
+                    try store.save(own)
+                    return true
+                }
+                guard kept else { continue }
                 if !made.isEmpty { report.archetypes += 1 }
                 Log.info("Persona archetype for one person: \(made.isEmpty ? "refused by the word check" : "written"), \(made.traits.count) traits")
             } catch let e as SummaryError where e.isReply {
@@ -274,10 +284,12 @@ public actor PersonaRunner {
 
     /// A call that is left out for good: read as it is now, with none of its evidence of before.
     private func leaveOut(_ r: CallRecord, store: PersonaStore, ledger: inout PersonaLedger, saved: CoachPeople) {
-        for id in store.people() {
-            guard var p = (try? store.load(id)) ?? nil, p.calls.contains(r.id) else { continue }
-            p.replace(callID: r.id, with: [], at: now())
-            if p.isBare { store.delete(id) } else { try? store.save(p) }
+        PersonaStore.changing {
+            for id in store.people() {
+                guard var p = (try? store.load(id)) ?? nil, p.calls.contains(r.id) else { continue }
+                p.replace(callID: r.id, with: [], at: now())
+                if p.isBare { store.delete(id) } else { try? store.save(p) }
+            }
         }
         ledger.markRead(r, saved: saved, owner: owner)
         ledger.save(to: store.directory)

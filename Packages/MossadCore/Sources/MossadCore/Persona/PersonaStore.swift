@@ -20,6 +20,16 @@ public struct PersonaStore: Sendable {
         public var description: String { "The persona file of \(person) is from a later build; it is left as it is." }
     }
 
+    private static let changes = NSLock()
+
+    /// One change of a file at a time in this process. The runner's saves and the owner's hand (a rename,
+    /// "Not right", a Delete) each read a file, change it, and write it whole: side by side, one would undo the other.
+    static func changing<T>(_ body: () throws -> T) rethrows -> T {
+        changes.lock()
+        defer { changes.unlock() }
+        return try body()
+    }
+
     func url(_ person: String) -> URL {
         // An id is a UUID; anything else is kept to letters, digits, and dashes so a file name cannot leave the folder.
         let safe = String(person.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" }.map(Character.init))
@@ -108,20 +118,24 @@ public struct PersonaStore: Sendable {
     /// `updated` stays: it dates the evidence and the sentences, which the copy for the phone carries.
     private func changeArchetype(of id: String, saved: CoachPeople, _ change: (inout PersonaArchetype) -> Bool) throws -> Bool {
         let id = saved.isEmpty ? id : saved.canonical(id)
-        guard var archetype = persona(of: id, saved: saved)?.archetype, change(&archetype) else { return false }
-        var own = (try load(id)) ?? Persona(person: id, updated: .distantPast)
-        own.archetype = archetype
-        try save(own)
-        return true
+        return try Self.changing {
+            guard var archetype = persona(of: id, saved: saved)?.archetype, change(&archetype) else { return false }
+            var own = (try load(id)) ?? Persona(person: id, updated: .distantPast)
+            own.archetype = archetype
+            try save(own)
+            return true
+        }
     }
 
     /// A deleted meeting: its evidence goes from each file, and the ledger forgets it.
     @discardableResult
     public func forget(callID: String, at date: Date = Date()) -> Int {
         var changed = 0
-        for var p in all() where p.calls.contains(callID) {
-            p.replace(callID: callID, with: [], at: date)
-            if (try? save(p)) != nil { changed += 1 }
+        Self.changing {
+            for var p in all() where p.calls.contains(callID) {
+                p.replace(callID: callID, with: [], at: date)
+                if (try? save(p)) != nil { changed += 1 }
+            }
         }
         var ledger = PersonaLedger.load(from: directory)
         if ledger.calls.removeValue(forKey: callID) != nil { ledger.save(to: directory) }
