@@ -173,8 +173,9 @@ public actor CloudSync {
     @discardableResult
     /// `personas`: the reduced copy of the reads (`SyncedPersonas`), from the Mac, with the people.
     /// `stop`: true stops the upload before its next batch (a call started).
+    /// `owner`: the name in Settings, for the rule of what leaves the Mac (`SharedPayload.profile`).
     public func pushShared(people sendPeople: Bool = false, personas: SyncedPersonas? = nil, mirror: Bool = false,
-                           stop: @Sendable () -> Bool = { false }, digest: [SharedPayload]? = nil) async throws -> Int {
+                           stop: @Sendable () -> Bool = { false }, digest: [SharedPayload]? = nil, owner: String? = nil) async throws -> Int {
         try await prepare()
         let chats = ChatStore(directory: paths.chats)
         let records = ProcessingQueue(paths: paths).allRecords()
@@ -195,7 +196,7 @@ public actor CloudSync {
         func waiting(_ name: String) -> Bool { files.first { $0.lastPathComponent == name }.map(StoredFile.awaitsMerge) ?? false }
         if !waiting(CoachProfile.fileName), FileManager.default.fileExists(atPath: paths.coach.appendingPathComponent(CoachProfile.fileName).path),
            let profile = try? CoachProfile.load(from: paths.coach) {
-            payloads.append(.profile(profile, people: PeopleStore.peek(in: paths.people) ?? []))
+            payloads.append(.profile(profile, people: PeopleStore.peek(in: paths.people) ?? [], owner: owner))
         }
         if !waiting(CommitmentBook.fileName), FileManager.default.fileExists(atPath: paths.commitments.appendingPathComponent(CommitmentBook.fileName).path),
            let book = try? CommitmentBook.load(from: paths.commitments) {

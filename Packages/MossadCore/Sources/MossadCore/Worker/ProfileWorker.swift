@@ -144,7 +144,7 @@ public actor ProfileWorker {
         let paths = setup.paths, settings = setup.settings
         let backs = RunMode.worker.runs(.backup, madeUpRegistry: setup.madeUpRegistry)
         let actions = MoveRemoval.Actions(
-            forgetPersona: { PersonaStore(paths: paths).delete($0) },
+            forgetPersona: { Self.forgetPerson($0, paths: paths) },
             coach: { change in
                 var profile = try CoachProfile.load(from: paths.coach)
                 let before = profile
@@ -591,6 +591,14 @@ public actor ProfileWorker {
         }
         _ = PersonaStore(paths: paths).forget(callID: record.id)
         SmallTalkStore(paths: paths).forget(callID: record.id)
+    }
+
+    /// A person whom a moved meeting alone made: what the coach kept of how they think, their small talk, and
+    /// their line in the ledger of the reads.
+    static func forgetPerson(_ id: String, paths: Paths) {
+        PersonaStore(paths: paths).delete(id)
+        SmallTalkStore(paths: paths).delete(person: id)
+        PersonReadLedger.forget(person: id, in: paths.coach)
     }
 
     /// The commitments get the ids of their people, as the window app gives them.
