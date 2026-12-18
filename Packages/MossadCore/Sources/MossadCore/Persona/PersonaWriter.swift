@@ -27,6 +27,11 @@ public struct PersonaWriter: Sendable {
     static let statementAim = 22
     static let soDoThisAim = 18
 
+    /// A sentence that an older word check refused and that is asked for again at once, with no new call.
+    static func dueAgain(_ t: PersonaTrait) -> Bool {
+        needsText(t) && (t.text.map { $0.statement.isEmpty && ($0.check ?? 1) < PersonaWords.checkVersion } ?? false)
+    }
+
     static var system: String {
         """
         You describe how one person at work acts, from moments of their calls. The person is P1. For each trait id you \

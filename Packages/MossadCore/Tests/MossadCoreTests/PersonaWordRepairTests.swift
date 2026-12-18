@@ -149,4 +149,65 @@ final class PersonaWordRepairTests: XCTestCase {
         let again = await PersonaRunner(paths: paths, llm: model, owner: "Avery Webb", now: { now.addingTimeInterval(30 * 3600) }).run(since: nil, only: [], isLive: { false })
         XCTAssertEqual(again.requests, 0, "once")
     }
+
+    // MARK: The estimate
+
+    private func call(_ id: String, day: Int) throws {
+        let start = t0.addingTimeInterval(Double(day) * 86_400)
+        var r = CallRecord(id: id, platform: .zoom, bundleID: "", start: start, end: start.addingTimeInterval(1800), status: .written)
+        r.speakerNames = ["me:A": "Avery Webb", "them:A": "Sam Carter"]
+        let filler = "We went through the lanes and the carriers and the schedule for the next quarter in some detail today."
+        r.utterances = [Utterance(track: .me, speakerLabel: "A", start: 0, end: 5, text: "I propose we move the launch."),
+                        Utterance(track: .them, speakerLabel: "A", start: 6, end: 30, text: "Compared with what? " + Array(repeating: filler, count: 4).joined(separator: " "))]
+        try FileManager.default.createDirectory(at: paths.callDirectory(id), withIntermediateDirectories: true)
+        try r.save(to: paths.callDirectory(id))
+    }
+
+    func testTheEstimateCountsOneSentenceRequestForEachPersonWithASentenceOfAnOlderCheck() throws {
+        let avery = Person(displayName: "Avery Webb", isOwner: true, origin: .voiceNaming, at: t0)
+        let sam = Person(displayName: "Sam Carter", origin: .voiceNaming, at: t0)
+        let ana = Person(displayName: "Ana Ruiz", origin: .voiceNaming, at: t0)
+        var lee = Person(displayName: "Lee Park", origin: .voiceNaming, at: t0)
+        lee.doNotProfile = true
+        try FileManager.default.createDirectory(at: paths.people, withIntermediateDirectories: true)
+        try PeopleStore(directory: paths.people).replaceAll([avery, sam, ana, lee])
+        let store = PersonaStore(paths: paths)
+        func file(_ person: Person, check: Int?, statement: String = "") throws {
+            var p = Persona(person: person.id.rawValue, updated: t0)
+            p.evidence = [1, 4, 7].map { PersonaTraitsTests.moment($0) }
+            var text = PersonaText(statement: statement, soDoThis: statement.isEmpty ? "" : "Open with the answer.", rating: .medium, written: t0, calls: 3, counter: 0)
+            text.refused = statement.isEmpty ? ["topic: plan"] : nil
+            text.check = check
+            p.texts["\(person.id.rawValue)|order|answer_first|any"] = text
+            try store.save(p)
+        }
+        func estimate() -> (calls: Int, requests: Int, input: Int, output: Int, dollars: Double) {
+            PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { Double($0 + $1) })
+        }
+        XCTAssertEqual(estimate().requests, 0)
+        // Sam: refused by the older check. Ana: a sentence that passed. Lee keeps no read. The owner gets no sentence.
+        try file(sam, check: nil)
+        try file(ana, check: nil, statement: "Ana asks for the answer first.")
+        try file(lee, check: nil)
+        try file(avery, check: nil)
+        var e = estimate()
+        XCTAssertEqual(e.calls, 0)
+        XCTAssertEqual(e.requests, 1, "one person with a sentence that is due again")
+        XCTAssertEqual(e.input, PersonaRunner.writeInputTokens, "at the sentence request's usual size")
+        XCTAssertEqual(e.output, PersonaRunner.writeOutputTokens)
+        XCTAssertEqual(e.dollars, Double(PersonaRunner.writeInputTokens + PersonaRunner.writeOutputTokens))
+        try file(ana, check: 1)
+        XCTAssertEqual(estimate().requests, 2)
+
+        // A person whose due calls give a sentence request anyway is one request, not two.
+        try call("c1", day: 1)
+        try call("c2", day: 2)
+        e = estimate()
+        XCTAssertEqual(e.calls, 2)
+        XCTAssertEqual(e.requests, 4, "two calls, Sam's sentences once, and Ana's")
+        // The check of now refused it: at the person's next call, as before.
+        try file(ana, check: PersonaWords.checkVersion)
+        try file(sam, check: PersonaWords.checkVersion)
+        XCTAssertEqual(estimate().requests, 3, "two calls and the sentences of the person in them")
+    }
 }
