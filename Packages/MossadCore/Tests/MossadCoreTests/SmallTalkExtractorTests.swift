@@ -194,6 +194,49 @@ final class SmallTalkExtractorTests: XCTestCase {
         XCTAssertTrue(out.facts.isEmpty)
     }
 
+    func testABirthdayIsKeptWithNoAgeAndNoDay() async throws {
+        let r = call("c1", lines: [("Sam Carter", 90, "My daughter turns 10 this weekend, so we have a party on Saturday."),
+                                   ("Sam Carter", 120, "And it is my birthday next week, we are going to the coast."),
+                                   ("Ana Ruiz", 150, "It is my 40th next week, we are going to the coast.")])
+        let sam = try handle("Sam Carter", in: r), ana = try handle("Ana Ruiz", in: r)
+        func line(_ at: Double) throws -> Int { try XCTUnwrap(r.utterances.firstIndex { $0.start == at }) }
+        let out = try await extract(r, [
+            SmallTalkCalls.tripFact(line: try line(90), person: sam, quote: "My daughter turns 10 this weekend", fact: "\(sam)'s daughter turns 10 this weekend.",
+                                    ask: "the birthday party", kind: "family_event", day: "2027-01-23"),
+            SmallTalkCalls.tripFact(line: try line(120), person: sam, quote: "it is my birthday next week", fact: "\(sam) has a birthday next week and goes to the coast.",
+                                    ask: "the trip to the coast", kind: "milestone", day: "2027-01-22"),
+            SmallTalkCalls.tripFact(line: try line(150), person: ana, quote: "we are going to the coast", fact: "\(ana) has a birthday next week.",
+                                    ask: "the birthday", kind: "milestone", day: "2027-01-22"),
+        ])
+        XCTAssertEqual([out.proposed, out.kept], [3, 2], "a birthday that the person names with their age is left out")
+        let party = try XCTUnwrap(out.facts.first { $0.pointer.at == 90 })
+        XCTAssertEqual(party.text, "Sam's daughter has a birthday this weekend.")
+        XCTAssertEqual(party.ask, "the birthday party")
+        XCTAssertNil(party.day, "no date of birth is saved, of anyone")
+        let own = try XCTUnwrap(out.facts.first { $0.pointer.at == 120 })
+        XCTAssertEqual(own.text, "Sam has a birthday next week and goes to the coast.")
+        XCTAssertNil(own.day)
+        XCTAssertFalse(out.facts.contains { $0.person == SmallTalkCalls.ana.id.rawValue })
+    }
+
+    func testAHolidayIsKeptWithItsDayAndAPracticeIsLeftOut() async throws {
+        let r = call("c1", lines: [("Sam Carter", 90, "We fly to Florida for Christmas this year."),
+                                   ("Sam Carter", 120, "And then we go to midnight mass with my parents.")])
+        let h = try handle("Sam Carter", in: r)
+        func line(_ at: Double) throws -> Int { try XCTUnwrap(r.utterances.firstIndex { $0.start == at }) }
+        let out = try await extract(r, [
+            SmallTalkCalls.tripFact(line: try line(90), person: h, quote: "We fly to Florida for Christmas", fact: "\(h) flies to Florida for Christmas.",
+                                    ask: "the Christmas trip", day: "2027-12-25"),
+            SmallTalkCalls.tripFact(line: try line(120), person: h, quote: "we go to midnight mass", fact: "\(h) spends the evening with the parents.",
+                                    ask: "the evening", kind: "family_event"),
+        ])
+        XCTAssertEqual(out.facts.map(\.text), ["Sam flies to Florida for Christmas."])
+        XCTAssertEqual(out.facts.first?.day, calendar.date(from: DateComponents(year: 2027, month: 12, day: 25)))
+        let req = try XCTUnwrap(SmallTalkExtractor.request(for: r, speakers: speakers(r), owner: "Avery Webb", calendar: calendar))
+        XCTAssertTrue(req.system.contains("a holiday as a time or an event is fine"))
+        XCTAssertTrue(req.system.contains("never an age"))
+    }
+
     func testANameOfSomeoneInvitedIsAThirdPerson() async throws {
         var r = call("c1")
         r.invitees = [Invitee(name: "Jo Quill", email: "jo@example.com")]
