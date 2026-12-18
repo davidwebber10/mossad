@@ -40,7 +40,12 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
         try answer(Request(system: system, user: user, effort: effort, purpose: purpose, replyTokens: replyTokens))
     }
 
+    /// The requests of several people can be out at the same time: one answers after the other.
+    private let lock = NSLock()
+
     private func answer<Output: Decodable>(_ request: Request) throws -> Output {
+        lock.lock()
+        defer { lock.unlock() }
         requests.append(request)
         onRequest?(requests.count)
         if tooLargeAt.contains(requests.count) { throw SummaryError.http(400, #"{"error":{"message":"prompt is too long: 250000 tokens > 200000 maximum"}}"#) }

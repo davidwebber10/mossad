@@ -34,9 +34,12 @@ struct PersonReadLane: Equatable, Sendable {
     var nextAgain: String? { flying.isEmpty ? again.first : nil }
 
     mutating func start(_ person: String) {
-        again.removeAll { $0 == person }
+        drop(person)
         flying.insert(person)
     }
+
+    /// The person is not tried again in this run after all.
+    mutating func drop(_ person: String) { again.removeAll { $0 == person } }
 
     /// True when the person is tried again in this run.
     @discardableResult

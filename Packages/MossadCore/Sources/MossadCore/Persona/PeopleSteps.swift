@@ -189,7 +189,9 @@ public enum PeopleSteps {
     static func line(_ out: PersonReadRun.Outcome, off: Bool = false) -> String? {
         // A round that waits (the yes, the cap) says so in Settings, not in each run's log.
         guard out.tried > 0 else { return nil }
-        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.failed) failed, \(out.requests) requests" + reason(out.stopped, off: off)
+        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.failed) failed, \(out.requests) requests"
+            + (out.cancelled > 0 ? ", \(out.cancelled) cancelled" : "") + (out.busy > 0 ? ", \(out.busy) not taken by the provider" : "")
+            + reason(out.stopped, off: off)
     }
 }
 
