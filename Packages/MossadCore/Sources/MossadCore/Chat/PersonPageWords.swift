@@ -142,13 +142,15 @@ public enum PersonPageWords {
     // MARK: In place of a read
 
     /// The one line a page shows where a person has no read yet, and whether it points to Settings > Coach. Under
-    /// the bar: how far the person is. Over it: the coach reads, or, when the first reads wait for the owner in
-    /// Settings, that none is written yet. Nil for a person with a read and where reads do not show.
-    public static func readLine(_ page: PersonPageData, waitsInSettings: Bool) -> (text: String, settings: Bool)? {
+    /// the bar: how far the person is. Over it: the first reads wait for the owner's yes, as the ledger says it
+    /// (the line itself is then the button to Settings > Coach), or the coach reads, or, when the app knows that
+    /// the reads wait in Settings, that none is written yet. Nil for a person with a read and where reads do not show.
+    public static func readLine(_ page: PersonPageData, waitsInSettings: Bool) -> (text: String, settings: Bool, button: Bool)? {
         guard page.read == nil else { return nil }
-        if let needs = page.readNeeds?.nonBlank { return (needs.hasSuffix(".") ? needs : needs + ".", false) }
+        if let needs = page.readNeeds?.nonBlank { return (needs.hasSuffix(".") ? needs : needs + ".", false, false) }
+        if let yes = page.readNeedsYes?.nonBlank { return (yes, true, true) }
         guard let coming = page.readComing?.nonBlank else { return nil }
-        return waitsInSettings ? ("The coach has not written a read of \(page.first) yet.", true) : (coming, false)
+        return waitsInSettings ? ("The coach has not written a read of \(page.first) yet.", true, false) : (coming, false, false)
     }
 }
 

@@ -57,15 +57,21 @@ extension ChatTools {
         }
 
         let bar = PersonReadBar.all(records: records, ledger: PersonaLedger.load(from: PersonaStore(paths: paths).directory), saved: people, owner: owner)[pid]
-        switch PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief) {
+        let round = PersonReadLedger.load(from: paths.coach).round(model: peopleModel, now: now)
+        switch PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief, round: round) {
         case .read(let brief):
             page.read = brief
             page.readPoints = Self.readPoints(brief, person: pid, records: byID, saved: people)
         case .needsMore(let line): page.readNeeds = line
         case .reading(let line): page.readComing = line
+        case .waitsForYes(let line): page.readNeedsYes = line
         }
         return page
     }
+
+    /// The People model of now by the settings, which the owner's yes to the first reads is for. Nil while the
+    /// provider has no model chosen.
+    var peopleModel: String? { ModelJob.people.resolved(provider: settings.aiProvider, choices: settings.models).nonBlank }
 
     /// The words that are no phrase of a person: the names of people and companies.
     var phraseNames: Set<String> {

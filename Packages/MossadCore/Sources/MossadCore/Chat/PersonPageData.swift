@@ -142,12 +142,14 @@ public struct PersonPageData: Codable, Equatable, Sendable {
     public var readNeeds: String?
     /// Over the bar with no read yet: "The coach is reading your calls with Sam."
     public var readComing: String?
+    /// Over the bar while the first reads wait for the owner: "Mossad writes this read after your yes in Settings > Coach."
+    public var readNeedsYes: String?
 
     public init(person: String, name: String, first: String, isOwner: Bool = false, sharedName: Bool = false, showsRead: Bool = false,
                 oneOnOne: Bool = false, archetype: PersonaArchetype? = nil, archetypeChips: [Chip] = [], archetypeCalls: Int? = nil,
                 dials: [PersonaDial] = [], pairs: [PersonaPair] = [], talk: Talk? = nil, pulse: PersonPulse? = nil, phrases: [SignaturePhrase] = [],
                 smallTalk: [SmallTalkFact] = [], askAbout: [SmallTalkFact] = [], read: PersonBrief? = nil, readPoints: [String: PointDetail] = [:],
-                readNeeds: String? = nil, readComing: String? = nil) {
+                readNeeds: String? = nil, readComing: String? = nil, readNeedsYes: String? = nil) {
         self.person = person
         self.name = name
         self.first = first
@@ -169,6 +171,7 @@ public struct PersonPageData: Codable, Equatable, Sendable {
         self.readPoints = readPoints
         self.readNeeds = readNeeds
         self.readComing = readComing
+        self.readNeedsYes = readNeedsYes
     }
 
     /// The id of a point of the read: its own, or the one its words give.

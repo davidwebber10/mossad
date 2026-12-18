@@ -36,7 +36,7 @@ extension ChatTools {
     /// stand behind it; the words of a moment are on the page only.
     func readParts(_ page: PersonPageData) -> [String] {
         guard let brief = page.read else {
-            return (page.readNeeds ?? page.readComing).map { ["The coach's read: not yet. \($0)"] } ?? []
+            return (page.readNeeds ?? page.readNeedsYes ?? page.readComing).map { ["The coach's read: not yet. \($0)"] } ?? []
         }
         var lines = ["The coach's read (from \(brief.calls) \(brief.calls == 1 ? "call" : "calls")):" + (brief.headline.nonBlank.map { " \($0)" } ?? "")]
         for section in brief.sections where !section.points.isEmpty {

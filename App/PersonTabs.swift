@@ -119,7 +119,7 @@ struct PersonOverviewTab: View {
                 }
                 .scrollMark(.read)
             } else if let line = PersonPageWords.readLine(page, waitsInSettings: controller.personReadWait != nil && controller.personReadProgress == nil) {
-                LabelColumn(label: "The coach’s read") { inPlaceOfRead(line.text, settings: line.settings) }
+                LabelColumn(label: "The coach’s read") { inPlaceOfRead(line.text, settings: line.settings, button: line.button) }
                     .scrollMark(.read)
             }
             if !page.dials.isEmpty {
@@ -157,16 +157,25 @@ struct PersonOverviewTab: View {
     }
 
     /// The one line where the person has no read yet. It never says a cost and has no button that starts one.
-    private func inPlaceOfRead(_ text: String, settings: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Rhythm.pairGap) {
-            Text(text)
-                .font(.system(size: Rhythm.bodySize)).lineSpacing(Rhythm.secondaryLineGap)
-                .foregroundStyle(Palette.secondary)
+    /// `button`: the line itself opens Settings › Coach, where the owner's yes is.
+    @ViewBuilder
+    private func inPlaceOfRead(_ text: String, settings: Bool, button: Bool) -> some View {
+        if button {
+            Button(text) { controller.openCoachSettings() }
+                .buttonStyle(SettingsTextButtonStyle(color: Palette.accent))
+                .help("Open Settings › Coach")
                 .frame(maxWidth: Rhythm.measure, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            if settings {
-                Button("Open Settings › Coach") { controller.openCoachSettings() }
-                    .buttonStyle(SettingsTextButtonStyle(color: Palette.accent))
+        } else {
+            VStack(alignment: .leading, spacing: Rhythm.pairGap) {
+                Text(text)
+                    .font(.system(size: Rhythm.bodySize)).lineSpacing(Rhythm.secondaryLineGap)
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: Rhythm.measure, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if settings {
+                    Button("Open Settings › Coach") { controller.openCoachSettings() }
+                        .buttonStyle(SettingsTextButtonStyle(color: Palette.accent))
+                }
             }
         }
     }
