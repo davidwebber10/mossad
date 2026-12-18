@@ -137,6 +137,28 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertGreaterThan(plain.pages.count, 1)
     }
 
+    func testAShortGroupOfBarsStaysWholeWithItsLabel() {
+        // "Talk time by meeting": eight bars are one small figure. Two of them alone on the next page, with no label, say nothing.
+        let bars = ExportBlock.bars((0..<8).map { ExportBar("Meeting \($0), Jan \($0 + 1), 2027", value: "\(10 + $0) min", fraction: 0.3) })
+        var split = 0, apart = 0, onTwoPages = 0
+        for words in stride(from: 300, to: 1100, by: 2) {
+            let layout = PDFComposer.layout(document([.text(paragraph(words), .body), .subsection("Talk time by meeting"), bars, .text("After", .body)]), page: .letter)
+            guard layout.pages.count > 1 else { continue }
+            onTwoPages += 1
+            let rows = layout.pages.indices.filter { layout.pages[$0].content.contains { $0.block == 2 } }
+            if rows.count != 1 { split += 1 }
+            if layout.pages.firstIndex(where: { $0.content.contains { $0.block == 1 } }) != rows.first { apart += 1 }
+        }
+        XCTAssertGreaterThan(onTwoPages, 0)
+        XCTAssertEqual(split, 0, "the bars were cut")
+        XCTAssertEqual(apart, 0, "the label left its bars")
+        // A long list still goes over pages, in pairs.
+        let long = ExportBlock.bars((0..<60).map { ExportBar("Row \($0)", value: "\($0)", fraction: 0.3) })
+        let layout = PDFComposer.layout(document([.text(paragraph(300), .body), long]), page: .letter)
+        let counts = layout.pages.map { page in page.content.filter { $0.block == 1 }.count }.filter { $0 > 0 }
+        XCTAssertGreaterThan(counts.count, 1)
+    }
+
     func testTextNeverLeavesOneLineAloneAtTheFootOrTheHead() {
         let blocks: [ExportBlock] = (0..<120).map { .text(paragraph(20 + ($0 * 7) % 90, seed: $0), .body) }
         let layout = PDFComposer.layout(document(blocks), page: .letter)

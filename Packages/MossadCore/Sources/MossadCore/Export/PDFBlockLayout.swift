@@ -232,8 +232,12 @@ struct PDFBlockLayout {
         last = .text
     }
 
+    /// Bars up to this many are one small figure: a page never ends inside it.
+    static let wholeBars = 8
+
     /// `pairs`: short rows that never stand alone at a page's foot or head; tall rows such as charts may.
-    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true) {
+    /// `whole`: no page ends between the rows.
+    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true, whole: Bool = false) {
         guard !new.isEmpty else { return }
         var new = new
         let opening = opens
@@ -241,7 +245,7 @@ struct PDFBlockLayout {
         let count = new.count
         for i in new.indices {
             if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
-            new[i].breakable = i == 0 ? opening : (!pairs || keepsRows(i, of: count))
+            new[i].breakable = i == 0 ? opening : (!whole && (!pairs || keepsRows(i, of: count)))
         }
         append(new, gap: first)
         last = .other
@@ -416,7 +420,7 @@ struct PDFBlockLayout {
                               color: PDFStyle.ink))
             return PDFSlice(height: max(label.height, lineHeight), marks: marks)
         }
-        rows(new)
+        rows(new, whole: new.count <= Self.wholeBars)
     }
 
     private mutating func charts(_ charts: [ExportChart]) {
