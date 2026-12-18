@@ -6,8 +6,11 @@ import Foundation
 extension ChatTools {
     /// The page for the tool, only where the coach's read of the person shows in this place. The pulse and the
     /// phrases follow the same switch here: another AI app gets them only with the reads.
+    ///
+    /// The count of the phrases reads every meeting, so it never starts while a call records (the gate of the
+    /// app's own count, `PersonPhraseCount.start(recording:)`): the tool then gives the page without them.
     func toolPage(of id: String) -> PersonPageData? {
-        guard let page = personPage(id, smallTalk: false), page.showsRead, !page.isOwner else { return nil }
+        guard let page = personPage(id, phrases: live != nil ? [] : nil, smallTalk: false), page.showsRead, !page.isOwner else { return nil }
         return page
     }
 
@@ -69,6 +72,9 @@ extension ChatTools {
         if !page.phrases.isEmpty {
             parts.append("Signature phrases (what \(page.first) says much more often than the other people in your meetings): "
                          + page.phrases.map { "\u{201C}\($0.text)\u{201D} \($0.count) times" }.joined(separator: ", "))
+        } else if live != nil {
+            // Not "none": the tool did not count.
+            parts.append("Signature phrases: not counted while a call records.")
         }
         return parts
     }

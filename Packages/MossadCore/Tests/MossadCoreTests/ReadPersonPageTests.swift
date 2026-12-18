@@ -55,6 +55,22 @@ final class ReadPersonPageTests: XCTestCase {
         }
     }
 
+    func testThePhrasesAreNotCountedWhileACallRecords() throws {
+        XCTAssertFalse(try XCTUnwrap(world.tools().toolPage(of: "id-sam")).phrases.isEmpty)
+        var live = CallRecord(id: "live", platform: .meet, bundleID: "b", start: PersonPageWorld.now.addingTimeInterval(-600), end: PersonPageWorld.now, status: .recording)
+        live.calendarTitle = "Budget"
+        let tools = world.tools(records: world.records + [live])
+        // The count reads every meeting: it never starts during a call. The rest of the page is as it is.
+        let page = try XCTUnwrap(tools.toolPage(of: "id-sam"))
+        XCTAssertEqual(page.phrases, [])
+        XCTAssertNotNil(page.read)
+        let text = tools.run("read_person", input: ["person": "id-sam"])
+        XCTAssertFalse(text.contains("Signature phrases (what Sam says"), text)
+        XCTAssertTrue(text.contains("Signature phrases: not counted while a call records."), text)
+        XCTAssertTrue(text.contains("The coach's read"))
+        XCTAssertFalse(read("id-sam").contains("not counted while a call records"), "with no call, the phrases are there")
+    }
+
     func testSmallTalkIsNeverGiven() {
         for (person, personas) in [("id-sam", true), ("id-sam", false), ("id-dana", true), ("id-samold", true), ("Sam Carter", true)] {
             let text = read(person, personas: personas)
