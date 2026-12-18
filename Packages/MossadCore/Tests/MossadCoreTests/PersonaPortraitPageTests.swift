@@ -164,6 +164,40 @@ final class PersonaPortraitPageTests: XCTestCase {
         XCTAssertTrue(off.archetypeChips.isEmpty)
     }
 
+    func testNotRightOnAPointTakesTheDialTheChipAndTheTileThatStandOnItOffThePage() throws {
+        let read = world.samRead
+        let baseline = PersonPageData.id(of: read.sections[0].points[0]), risk = PersonPageData.id(of: read.sections[0].points[1])
+        // Pace, which no counted habit knows, the second chip, and the Kryptonite tile stand on the risk point alone.
+        try save(PersonaPortrait(dials: [.init(dimension: "order", place: .leansRight, moments: [world.pointer("c1", "compare with")], points: [baseline, risk]),
+                                         .init(dimension: "pace", place: .left, moments: [world.pointer("c0", "slips a month")], points: [risk])],
+                                 chips: [.init(words: "Asks for the baseline", moments: [world.pointer("c4", "which quarter")], points: [baseline]),
+                                         .init(words: "Names the risk first", moments: [world.pointer("c3", "breaks first")], points: [risk])],
+                                 superpowerMoments: [world.pointer("c1", "compare with")], kryptoniteMoments: [world.pointer("c0", "slips a month")],
+                                 superpowerPoints: [baseline], kryptonitePoints: [risk], calls: 30, readUpdated: now, written: now), archetype: fromRead())
+        var p = try XCTUnwrap(page("id-sam"))
+        XCTAssertEqual(p.dials.first { $0.id == "pace" }?.person, 0.12)
+        XCTAssertEqual(p.archetypeChips.map(\.words), ["Asks for the baseline", "Names the risk first"])
+        XCTAssertEqual(p.archetype?.kryptonite, "A claim with no source.")
+
+        var coach = try CoachProfile.load(from: world.paths.coach)
+        XCTAssertTrue(coach.notRight(point: risk, of: "Sam Carter", people: CoachPeople(people: world.people), now: now))
+        try coach.save(to: world.paths.coach)
+        XCTAssertEqual(CoachProfile.peek(in: world.paths.coach).people["Sam Carter"]?.brief?.updated, read.updated, "the read's date did not change")
+
+        p = try XCTUnwrap(page("id-sam"))
+        XCTAssertNotNil(p.read)
+        XCTAssertNil(p.dials.first { $0.id == "pace" }?.person, "the dial that stood on the point is gone at once")
+        XCTAssertEqual(p.dials.first { $0.id == "order" }?.person, 0.69, "a dial with another point that stands stays")
+        XCTAssertEqual(p.archetypeChips.map(\.words), ["Asks for the baseline"])
+        XCTAssertEqual(p.archetype?.name, "The Baseline Keeper")
+        XCTAssertEqual(p.archetype?.superpower, "Finds the missing baseline.")
+        XCTAssertEqual(p.archetype?.kryptonite, "", "a tile whose point is gone is empty")
+        let text = world.tools().run("read_person", input: ["person": "id-sam"])
+        XCTAssertTrue(text.contains("Superpower: Finds the missing baseline."), text)
+        XCTAssertFalse(text.contains("Kryptonite"), text)
+        XCTAssertFalse(text.contains("Names the risk first"), text)
+    }
+
     func testAMomentOfAMeetingThatIsGoneIsNoProof() throws {
         try save(samPortrait(), archetype: fromRead())
         let p = try XCTUnwrap(page("id-sam", records: world.records.filter { !["c1", "c4"].contains($0.id) }))

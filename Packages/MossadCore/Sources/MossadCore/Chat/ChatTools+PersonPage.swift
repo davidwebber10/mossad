@@ -59,7 +59,10 @@ extension ChatTools {
         let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: true)
         // What the People model made of the read shows only with the read itself. The owner's own places are no
         // part of a person's read: they show beside any dials.
-        let portrait = page.read == nil ? nil : store.persona(of: pid, saved: people)?.portrait
+        // A dial, a chip, or a tile that stands on a point the owner called not right goes with the point, at once.
+        let points = page.read?.pointIDs
+        let whole = points == nil ? nil : store.persona(of: pid, saved: people)?.portrait
+        let portrait = points.flatMap { whole?.standing(on: $0) }
         let me = people.owner.map(people.canonical)
         let ownerPortrait = me.flatMap { people.notProfiled.contains($0) ? nil : store.persona(of: $0, saved: people)?.portrait }
         // A moment whose line is no longer the person's, or whose meeting is not here, is no proof.
@@ -83,6 +86,10 @@ extension ChatTools {
                 // Written from the read: it shows where the read shows.
                 if let read = page.read {
                     page.archetype = archetype
+                    if let whole, let points {
+                        if whole.superpowerGone(read: points) { page.archetype?.superpower = "" }
+                        if whole.kryptoniteGone(read: points) { page.archetype?.kryptonite = "" }
+                    }
                     page.archetypeChips = (portrait?.chips ?? []).enumerated().map {
                         PersonPageData.Chip(id: "portrait|\($0.offset)", words: $0.element.words, link: link($0.element.moments))
                     }

@@ -80,6 +80,57 @@ final class PersonaPortraitTests: XCTestCase {
         XCTAssertEqual(p.calls, 4)
     }
 
+    // MARK: The points of the read that an item stands on
+
+    func testAnItemGoesWhenEachPointItStandsOnLeftTheRead() {
+        let p = PersonaPortrait(dials: [.init(dimension: "order", place: .left, moments: [moment("c1")], points: ["r1"]),
+                                        .init(dimension: "risk", place: .right, points: ["r2", "r3"]),
+                                        .init(dimension: "detail", place: .right, points: ["r2"]),
+                                        .init(dimension: "pace", place: .left)],
+                                chips: [.init(words: "Names the risk first", points: ["r2"]), .init(words: "Asks why"), .init(words: "Checks the date", points: ["r3"])],
+                                superpowerMoments: [moment("c1")], kryptoniteMoments: [moment("c3")], superpowerPoints: ["r1"], kryptonitePoints: ["r2"],
+                                calls: 9, readUpdated: now, written: now)
+        XCTAssertFalse(p.isStale(read: ["r1", "r2", "r3"]))
+        let read: Set<String> = ["r1", "r3"]
+        XCTAssertTrue(p.isStale(read: read))
+        let shown = p.standing(on: read)
+        XCTAssertEqual(shown.dials.map(\.dimension), ["order", "risk", "pace"], "one point of two still stands; ids that are not known say nothing")
+        XCTAssertEqual(shown.chips.map(\.words), ["Asks why", "Checks the date"])
+        XCTAssertFalse(shown.superpowerGone(read: read))
+        XCTAssertEqual(shown.superpowerMoments.count, 1)
+        XCTAssertTrue(p.kryptoniteGone(read: read))
+        XCTAssertEqual(shown.kryptoniteMoments, [], "a tile whose point is gone keeps no proof")
+        XCTAssertFalse(shown.isStale(read: read) && !shown.kryptoniteGone(read: read), "what is left stands")
+        XCTAssertFalse(portrait().isStale(read: []), "a portrait of before the ids is never stale by them")
+        XCTAssertEqual(portrait().standing(on: []), portrait())
+    }
+
+    func testTheReadsPointsAreTheHeadlineAndEachPointByItsOwnID() {
+        var named = PersonBrief.Point(text: "Sam asks for the date.", moments: [])
+        named.id = "own-id"
+        let brief = PersonBrief(headline: "Sam checks first.", sections: [PersonBrief.Section(title: "T", points: [named, PersonBrief.Point(text: "Sam decides late.", moments: [])])],
+                                calls: 6, updated: now)
+        XCTAssertEqual(brief.pointIDs, [PersonBrief.Point.id(of: "Sam checks first."), "own-id", PersonBrief.Point.id(of: "Sam decides late.")])
+        XCTAssertEqual(PersonBrief(headline: "", sections: [], calls: 0, updated: now).pointIDs, [])
+    }
+
+    func testAFileKeepsThePointsAndAnOlderFileHasNone() throws {
+        var persona = Persona(person: "id-sam", updated: now)
+        persona.portrait = PersonaPortrait(dials: [.init(dimension: "order", place: .left, points: ["r1"])], chips: [.init(words: "Asks why", points: ["r2"])],
+                                           superpowerPoints: ["r1"], kryptonitePoints: ["r3"], calls: 9, readUpdated: now, written: now)
+        let back = try JSONDecoder.coach.decode(Persona.self, from: JSONEncoder.coach.encode(persona))
+        XCTAssertEqual(back, persona)
+        XCTAssertEqual(back.portrait?.dials.first?.points, ["r1"])
+        XCTAssertEqual(back.portrait?.kryptonitePoints, ["r3"])
+        var old = Persona(person: "id-sam", updated: now)
+        old.portrait = portrait()
+        let text = String(decoding: try JSONEncoder.coach.encode(old), as: UTF8.self)
+        XCTAssertFalse(text.contains("oints"), "no id, no key: the file of before")
+        let older = try XCTUnwrap(JSONDecoder.coach.decode(Persona.self, from: Data(text.utf8)).portrait)
+        XCTAssertNil(older.dials.first?.points)
+        XCTAssertNil(older.superpowerPoints)
+    }
+
     // MARK: A call that goes
 
     func testACallTakesItsMomentsOutOfAPortrait() {
