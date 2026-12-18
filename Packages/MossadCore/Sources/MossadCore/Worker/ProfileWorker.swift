@@ -53,13 +53,18 @@ public actor ProfileWorker {
         public var summarizer: Summarizing?
         public var embeddings: EmbeddingProvider
         public var calendar: CalendarSource
-        public var llm: (any LanguageModel)?
+        /// The model of each job a worker asks itself (`ModelJob`): the coach's review, and the two small steps.
+        /// The steps about people take theirs from the settings (`ServiceSettings.peopleModels`).
+        public var coach: (any LanguageModel)?
+        public var commitments: (any LanguageModel)?
+        public var nextTime: (any LanguageModel)?
         public var main: CloudSync?
         public var mirror: CloudSync?
         public var archive: CloudArchive?
         /// The text of the shared screens, read on this Mac (Vision), as the window app reads it.
         public var screenReader: ScreenTextReading?
 
+        /// `llm`: one model for every job, as a test gives it; `build` then sets each job's own.
         public init(transcriber: Transcribing, summarizer: Summarizing?, embeddings: EmbeddingProvider, calendar: CalendarSource,
                     llm: (any LanguageModel)?, main: CloudSync?, mirror: CloudSync?, archive: CloudArchive?,
                     screenReader: ScreenTextReading? = nil) {
@@ -67,7 +72,9 @@ public actor ProfileWorker {
             self.summarizer = summarizer
             self.embeddings = embeddings
             self.calendar = calendar
-            self.llm = llm
+            coach = llm
+            commitments = llm
+            nextTime = llm
             self.main = main
             self.mirror = mirror
             self.archive = archive
@@ -250,12 +257,16 @@ public actor ProfileWorker {
         macSource.choose(s.calendarIDs.map(Set.init))
         let names = GoogleDirectoryCache.load(paths)?.names ?? [:]
         let google = GoogleCalendarSource(session: GoogleSession(secrets: setup.google, chosen: s.googleScopes), names: { names })
-        return Services(transcriber: s.transcriber(key: key, usage: usage), summarizer: s.summarizer(key: key, usage: usage),
-                        embeddings: FluidEmbeddingProvider(), calendar: WorkerCalendar(mac: mac, macSource: macSource, google: google),
-                        llm: s.languageModel(key: key, usage: usage),
-                        main: stores.main.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
-                        mirror: stores.mirror.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
-                        archive: s.archive(key: key, paths: paths, server: server), screenReader: VisionScreenReader())
+        var services = Services(transcriber: s.transcriber(key: key, usage: usage), summarizer: s.summarizer(key: key, usage: usage),
+                                embeddings: FluidEmbeddingProvider(), calendar: WorkerCalendar(mac: mac, macSource: macSource, google: google),
+                                llm: nil,
+                                main: stores.main.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
+                                mirror: stores.mirror.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
+                                archive: s.archive(key: key, paths: paths, server: server), screenReader: VisionScreenReader())
+        services.coach = s.languageModel(for: .coach, key: key, usage: usage)
+        services.commitments = s.languageModel(for: .commitments, key: key, usage: usage)
+        services.nextTime = s.languageModel(for: .nextTime, key: key, usage: usage)
+        return services
     }
 
     private func runs(_ duty: Duty) -> Bool { RunMode.worker.runs(duty, madeUpRegistry: setup.madeUpRegistry) }
@@ -384,8 +395,7 @@ public actor ProfileWorker {
                 failures.set(backup: report.failed.count)
             }
         }
-        let llm = services.llm
-        if runs(.coach), settings.coachEnabled, let llm {
+        if runs(.coach), settings.coachEnabled, let llm = services.coach {
             pass.ran.insert(.coach)
             let people: @Sendable () -> CoachPeople = { CoachPeople.read(paths: paths) }
             let library = library
@@ -396,8 +406,7 @@ public actor ProfileWorker {
         }
         let switches = setup.peopleSwitches ?? { PeopleSteps.Switches(settings) }
         if switches().on, !calling {
-            let models = PeopleSteps.Setup.models(provider: settings.aiProvider, chosen: settings.aiModel, key: settings.aiProvider.key.flatMap(setup.key),
-                                                  usage: usage, serverURL: settings.localServerBase)
+            let models = settings.peopleModels(key: setup.key, usage: usage)
             // Set once, as the app's `personaSince`: the settings value is from the start, so the actor keeps it.
             var since = personaSince ?? settings.personaSince
             if since == 0, runs(.personas), models.persona != nil {
@@ -414,7 +423,7 @@ public actor ProfileWorker {
             pass.ran.formUnion(out.ran)
             for line in out.lines { Log.info("Worker: \(line)") }
         }
-        if runs(.commitments), let llm {
+        if runs(.commitments), let llm = services.commitments {
             pass.ran.insert(.commitments)
             var since = commitmentsSince ?? settings.commitmentsSince
             if since == 0 {
@@ -425,7 +434,7 @@ public actor ProfileWorker {
             _ = await CommitmentRunner(paths: paths, finder: CommitmentFinder(llm: llm, ownerName: settings.ownerName),
                                        since: Date(timeIntervalSince1970: since)).run()
         }
-        if runs(.nextTime), !calling, let llm, Self.hasOpenPoint(paths) {
+        if runs(.nextTime), !calling, let llm = services.nextTime, Self.hasOpenPoint(paths) {
             pass.ran.insert(.nextTime)
             // The upcoming meetings from the snapshot the window app wrote, never from the calendar.
             let events = CalendarSnapshot.load(from: paths.calendar)?.calendarEvents ?? []

@@ -184,8 +184,10 @@ public enum PersonaBacklog {
 
     /// `spent(since)` reads the persona spend in the usage log from a time on. `rounds` bounds one run.
     /// `archetypeRead`: what is known of how a person thinks, by person id, for the archetype's request
-    /// (`PersonaRunner.run`).
+    /// (`PersonaRunner.run`). `archetypePrice`: the dollars of the archetypes' tokens when the runner asks another
+    /// model for them.
     public static func run(runner: PersonaRunner, paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date, referencesReady: Bool,
+                           archetypePrice: (@Sendable (Int, Int) -> Double)? = nil,
                            callsPerRound: Int = 10, rounds: Int = 30, now: @escaping @Sendable () -> Date = Date.init,
                            spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
                            archetypeRead: @escaping @Sendable (String) -> [String] = { _ in [] }) async -> Outcome {
@@ -208,7 +210,8 @@ public enum PersonaBacklog {
 
         var budget = PersonaBudget.load(from: dir)
         var older = groups().older
-        let estimate = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost).dollars
+        let estimate = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost,
+                                              archetypePrice: archetypePrice).dollars
         // The worst cost of one call's request: a room under it is used up, for older calls only.
         let request = price.cost(PersonaRunner.writeInputTokens * 2, PersonaRunner.worstOutputTokens)
         out.yesGives = PersonaBudget.yesGives(estimate: estimate)
@@ -257,12 +260,14 @@ public enum PersonaBacklog {
     }
 
     /// The owner's yes for the older calls that wait.
-    public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date, now: Date = Date()) {
+    public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date,
+                               archetypePrice: ((Int, Int) -> Double)? = nil, now: Date = Date()) {
         let dir = PersonaStore(paths: paths).directory
         let price = PersonaFill.price(service: service, model: model)
         let older = split(PersonaRunner.records(paths: paths, owner: owner), ledger: PersonaLedger.load(from: dir), since: since, saved: CoachPeople.read(paths: paths),
                           owner: owner, now: now).older
-        let estimate = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost).dollars
+        let estimate = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, only: Set(older.map(\.id)), price: price.cost,
+                                              archetypePrice: archetypePrice).dollars
         var budget = PersonaBudget.load(from: dir)
         budget.approve(model: model, estimate: estimate, priceKnown: price.known, backlog: older.count, now: now)
         budget.save(to: dir)

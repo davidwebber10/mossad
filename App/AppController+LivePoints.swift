@@ -175,12 +175,8 @@ extension AppController {
         return LivePointFact.from(livePointList(), marks: livePoints.marks, callID: callID)
     }
 
-    /// The chosen provider's model for a question during a call, by the live chat's rule.
-    private var livePointsLLM: (any LanguageModel)? {
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        guard key != nil || !aiProvider.requiresKey, !(aiModel.isEmpty && aiProvider.defaultModel.isEmpty) else { return nil }
-        return aiProvider.model(aiProvider.liveChatModel(aiModel), apiKey: key, usage: usage, serverURL: localServerBase)
-    }
+    /// A small step: the Small jobs model, else the live chat's own model, which already reads the transcript.
+    private var livePointsLLM: (any LanguageModel)? { languageModel(for: .livePoints) }
 
     /// While the live transcript runs: every 20 s, the owner's new lines against the open points, and a small
     /// request only for a point that may have come up, within `LivePointRules`' bounds. Stopped with the live

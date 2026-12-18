@@ -7,7 +7,8 @@ import Foundation
 public struct PersonaExtractor: Sendable {
     /// Evidence keeps the version of the prompt that found it, so a later prompt replaces only its own.
     public static let promptVersion = 2
-    /// The model of the persona step on Anthropic, by the study: small and cheap enough for each call.
+    /// The model of the persona step on Anthropic while no Small jobs model is chosen (`ModelJob.SmallStep.habits`),
+    /// by the study: small and cheap enough for each call.
     public static let anthropicModel = "claude-sonnet-5-5"
     static let maxMoments = 40
     /// About 2,500 tokens of lines.
@@ -53,27 +54,6 @@ public struct PersonaExtractor: Sendable {
     private let llm: any LanguageModel
 
     public init(llm: any LanguageModel) { self.llm = llm }
-
-    /// The model of the persona step on each provider path: Sonnet 5.5 on Anthropic, the chosen model elsewhere.
-    /// Nil when the provider needs a key that is not there, or has no model chosen: the step then skips.
-    public static func model(provider: AIProvider, chosen: String, key: String?, usage: UsageLog?, serverURL: URL = LocalServer.ollama)
-        -> (llm: any LanguageModel, name: String, service: UsageEvent.Service)? {
-        guard key?.nonBlank != nil || !provider.requiresKey, let plan = plan(provider: provider, chosen: chosen) else { return nil }
-        return (provider.model(plan.name, apiKey: key, usage: usage, serverURL: serverURL), plan.name, plan.service)
-    }
-
-    /// The model's name and service, with no key: for an estimate.
-    public static func plan(provider: AIProvider, chosen: String) -> (name: String, service: UsageEvent.Service)? {
-        let name = provider == .anthropic ? anthropicModel : (chosen.nonBlank ?? provider.defaultModel)
-        guard !name.isEmpty else { return nil }
-        let service: UsageEvent.Service = switch provider {
-        case .anthropic: .claude
-        case .openai: .openai
-        case .openrouter: .openrouter
-        case .localServer, .apple: .local
-        }
-        return (name, service)
-    }
 
     // MARK: Who and where
 

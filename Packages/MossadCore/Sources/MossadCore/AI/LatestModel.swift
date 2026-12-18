@@ -65,7 +65,8 @@ public enum LatestModel {
     }
 }
 
-/// The last resolved id of each alias, per provider, kept in UserDefaults so a restart does not fall back.
+/// The last resolved id of each alias, per provider, kept in UserDefaults so a restart does not fall back; and the
+/// ids of the provider's last list, so a saved model that the provider no longer has is not asked for.
 public final class LatestModelCache: @unchecked Sendable {
     public static let shared = LatestModelCache(defaults: .standard)
 
@@ -74,21 +75,33 @@ public final class LatestModelCache: @unchecked Sendable {
     private let saves = DispatchQueue(label: "com.dwebber.mossad.latest-models", qos: .utility)
     private var ids: [String: [String: String]]
     private var refreshed: [String: Date]
+    private var lists: [String: [String]]
 
     private static let idsKey = "latestModelIDs"
+    private static let listsKey = "knownModelIDs"
     private static let refreshedKey = "latestModelsRefreshed"
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
         ids = defaults.dictionary(forKey: Self.idsKey) as? [String: [String: String]] ?? [:]
         refreshed = defaults.dictionary(forKey: Self.refreshedKey) as? [String: Date] ?? [:]
+        lists = defaults.dictionary(forKey: Self.listsKey) as? [String: [String]] ?? [:]
     }
+
+    /// The ids of the provider's list as last read, or nil when it was never read: unknown, not "no models".
+    /// Only for the providers whose picker is that list; OpenRouter and a local server take an id the owner types.
+    public func known(_ provider: AIProvider) -> [String]? {
+        lock.withLock { lists[provider.rawValue] }
+    }
+
+    private static func keepsList(_ provider: AIProvider) -> Bool { provider == .anthropic || provider == .openai }
 
     public func id(_ alias: String, provider: AIProvider) -> String? {
         lock.withLock { ids[provider.rawValue]?[alias] }
     }
 
-    /// Resolves every alias of the provider from its list. An empty list keeps what is known. True when an id changed.
+    /// Resolves every alias of the provider from its list. An empty list keeps what is known. True when an id or
+    /// the list changed.
     @discardableResult
     public func update(_ provider: AIProvider, models: [ModelInfo], now: Date = Date()) -> Bool {
         guard !models.isEmpty else { return false }
@@ -96,9 +109,11 @@ public final class LatestModelCache: @unchecked Sendable {
         for alias in LatestModel.aliases(for: provider) {
             if let id = LatestModel.resolve(alias.id, in: models) { found[alias.id] = id }
         }
+        let list = Self.keepsList(provider) ? models.map(\.id) : nil
         let changed = lock.withLock {
-            let changed = ids[provider.rawValue] ?? [:] != found
+            let changed = ids[provider.rawValue] ?? [:] != found || lists[provider.rawValue] != list
             ids[provider.rawValue] = found
+            lists[provider.rawValue] = list
             refreshed[provider.rawValue] = now
             return changed
         }
@@ -112,8 +127,9 @@ public final class LatestModelCache: @unchecked Sendable {
     private func save() {
         saves.async { [self] in
             // Read inside the save, so two updates cannot leave the older one in the defaults.
-            let (ids, refreshed) = lock.withLock { (self.ids, self.refreshed) }
+            let (ids, refreshed, lists) = lock.withLock { (self.ids, self.refreshed, self.lists) }
             defaults.set(ids, forKey: Self.idsKey)
+            defaults.set(lists, forKey: Self.listsKey)
             defaults.set(refreshed, forKey: Self.refreshedKey)
         }
     }

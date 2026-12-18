@@ -43,7 +43,7 @@ public struct HourCost: Equatable, Sendable {
 
     /// "Transcription: $0.46 for both tracks. Live transcript: $0.30. Notes: $0.17. Coach: $0.14."
     public var detail: String {
-        // The notes and the coach use one model, so one sentence says that its price is not known.
+        // When neither the notes nor the coach has a list price, one sentence says so.
         let noPrice = Set(parts.filter { $0.amount == nil }.map(\.kind))
         let together = noPrice.isSuperset(of: [.notes, .coach])
         return parts.compactMap { part -> String? in
@@ -92,9 +92,12 @@ extension Pricing {
 
     /// An hour of meetings as one call. `liveTranscript` is true only when sessions open: the switch is on and
     /// an AssemblyAI key is saved. Chat, and the coach's occasional questions and briefs, are not in it: they do
-    /// not follow the hours of meetings.
+    /// not follow the hours of meetings. `model` is the Notes model; a part whose job has its own model
+    /// (`ModelJob`) is priced at that one: the coach's review and emails, the read for what the owner promised,
+    /// and the title of a live call. Nil is the model of before the jobs.
     public static func hourCost(transcription: TranscriptionProvider, transcriptionModel: String = "", ai: AIProvider, model: String, liveTranscript: Bool = false,
-                                coach: Bool = false, coachEmail: Bool = false, assemblyAIHides: Bool = false) -> HourCost {
+                                coach: Bool = false, coachEmail: Bool = false, assemblyAIHides: Bool = false,
+                                coachModel: String? = nil, commitmentsModel: String? = nil, liveTitleModel: String? = nil) -> HourCost {
         let audio: UsageEvent.Service? = switch transcription {
         case .assemblyai: .assemblyai
         case .deepgram: .deepgram
@@ -127,9 +130,10 @@ extension Pricing {
             return cost(event)
         } ?? 0
         // The title of a live call comes from the provider's small model when it has one.
-        let titleModel = ai.smallModel ?? name
-        var notes: Double? = priced(name) ? request(.summary, model: name, input: hourTranscriptTokens + promptTokens, output: summaryOutputTokens)
-            + request(.summary, model: name, input: hourTranscriptTokens + commitmentsPromptTokens, output: commitmentsOutputTokens) : nil
+        let titleModel = liveTitleModel?.nonBlank ?? ai.smallModel ?? name
+        let tasksModel = commitmentsModel?.nonBlank ?? name, reviewModel = coachModel?.nonBlank ?? name
+        var notes: Double? = priced(name) && priced(tasksModel) ? request(.summary, model: name, input: hourTranscriptTokens + promptTokens, output: summaryOutputTokens)
+            + request(.summary, model: tasksModel, input: hourTranscriptTokens + commitmentsPromptTokens, output: commitmentsOutputTokens) : nil
         if liveTranscript, let known = notes {
             notes = priced(titleModel) ? known + request(.summary, model: titleModel, input: liveTitleInputTokens, output: liveTitleOutputTokens) : nil
         }
@@ -137,10 +141,10 @@ extension Pricing {
         if liveTranscript { parts.append(.init(.liveTranscript, liveHourCost)) }
         parts.append(.init(.notes, notes))
         if coach {
-            parts.append(.init(.coach, priced(name) ? request(.coach, model: name, input: hourTranscriptTokens + coachExtraInputTokens,
-                                                              output: coachOutputTokens) : nil))
+            parts.append(.init(.coach, priced(reviewModel) ? request(.coach, model: reviewModel, input: hourTranscriptTokens + coachExtraInputTokens,
+                                                                     output: coachOutputTokens) : nil))
         }
-        let email = coach && coachEmail && priced(name) ? request(.weeklyEmail, model: name, input: emailInputTokens, output: emailOutputTokens) : nil
+        let email = coach && coachEmail && priced(reviewModel) ? request(.weeklyEmail, model: reviewModel, input: emailInputTokens, output: emailOutputTokens) : nil
         return HourCost(parts: parts, email: email)
     }
 }

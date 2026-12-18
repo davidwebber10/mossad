@@ -21,9 +21,10 @@ public enum PeopleSteps {
         /// The coach and "Keep a read on each person" are both on, asked before each request: off starts no step and
         /// stops a run in work.
         public var on: @Sendable () async -> Bool
-        /// The persona step's model, which the small talk step uses too. Nil: no key, or no model chosen.
+        /// The persona step's model, which the small talk step uses too (`ModelJob.SmallStep.habits`). Nil: no key,
+        /// or no model chosen.
         public var persona: Model?
-        /// The model of the reads (`peopleModel`).
+        /// The People model (`ModelJob.people`): the reads, and the archetypes of the persona step.
         public var read: Model?
         public var usage: UsageLog
         /// The in-app persona step reads calls from this time on as new calls.
@@ -60,19 +61,7 @@ public enum PeopleSteps {
             self.facts = facts
             self.saveRead = saveRead
         }
-
-        /// The two models from the settings of Settings > AI: Sonnet for the small steps on Anthropic, and for the
-        /// reads the model of `peopleModel`.
-        public static func models(provider: AIProvider, chosen: String, key: String?, usage: UsageLog, serverURL: URL) -> (persona: Model?, read: Model?) {
-            (PersonaExtractor.model(provider: provider, chosen: chosen, key: key, usage: usage, serverURL: serverURL),
-             PersonReadWriter.model(provider: provider, chosen: peopleModel(chosen: chosen), key: key, usage: usage, serverURL: serverURL))
-        }
     }
-
-    /// The model of the reads of how a person thinks, from the settings: the Notes model for now. Each caller that
-    /// names the reads' model (the run, the estimate, the owner's yes) asks here, so a model choice for this kind of
-    /// work changes this one body.
-    public static func peopleModel(chosen notesModel: String) -> String { notesModel }
 
     /// The switches of the steps, as the settings have them now.
     public struct Switches: Sendable, Equatable {
@@ -127,9 +116,12 @@ public enum PeopleSteps {
         if s.runs(.personas), let model = s.persona {
             out.ran.append(.personas)
             let read = archetypeRead(paths: paths)
+            // The archetype is the People model's, as the read is; with none, the step's own model names it.
+            let archetype = s.read.map { (llm: $0.llm, price: PersonaFill.price(service: $0.service, model: $0.name).cost) }
             let done = await PersonaBacklog.run(
-                runner: PersonaRunner(paths: paths, llm: model.llm, owner: s.owner), paths: paths, owner: s.owner, model: model.name, service: model.service,
-                since: s.personaSince, referencesReady: s.referencesReady, callsPerRound: s.callsPerRound, now: s.now,
+                runner: PersonaRunner(paths: paths, llm: model.llm, owner: s.owner, archetype: archetype), paths: paths, owner: s.owner, model: model.name,
+                service: model.service, since: s.personaSince, referencesReady: s.referencesReady, archetypePrice: archetype?.price,
+                callsPerRound: s.callsPerRound, now: s.now,
                 spent: { from in usage.all().filter { $0.purpose == .persona && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
                 isLive: stop, archetypeRead: read)
             out.persona = done

@@ -12,11 +12,19 @@ struct CoachSettings: View {
     /// In Settings, a row that points to the pages of Coach. Not inside Coach itself.
     var showsPagesLink = true
 
+    /// "Reviews use the Coach model in Settings › AI, now claude-opus-5-5." A provider with the one model has no
+    /// Coach row, and one that waits for a choice names none.
+    private var reviewsModel: String {
+        let row: ModelJob = ModelJob.rows(for: controller.aiProvider).contains(.coach) ? .coach : .notes
+        let id = controller.services.model(for: .coach)
+        return "Reviews use the \(row.title) model in Settings › AI" + (id.isEmpty ? "." : ", now \(id).")
+    }
+
     var body: some View {
         let profile = controller.shownCoachProfile
         LabelColumnStack {
             SettingsGroup(label: "Communication coach",
-                          footer: "Reviews use the Notes provider in Settings › AI, now \(controller.aiProvider.displayName). The coach’s notes stay on this Mac, in the Coach folder.") {
+                          footer: "\(reviewsModel) The coach’s notes stay on this Mac, in the Coach folder.") {
                 SettingsSwitchRow(title: "Review each call",
                                   detail: "After each note, the coach reviews how you communicated, with advice tied to moments in the call.",
                                   isOn: $controller.coachEnabled)

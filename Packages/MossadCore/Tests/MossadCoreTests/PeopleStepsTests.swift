@@ -135,14 +135,6 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(PeopleSteps.Switches(ServiceSettings.read(made.defaults, fullUserName: "Avery Webb")), PeopleSteps.Switches(on: false, smallTalk: false))
     }
 
-    func testTheReadsModelIsTheNotesModelForNow() {
-        XCTAssertEqual(PeopleSteps.peopleModel(chosen: "claude-opus-4-5"), "claude-opus-4-5")
-        XCTAssertEqual(PeopleSteps.peopleModel(chosen: ""), "")
-        let models = PeopleSteps.Setup.models(provider: .openai, chosen: "gpt-5", key: "k", usage: UsageLog(directory: paths.usage), serverURL: LocalServer.ollama)
-        XCTAssertEqual(models.read?.name, "gpt-5")
-        XCTAssertNil(PeopleSteps.Setup.models(provider: .openai, chosen: "gpt-5", key: nil, usage: UsageLog(directory: paths.usage), serverURL: LocalServer.ollama).read)
-    }
-
     func testEachStepRunsOnlyByItsDuty() async {
         yes()
         var stub = StepsStubModel()

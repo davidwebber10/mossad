@@ -184,16 +184,19 @@ public enum PersonReadBacklog {
     public static func estimate(candidates: [Candidate], context: PersonReadEvidence.Context, profile: CoachProfile, model: String, service: UsageEvent.Service,
                                 now: Date) -> Estimate {
         let price = price(service: service, model: model)
-        var input = 0, output = 0, people = 0
+        var requests: [(input: Int, output: Int)] = []
         for c in candidates where c.due == .first {
             guard let e = PersonReadEvidence.build(person: c.person, context: context, profile: profile), e.canStand else { continue }
-            let t = tokens(e)
-            input += t.input
-            output += t.output
-            people += 1
+            requests.append(tokens(e))
         }
-        return Estimate(people: people, inputTokens: input, outputTokens: output, dollars: price.cost(input, output), priceKnown: price.known, free: service == .local,
-                        model: model)
+        return Estimate(people: requests.count, inputTokens: requests.reduce(0) { $0 + $1.input }, outputTokens: requests.reduce(0) { $0 + $1.output },
+                        dollars: dollars(of: requests, price: price.cost), priceKnown: price.known, free: service == .local, model: model)
+    }
+
+    /// The dollars of several requests. Each is priced by itself: a model can price a request by the length of its
+    /// own prompt (Haiku 5.5), so the tokens of all requests are never priced as one long prompt.
+    static func dollars(of requests: [(input: Int, output: Int)], price: (Int, Int) -> Double) -> Double {
+        requests.reduce(0) { $0 + price($1.input, $1.output) }
     }
 
     // MARK: The owner's yes

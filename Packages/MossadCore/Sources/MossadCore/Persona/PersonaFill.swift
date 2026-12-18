@@ -28,9 +28,12 @@ public enum PersonaFill {
 
     /// `plan` names the model and its service with no key; `makeModel` makes it, with the usage log it writes to,
     /// only after `--go`. A key is never read for the estimate and never printed.
+    /// `archetype`: the model of the archetypes when it is another one (the People model), in the same two parts.
     @MainActor
     public static func command(_ args: [String], paths: Paths, owner: String, plan: (name: String, service: UsageEvent.Service)?,
-                               makeModel: (UsageLog) -> (any LanguageModel)?, say: @escaping (String) -> Void) async -> Int32 {
+                               makeModel: (UsageLog) -> (any LanguageModel)?,
+                               archetype: (plan: (name: String, service: UsageEvent.Service), make: (UsageLog) -> (any LanguageModel)?)? = nil,
+                               say: @escaping (String) -> Void) async -> Int32 {
         func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil } }
         guard let plan else {
             say("The AI provider in Settings > AI has no model for this step. Nothing was sent.")
@@ -43,8 +46,11 @@ public enum PersonaFill {
         }
         let cap = typed ?? defaultCap
         let price = Self.price(service: plan.service, model: plan.name)
-        let e = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, price: price.cost)
-        say("Model \(plan.name). Calls to read: \(e.calls). Requests: about \(e.requests) (\(e.input) input and \(e.output) output tokens).")
+        // The archetypes at their own model's price, when it is another model.
+        let namer = archetype.flatMap { $0.plan.name == plan.name ? nil : $0 }
+        let namerPrice = namer.map { Self.price(service: $0.plan.service, model: $0.plan.name).cost }
+        let e = PersonaRunner.estimate(paths: paths, owner: owner, since: nil, price: price.cost, archetypePrice: namerPrice)
+        say("Model \(plan.name)\(namer.map { ", archetypes with \($0.plan.name)" } ?? ""). Calls to read: \(e.calls). Requests: about \(e.requests) (\(e.input) input and \(e.output) output tokens).")
         say(price.known ? String(format: "Estimated cost: $%.2f. Cap: $%.2f.", e.dollars, cap)
                         : "The price of \(plan.name) is not known, so no cap in dollars can hold. Add --calls <number> to read that many calls at most.")
         guard args.contains("--go") else {
@@ -63,7 +69,8 @@ public enum PersonaFill {
         let spent: @Sendable () -> Double = {
             usage.all().filter { $0.purpose == .persona && $0.date >= started }.reduce(0) { $0 + Pricing.cost($1) }
         }
-        let report = await PersonaRunner(paths: paths, llm: llm, owner: owner)
+        let other = namer.flatMap { n in n.make(usage).flatMap { made in namerPrice.map { (llm: made, price: $0) } } }
+        let report = await PersonaRunner(paths: paths, llm: llm, owner: owner, archetype: other)
             .run(since: nil, callLimit: calls, newestFirst: true, writeLimit: Int.max, isLive: { false }, canSpend: { spent() + $0 <= cap }, price: price.cost)
         // The spend counts in the budget of older calls, so the app does not spend the same dollar again.
         var budget = PersonaBudget.load(from: PersonaStore(paths: paths).directory)

@@ -39,15 +39,21 @@ public actor PersonaRunner {
     private let extractor: PersonaExtractor
     private let writer: PersonaWriter
     private let namer: PersonaArchetypeWriter
+    /// The dollars of an archetype's tokens, when the archetype has a model of its own.
+    private let archetypePrice: (@Sendable (Int, Int) -> Double)?
     private let owner: String
     private let now: @Sendable () -> Date
 
-    public init(paths: Paths, llm: any LanguageModel, owner: String, now: @escaping @Sendable () -> Date = Date.init) {
+    /// `llm` reads the calls and writes the sentences (a small step). `archetype`: the model of the archetype with
+    /// its price, when it is another one (the People model); nil asks `llm` at the run's price.
+    public init(paths: Paths, llm: any LanguageModel, owner: String,
+                archetype: (llm: any LanguageModel, price: @Sendable (Int, Int) -> Double)? = nil, now: @escaping @Sendable () -> Date = Date.init) {
         self.paths = paths
         self.llm = llm
         extractor = PersonaExtractor(llm: llm)
         writer = PersonaWriter(llm: llm)
-        namer = PersonaArchetypeWriter(llm: llm)
+        namer = PersonaArchetypeWriter(llm: archetype?.llm ?? llm)
+        archetypePrice = archetype?.price
         self.owner = owner
         self.now = now
     }
@@ -69,22 +75,26 @@ public actor PersonaRunner {
     }
 
     /// What a run would send, with no request: the calls, the requests, and the tokens. `price` gives the dollars
-    /// of a request's tokens.
-    public static func estimate(paths: Paths, owner: String, since: Date?, only: Set<String>? = nil, price: (Int, Int) -> Double)
+    /// of a request's tokens; `archetypePrice` those of the archetypes when their model is another one.
+    public static func estimate(paths: Paths, owner: String, since: Date?, only: Set<String>? = nil, price: (Int, Int) -> Double,
+                                archetypePrice: ((Int, Int) -> Double)? = nil)
         -> (calls: Int, requests: Int, input: Int, output: Int, dollars: Double) {
         let records = records(paths: paths, owner: owner)
         let saved = CoachPeople.read(paths: paths)
         let ledger = PersonaLedger.load(from: PersonaStore(paths: paths).directory)
         let due = due(records, ledger: ledger, since: since, saved: saved, owner: owner).filter { only?.contains($0.id) ?? true }
-        var requests = 0, input = 0, output = 0
+        // Each request is priced by itself: a model can price a request by the length of its own prompt.
+        var requests = 0, input = 0, output = 0, dollars = 0.0
         var people: [String: Int] = [:]
         for r in due {
             let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
             for s in speakers where s.handle != PersonaExtractor.ownerHandle { people[s.person, default: 0] += 1 }
             guard let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner) else { continue }
             requests += 1
-            input += (req.system.count + req.user.count) / 4
+            let tokens = (req.system.count + req.user.count) / 4
+            input += tokens
             output += extractOutputTokens
+            dollars += price(tokens, extractOutputTokens)
         }
         // One request of sentences for each person who reaches 2 calls, and for each person with a sentence that an
         // older word check refused: those are asked for again with no new call. One person is one request.
@@ -99,12 +109,14 @@ public actor PersonaRunner {
         requests += writes
         input += writes * writeInputTokens
         output += writes * writeOutputTokens
+        dollars += Double(writes) * price(writeInputTokens, writeOutputTokens)
         // One small request for the archetype of each person who gets enough calls for two shown traits.
         let named = people.values.filter { $0 >= archetypeCalls }.count
         requests += named
+        dollars += Double(named) * (archetypePrice.map { $0(archetypeInputTokens, archetypeOutputTokens) } ?? price(archetypeInputTokens, archetypeOutputTokens))
         input += named * archetypeInputTokens
         output += named * archetypeOutputTokens
-        return (due.count, requests, input, output, price(input, output))
+        return (due.count, requests, input, output, dollars)
     }
 
     /// `since`: the in-app step reads only calls from then on; the first fill passes nil. `callLimit` bounds one
@@ -293,7 +305,8 @@ public actor PersonaRunner {
     /// The archetype of one person, when one is due. A person's first one is part of the catch-up, with no limit of
     /// people and no gap; a rewrite has the usual pace. False when the run must stop.
     private func archetype(of person: String, name: String, pass: inout WritePass, writeLimit: Int, writeGap: Bool, isLive: @Sendable () async -> Bool,
-                           canSpend: @Sendable (Double) -> Bool, price: @Sendable (Int, Int) -> Double, read: @Sendable (String) -> [String]) async -> Bool {
+                           canSpend: @Sendable (Double) -> Bool, price runPrice: @Sendable (Int, Int) -> Double, read: @Sendable (String) -> [String]) async -> Bool {
+        func price(_ input: Int, _ output: Int) -> Double { archetypePrice?(input, output) ?? runPrice(input, output) }
         let store = pass.store, saved = pass.saved
         guard let persona = store.persona(of: person, saved: saved) else { return true }
         let traits = PersonaTraits.build(persona, answers: pass.profile.answers)

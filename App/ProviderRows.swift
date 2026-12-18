@@ -82,7 +82,10 @@ extension AppController {
                          // The live transcript opens its sessions only with an AssemblyAI key.
                          liveTranscript: liveTranscriptEnabled && hasKey(.assemblyai),
                          coach: coachEnabled, coachEmail: coachEmailEnabled || coachMonthlyEmail,
-                         assemblyAIHides: hidesNumbers && assemblyAIHides)
+                         assemblyAIHides: hidesNumbers && assemblyAIHides,
+                         // Each part at the model of its own job (Settings > AI > Models).
+                         coachModel: services.model(for: .coach), commitmentsModel: services.model(for: .commitments),
+                         liveTitleModel: services.model(for: .liveTitle))
     }
 }
 
@@ -137,14 +140,11 @@ struct TranscriptionRows: View {
 struct NotesRows: View {
     @EnvironmentObject var controller: AppController
     @ObservedObject var keys: KeyChecker
-    var ratings = false
+    /// Setup has the one model menu here. Settings has a row for each kind of work in its own group (`ModelRows`),
+    /// with the model's rating behind the row's help button.
+    var modelRow = true
     var edit: ((APIKey) -> Void)?
     @Environment(\.rowStyle) private var style
-
-    private var rating: Rating? {
-        Rating.model(controller.aiProvider.resolvedModel(controller.aiModel), provider: controller.aiProvider)
-            ?? (controller.aiProvider == .openrouter ? controller.openRouterRating : nil)
-    }
 
     var body: some View {
         let provider = controller.aiProvider
@@ -153,15 +153,17 @@ struct NotesRows: View {
                        choices: AIProvider.allCases.map { ($0, $0.displayName) })
         }
         .onChange(of: controller.aiProvider) { _, _ in
-            controller.aiModel = ""
+            // A model of the provider before is no model of this one, for any kind of work.
+            controller.clearModels()
             controller.rebuildPipeline()
+            controller.peopleModelsChanged()
         }
         .onChange(of: controller.aiModel) { _, _ in controller.rebuildPipeline() }
         // The provider's own list once its key is saved, with the price.
-        ChoiceRow(title: "Model") {
-            ModelPicker(provider: provider, model: $controller.aiModel)
-        } below: {
-            if ratings, let rating { RatingView(rating: rating, aspects: Rating.modelAspects) }
+        if modelRow {
+            ChoiceRow(title: "Model") {
+                ModelPicker(provider: provider, model: $controller.aiModel)
+            }
         }
         switch provider {
         case .localServer:

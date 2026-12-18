@@ -40,6 +40,27 @@ final class ProviderRowsTests: XCTestCase {
         XCTAssertNil(cost.emailDetail)
     }
 
+    func testEachPartIsPricedAtTheModelOfItsOwnJob() throws {
+        // Notes on Haiku 5.5, the coach on Fable 5.2: the review is 20,000 tokens in and 3,000 out at $8 and $40.
+        let cost = Pricing.hourCost(transcription: .local, ai: .anthropic, model: "claude-haiku-5-5", coach: true, coachEmail: true,
+                                    coachModel: "claude-fable-5-2")
+        XCTAssertEqual(try XCTUnwrap(amount(cost, .coach)), 0.16 + 0.12, accuracy: 0.0005)
+        XCTAssertEqual(try XCTUnwrap(amount(cost, .notes)), 0.00275 + 0.00156, accuracy: 0.00005, "the notes stay at the Notes model")
+        XCTAssertEqual(cost.emailDetail, "Each coach email: about $0.09.", "the coach writes the emails")
+        // The read for what the owner promised, at its own model: 14,100 tokens in and 300 out at $4 and $20.
+        let tasks = Pricing.hourCost(transcription: .local, ai: .anthropic, model: "claude-haiku-5-5", commitmentsModel: "claude-opus-5-5")
+        XCTAssertEqual(try XCTUnwrap(amount(tasks, .notes)), 0.00275 + 0.0624, accuracy: 0.00005)
+        // The title of a live call, at its own model: 1,200 tokens in and 20 out.
+        let title = Pricing.hourCost(transcription: .local, ai: .anthropic, model: "claude-haiku-5-5", liveTranscript: true,
+                                     liveTitleModel: "claude-opus-5-5")
+        XCTAssertEqual(try XCTUnwrap(amount(title, .notes)), 0.00275 + 0.00156 + 0.0048 + 0.0004, accuracy: 0.00005)
+        // With no model given, each part is at the Notes model, as before the jobs.
+        XCTAssertEqual(Pricing.hourCost(transcription: .assemblyai, ai: .anthropic, model: "", liveTranscript: true, coach: true, coachEmail: true),
+                       Pricing.hourCost(transcription: .assemblyai, ai: .anthropic, model: "", liveTranscript: true, coach: true, coachEmail: true,
+                                        coachModel: AIProvider.anthropic.defaultModel, commitmentsModel: AIProvider.anthropic.defaultModel,
+                                        liveTitleModel: AIProvider.anthropic.smallModel))
+    }
+
     func testACoachEmailIsPricedByTheEmail() {
         let on = Pricing.hourCost(transcription: .assemblyai, ai: .anthropic, model: "", coach: true, coachEmail: true)
         XCTAssertEqual(on.emailDetail, "Each coach email: about $0.04.")

@@ -169,11 +169,11 @@ public enum PersonReadTrial {
 
     // MARK: The command
 
-    /// The model of a trial: `--model <id or alias>`, else the best model for this work on Anthropic and the chosen
-    /// model of any other provider.
-    public static func model(_ args: [String], provider: AIProvider, chosen: String) -> String {
+    /// The model of a trial: `--model <id or alias>`, else the People model (`ModelJob.people`), so the trial reads
+    /// as the app would.
+    public static func model(_ args: [String], people: String) -> String {
         if let flag = args.firstIndex(of: "--model"), args.indices.contains(flag + 1), !args[flag + 1].hasPrefix("--") { return args[flag + 1] }
-        return provider == .anthropic ? "latest:fable" : chosen
+        return people
     }
 
     static let usage = "Usage: Mossad --read-trial \"<person name or id>\" | --read-trial --people \"<a>,<b>\" | --read-trial --all [--limit N] "
