@@ -88,3 +88,27 @@ extension View {
         if let text, !text.isEmpty { help(text) } else { self }
     }
 }
+
+/// In place of a part the owner called not right, while nothing is saved yet (`PersonPageUndo`).
+struct PersonUndoLine: View {
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text("Marked not right.").foregroundStyle(Palette.tertiary)
+            Button("Undo", action: undo)
+                .buttonStyle(SettingsTextButtonStyle(color: Palette.accent, weight: .semibold))
+                .help("Keep it. Nothing was saved yet.")
+        }
+        .font(.system(size: Rhythm.secondarySize))
+        .frame(maxWidth: Rhythm.measure, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// Where the preview's scroll hook finds a part (`MOSSAD_PERSON_SCROLL`): a line at the part's top.
+    func scrollMark(_ part: PersonPagePart) -> some View {
+        background(alignment: .top) { Color.clear.frame(height: 0).id(part) }
+    }
+}

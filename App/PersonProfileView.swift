@@ -39,6 +39,9 @@ struct PersonProfileView: View {
     @State private var pageIsSample = false
     /// The trait that a chip or a dial of the Overview opened the Knowledge tab for.
     @State private var knowledgeFocus: String?
+    /// The "Not right" clicks that wait for Undo. They live in this page alone: a quit or the page's close in that
+    /// time saves nothing.
+    @State private var undo = PersonPageUndo()
 
     private var tabs: [Tab] { profile.isOwner ? [.overview, .meetings, .tasks, .voice] : Tab.allCases }
     private var tab: Tab {
@@ -54,7 +57,7 @@ struct PersonProfileView: View {
     var body: some View {
         VStack(spacing: 0) {
             PersonHeader(profile: profile, stats: stats, fromDirectory: fromDirectory, org: org, chart: chart, others: others, together: meetings?.together,
-                         archetype: covered ? nil : page?.archetype, pulse: page?.pulse,
+                         archetype: covered || undo.archetypeMarked ? nil : page?.archetype, pulse: page?.pulse,
                          rename: rename, merge: merge, delete: delete, changed: changed)
                 .overlay(alignment: .bottom) {
                     DetailTabs(tab: tabBinding, tabs: tabs, accessibilityLabel: "Person tabs").offset(y: Detail.underTabs)
@@ -67,6 +70,13 @@ struct PersonProfileView: View {
         .environment(\.openURL, OpenURLAction { url in controller.openLink(url) ? .handled : .systemAction })
         .task(id: "\(profile.name)-\(controller.peopleStamp)-\(controller.meetingsVersion)-\(controller.commitmentsVersion)") { await load() }
         .task(id: pageModel.inputs(name: profile.name, smallTalk: smallTalk, controller)) { await loadPage() }
+        .task(id: undo.next) {
+            guard let next = undo.next else { return }
+            let wait = next.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
+            for edit in undo.due(at: max(Date(), next)) { apply(edit) }
+        }
         .onChange(of: tab) { _, shown in
             // The mark is for the link that set it, not for a later look at the tab.
             if shown != .knowledge { knowledgeFocus = nil }
@@ -83,14 +93,25 @@ struct PersonProfileView: View {
         let top = Detail.underTabs + 32
         switch tab {
         case .overview:
-            ScrollView {
-                PersonOverviewTab(profile: profile, stats: stats, relation: relation, page: page, select: select,
-                                  openKnowledge: { trait in
-                                      knowledgeFocus = trait
-                                      tabBinding.wrappedValue = .knowledge
-                                  },
-                                  openMeetings: { tabBinding.wrappedValue = .meetings }, act: act)
-                    .detailColumn(top: top)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    PersonOverviewTab(profile: profile, stats: stats, relation: relation, page: page, select: select,
+                                      openKnowledge: { trait in
+                                          knowledgeFocus = trait
+                                          tabBinding.wrappedValue = .knowledge
+                                      },
+                                      openMeetings: { tabBinding.wrappedValue = .meetings },
+                                      undo: undo, act: act,
+                                      takeBack: { edit in _ = withAnimation(.smooth) { undo.undo(edit) } })
+                        .detailColumn(top: top)
+                }
+                .task(id: page != nil) {
+                    // A preview's hook: the part at the top, for a picture of the lower parts.
+                    guard page != nil, let part = PersonPagePreview.scrollPart else { return }
+                    try? await Task.sleep(for: .milliseconds(300))
+                    // A little under the top: the tabs lie over the first points of the scroll view.
+                    proxy.scrollTo(part, anchor: UnitPoint(x: 0.5, y: 0.05))
+                }
             }
         case .meetings:
             PersonMeetingsTab(meetings: meetings, first: profile.isOwner ? nil : first, top: Detail.underTabs + 24)
@@ -143,9 +164,16 @@ struct PersonProfileView: View {
         if made != page { withAnimation(.smooth) { page = made } }
     }
 
-    /// A click on the Overview: the page shows it at once, the file is saved off the main thread, and the page is
-    /// made again from the files. A preview's made-up page only shows it.
+    /// A click on the Overview. "Not right" waits for Undo first (`PersonPageUndo`): the part is hidden and nothing
+    /// is saved until its wait runs out.
     private func act(_ edit: PersonPageEdit) {
+        let waits = withAnimation(.smooth) { undo.mark(edit, at: Date()) }
+        if !waits { apply(edit) }
+    }
+
+    /// The page shows the edit at once, the file is saved off the main thread, and the page is made again from the
+    /// files. A preview's made-up page only shows it.
+    private func apply(_ edit: PersonPageEdit) {
         guard let shown = page else { return }
         withAnimation(.smooth) { page = shown.applying(edit, now: Date()) }
         if !pageIsSample { controller.applyPersonPage(edit, person: shown.person, name: shown.name) }

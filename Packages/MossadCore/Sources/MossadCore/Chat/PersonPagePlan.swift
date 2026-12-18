@@ -76,3 +76,13 @@ public struct PersonPhraseCount: Equatable, Sendable {
         generation += 1
     }
 }
+
+/// The parts of the Overview under "Next time I see", by the names of the preview hook `MOSSAD_PERSON_SCROLL`.
+public enum PersonPagePart: String, CaseIterable, Hashable, Sendable {
+    case read, style, pairs, smallTalk = "smalltalk", phrases, pulse, numbers
+
+    /// The hook's value, in any case and with spaces around it; nil for a name that is no part.
+    public init?(hook: String) {
+        self.init(rawValue: hook.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+}

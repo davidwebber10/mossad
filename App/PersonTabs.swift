@@ -15,8 +15,12 @@ struct PersonOverviewTab: View {
     /// Opens the Knowledge tab, at a trait when it has one.
     let openKnowledge: (String?) -> Void
     let openMeetings: () -> Void
+    /// The "Not right" clicks that wait for Undo: nothing of them is saved yet.
+    var undo = PersonPageUndo()
     /// A click of the owner that changes the page.
     let act: (PersonPageEdit) -> Void
+    /// Undo of a click that waits.
+    var takeBack: (PersonPageEdit) -> Void = { _ in }
 
     private var first: String { page?.first ?? PersonNames.first(profile.name) }
     private var personID: String? { page?.person ?? controller.personID(of: profile.name) }
@@ -25,9 +29,13 @@ struct PersonOverviewTab: View {
 
     /// The label on the first baseline of its content, kept once.
     private static let ledeOffset = Rhythm.labelOffset(toContent: Rhythm.ledeSize, weight: .medium)
+    private static let undoOffset = Rhythm.labelOffset(toContent: Rhythm.secondarySize)
 
+    /// In the page's order: how they work, what to bring next time, the coach's read, the style, the two of you,
+    /// small talk, phrases, the pulse, then the numbers.
     var body: some View {
         LabelColumnStack(spacing: Rhythm.sectionGap) {
+            if !profile.isOwner, let page, !covered { archetype(page) }
             if !profile.isOwner, let personID {
                 VStack(alignment: .leading, spacing: Rhythm.itemGap) {
                     PersonNextTimeSection(personID: personID, name: profile.name, inColumn: true)
@@ -50,6 +58,7 @@ struct PersonOverviewTab: View {
                     (stats.firstHeard.map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? "None", "first heard"),
                 ])
             }
+            .scrollMark(.numbers)
             if !profile.isOwner, let r = relation, r.calls > 0 {
                 LabelColumn(label: "Together") {
                     FigureRow(figures: [
@@ -80,30 +89,43 @@ struct PersonOverviewTab: View {
 
     // MARK: The parts from the page's data
 
-    /// In the page's order. The cover takes the coach's read in each of its forms and the small talk; the numbers,
-    /// the phrases, and the pulse stay.
+    /// "How Sam works", first on the page. While its "Not right" waits, one line with Undo stands in its place.
+    @ViewBuilder
+    private func archetype(_ page: PersonPageData) -> some View {
+        if let archetype = page.archetype {
+            if undo.archetypeMarked {
+                LabelColumn(label: "How \(first) works", labelTopPadding: Self.undoOffset) { PersonUndoLine { takeBack(.archetypeRefused) } }
+            } else {
+                PersonArchetypeCard(archetype: archetype, chips: page.archetypeChips, calls: page.archetypeCalls, first: first,
+                                    openKnowledge: openKnowledge, act: act)
+            }
+        }
+    }
+
+    /// The parts after "Next time I see". The cover takes the coach's read in each of its forms and the small
+    /// talk; the numbers, the phrases, and the pulse stay.
     @ViewBuilder
     private func parts(_ page: PersonPageData) -> some View {
         if covered {
             if page.hasCovered {
                 LabelColumn(label: "The coach’s read") { PersonaCoverRow { controller.uncover(personID) } }
+                    .scrollMark(.read)
             }
         } else {
-            if let archetype = page.archetype {
-                PersonArchetypeCard(archetype: archetype, chips: page.archetypeChips, calls: page.archetypeCalls, first: first,
-                                    openKnowledge: openKnowledge, act: act)
-            }
             if let read = page.read {
-                LabelColumn(label: "The coach’s read", labelTopPadding: Self.ledeOffset) {
-                    PersonReadView(page: page, read: read, act: act)
+                LabelColumn(label: "The coach’s read", labelTopPadding: undo.headlineMarked(in: read) ? Self.undoOffset : Self.ledeOffset) {
+                    PersonReadView(page: page, read: read, undo: undo, act: act, takeBack: takeBack)
                 }
+                .scrollMark(.read)
             } else if let line = PersonPageWords.readLine(page, waitsInSettings: controller.personReadWait != nil && controller.personReadProgress == nil) {
                 LabelColumn(label: "The coach’s read") { inPlaceOfRead(line.text, settings: line.settings) }
+                    .scrollMark(.read)
             }
             if !page.dials.isEmpty {
                 LabelColumn(label: "Style", labelTopPadding: Space.xs) {
                     PersonDialsView(dials: page.dials, first: first, openKnowledge: openKnowledge)
                 }
+                .scrollMark(.style)
             }
         }
         let pairs = covered ? [] : page.pairs
@@ -111,21 +133,25 @@ struct PersonOverviewTab: View {
             LabelColumn(label: "You and \(first)", labelTopPadding: pairs.isEmpty ? 0 : Space.m + Rhythm.readingLabelOffset) {
                 PersonPairsView(pairs: pairs, talk: page.talk, first: first)
             }
+            .scrollMark(.pairs)
         }
         if !covered, !page.smallTalk.isEmpty {
             LabelColumn(label: "Small talk", labelTopPadding: Rhythm.itemGap + Rhythm.readingLabelOffset) {
                 PersonSmallTalkView(facts: page.smallTalk, first: first, act: act)
             }
+            .scrollMark(.smallTalk)
         }
         if !page.phrases.isEmpty {
             LabelColumn(label: "Signature phrases", labelTopPadding: Space.xs + Self.ledeOffset) {
                 PersonPhrasesView(phrases: page.phrases, name: page.name, first: first)
             }
+            .scrollMark(.phrases)
         }
         if let pulse = page.pulse {
             LabelColumn(label: "Pulse", labelTopPadding: Space.xs) {
                 PersonPulseView(pulse: pulse, openMeetings: openMeetings)
             }
+            .scrollMark(.pulse)
         }
     }
 

@@ -6,13 +6,18 @@ import SwiftUI
 struct PersonReadView: View {
     let page: PersonPageData
     let read: PersonBrief
+    /// The "Not right" clicks that wait: each shows one line with Undo in its place.
+    let undo: PersonPageUndo
     let act: (PersonPageEdit) -> Void
+    let takeBack: (PersonPageEdit) -> Void
 
     private var headline: String { read.headline.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Rhythm.groupGap) {
-            if !headline.isEmpty {
+            if !headline.isEmpty, undo.headlineMarked(in: read) {
+                PersonUndoLine { takeBack(.notRight(point: PersonBrief.Point.id(of: read.headline))) }
+            } else if !headline.isEmpty {
                 VStack(alignment: .leading, spacing: Rhythm.itemGap) {
                     Text(headline)
                         .font(.system(size: Rhythm.ledeSize, weight: .medium)).lineSpacing(Rhythm.readingLineGap)
@@ -25,10 +30,19 @@ struct PersonReadView: View {
                 }
             }
             ForEach(read.sections, id: \.title) { section in
-                VStack(alignment: .leading, spacing: Rhythm.blockGap) {
-                    Text(section.title).sectionLabel().accessibilityAddTraits(.isHeader)
-                    ForEach(section.points, id: \.text) { point in
-                        PersonReadPoint(point: point, detail: page.detail(of: point), notRight: { act(.notRight(point: PersonPageData.id(of: point))) })
+                // An advice point that rests on a marked point goes with it, and a section of such points too.
+                let points = section.points.filter { undo.state(of: $0, in: read) != .hidden }
+                if !points.isEmpty {
+                    VStack(alignment: .leading, spacing: Rhythm.blockGap) {
+                        Text(section.title).sectionLabel().accessibilityAddTraits(.isHeader)
+                        ForEach(points, id: \.text) { point in
+                            let edit = PersonPageEdit.notRight(point: PersonPageData.id(of: point))
+                            if undo.state(of: point, in: read) == .marked {
+                                PersonUndoLine { takeBack(edit) }
+                            } else {
+                                PersonReadPoint(point: point, detail: page.detail(of: point), notRight: { act(edit) })
+                            }
+                        }
                     }
                 }
             }
@@ -109,7 +123,7 @@ private struct PersonReadProof: View {
                 }
                 Button("Not right", action: notRight)
                     .buttonStyle(SettingsTextButtonStyle(color: Palette.tertiary))
-                    .help("Mossad takes this away and never writes it again")
+                    .help("Mossad takes this away and never writes it again. You can undo it for a few seconds.")
             }
             if open, let proofs = detail?.proofs, !proofs.isEmpty {
                 VStack(alignment: .leading, spacing: Rhythm.itemGap) {
