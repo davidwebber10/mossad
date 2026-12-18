@@ -141,4 +141,28 @@ final class ModelJobWordsTests: XCTestCase {
             XCTAssertFalse(all.joined().contains("\u{2014}"), "\(job)")
         }
     }
+
+    func testEachRowsMenuAndFieldAreNamedForVoiceOverByTheRow() {
+        // One label for the menu and for OpenRouter's field, so five fields are not five times "Model".
+        XCTAssertEqual(ModelJob.allCases.map(\.fieldLabel), ["Notes model", "Coach model", "People model", "Chat model", "Small jobs model"])
+        XCTAssertEqual(Set(ModelJob.allCases.map(\.fieldLabel)).count, ModelJob.allCases.count)
+        XCTAssertEqual(ModelJob.allCases.map(\.menuLabel).first, "Choose the Notes model")
+        XCTAssertEqual(Set(ModelJob.allCases.map(\.menuLabel)).count, ModelJob.allCases.count)
+    }
+
+    func testAListOfModelsIsOnlyForTheProviderItWasReadFrom() {
+        let claude = [ModelInfo(id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5")], open = [ModelInfo(id: "gpt-5", name: "GPT-5")]
+        var list = ProviderModels()
+        XCTAssertEqual(list.models(for: .anthropic), [], "nothing read yet")
+        list = ProviderModels(provider: .anthropic, models: claude)
+        XCTAssertEqual(list.models(for: .anthropic), claude)
+        // The provider changed and its list is still on the way: no row lists the models of the provider before.
+        XCTAssertEqual(list.models(for: .openai), [])
+        // A late answer for the provider before changes nothing for the provider of now.
+        list = ProviderModels(provider: .anthropic, models: claude)
+        XCTAssertEqual(list.models(for: .openai), [])
+        list = ProviderModels(provider: .openai, models: open)
+        XCTAssertEqual(list.models(for: .openai), open)
+        XCTAssertEqual(list.models(for: .anthropic), [])
+    }
 }

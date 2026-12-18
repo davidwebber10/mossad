@@ -9,8 +9,8 @@ struct AISettings: View {
     @EnvironmentObject var controller: AppController
     @StateObject private var keys = KeyChecker()
     @State private var editingKey: APIKey?
-    /// The provider's list of models, read once for every menu of the Models group.
-    @State private var models: [ModelInfo] = []
+    /// The provider's list of models, read once for every menu of the Models group, with the provider it is of.
+    @State private var models = ProviderModels()
 
     var body: some View {
         LabelColumnStack {
@@ -26,9 +26,16 @@ struct AISettings: View {
             }
             // One provider and one key; the model is chosen for each kind of work.
             SettingsGroup(label: "Models") {
-                ModelRows(models: models)
+                // After a change of the provider, none until its own list is read: never the provider before's.
+                ModelRows(models: models.models(for: controller.aiProvider))
             }
-            .task(id: controller.modelListKey(controller.aiProvider)) { models = await controller.modelList(controller.aiProvider) }
+            .task(id: controller.modelListKey(controller.aiProvider)) {
+                let provider = controller.aiProvider
+                if models.provider != provider { models = ProviderModels() }
+                let list = await controller.modelList(provider)
+                guard !Task.isCancelled else { return }
+                models = ProviderModels(provider: provider, models: list)
+            }
             // Every part that a provider bills with the choices as they are now: the live transcript and the coach
             // are in it while they are on.
             SettingsGroup(label: "Cost", footer: "An estimate from list prices, for one call of an hour. Each provider bills your own account. Chat, and the coach’s questions and briefs, are not in it.") {
@@ -65,9 +72,9 @@ struct ModelPicker: View {
     var job: ModelJob?
     /// The provider's list when the page read it once for all its menus; nil reads it here.
     var provided: [ModelInfo]?
-    @State private var fetched: [ModelInfo] = []
+    @State private var fetched = ProviderModels()
 
-    private var models: [ModelInfo] { provided ?? fetched }
+    private var models: [ModelInfo] { provided ?? fetched.models(for: provider) }
 
     /// The saved model when the provider can run it, else "": a model the provider does not know shows as the default.
     private var saved: String {
@@ -114,7 +121,10 @@ struct ModelPicker: View {
         Group {
             if provider == .openrouter {
                 HStack(spacing: Space.s) {
-                    TextField("Model", text: $model, prompt: Text(defaultLabel ?? "provider/model")).textFieldStyle(SettingsFieldStyle(width: fieldWidth, monospaced: true))
+                    // Named by its row, so five fields are not five times "Model" for VoiceOver.
+                    TextField(job?.fieldLabel ?? "Model", text: $model, prompt: Text(defaultLabel ?? "provider/model"))
+                        .textFieldStyle(SettingsFieldStyle(width: fieldWidth, monospaced: true))
+                        .accessibilityLabel(job?.fieldLabel ?? "Model")
                     Menu {
                         let q = model.lowercased()
                         let matches = models.filter { q.isEmpty || $0.id.lowercased().contains(q) || $0.name.lowercased().contains(q) }
@@ -133,6 +143,7 @@ struct ModelPicker: View {
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .disabled(models.isEmpty)
+                    .accessibilityLabel(job?.menuLabel ?? "Choose a model")
                 }
             } else if provider == .localServer, models.isEmpty, current.isEmpty, defaultLabel == nil {
                 Text("Check the server for its models").font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary)
@@ -140,7 +151,7 @@ struct ModelPicker: View {
                 let known = models.contains { $0.id == current } || current.isEmpty || LatestModel.isAlias(current)
                 let list = known ? models : [ModelInfo(id: current, name: current)] + models
                 let fallback = current.isEmpty || LatestModel.isAlias(current) ? [] : [(current, current)]
-                FillPicker(title: job.map { "\($0.title) model" } ?? "Model", selection: Binding(get: { current }, set: { model = $0 }),
+                FillPicker(title: job?.fieldLabel ?? "Model", selection: Binding(get: { current }, set: { model = $0 }),
                            choices: list.isEmpty ? fallback : list.map { ($0.id, label($0)) },
                            leading: (defaultLabel.map { [("", $0)] } ?? []) + LatestModel.aliases(for: provider).map { ($0.id, label($0)) },
                            closedLabel: closedLabel(current))
@@ -148,7 +159,11 @@ struct ModelPicker: View {
         }
         .task(id: provided == nil ? controller.modelListKey(provider) : "") {
             guard provided == nil else { return }
-            fetched = await controller.modelList(provider)
+            let provider = provider
+            if fetched.provider != provider { fetched = ProviderModels() }
+            let list = await controller.modelList(provider)
+            guard !Task.isCancelled else { return }
+            fetched = ProviderModels(provider: provider, models: list)
         }
     }
 }
