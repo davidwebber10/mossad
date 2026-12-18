@@ -20,7 +20,7 @@ public struct SignaturePhrase: Equatable, Sendable, Identifiable {
 }
 
 /// Code only: the phrases of each person from their own lines in the written meetings of the last 12 months, in
-/// one pass over all records. Pure: no file, no clock, no model.
+/// one count of all records. Pure: no file, no clock, no model.
 public enum SignaturePhrases {
     static let maxWords = 4
     static let minimumUses = 6
@@ -29,227 +29,206 @@ public enum SignaturePhrases {
     static let minimumTalk: TimeInterval = 20 * 60
     static let window: TimeInterval = 365 * 86_400
     static let shown = 6
-    /// A shorter phrase goes when a longer one that holds it counts with at least this share of its uses.
-    static let keptShare = 0.8
+    /// Two phrases are one saying when the one with fewer uses has at least this share of the other's.
+    static let sameShare = 0.8
 
     /// The size of a phrase by its rank among the person's phrases: the first is 1, the next two 2, the rest 3.
-    public static func weight(rank: Int) -> Int { rank == 0 ? 1 : rank < 3 ? 2 : 3 }
-
-    private struct Tally {
-        var count = 0
-        var meetings = 0
-        var last = -1
-    }
+    public static func weight(rank: Int) -> Int { rank <= 0 ? 1 : rank < 3 ? 2 : 3 }
 
     /// By person id (the canonical id of now), at most 6 for a person, by the ratio and then the count. `names` are
-    /// words to leave out (people's and companies' names); every topic tag of the records is left out too.
+    /// words to leave out (people's and companies' names); every topic tag of the records is left out too. The
+    /// owner and a person with "Keep a read" off have none: their lines count with the other speakers'.
     public static func compute(records: [CallRecord], saved: CoachPeople, owner: String, names: Set<String>, now: Date)
         -> [String: [SignaturePhrase]] {
         let since = now.addingTimeInterval(-window)
         let used = records.filter { $0.status == .written && $0.moveTo == nil && !$0.utterances.isEmpty && $0.start >= since }
+        let others = saved.others
+        let read = Set(others.map(\.id)).subtracting(saved.notProfiled)
 
-        var all: [String: Int] = [:]
-        var mine: [String: [String: Tally]] = [:]
-        var words: [String: Int] = [:]
-        var talk: [String: TimeInterval] = [:]
+        var text = SignatureText(names: nameWords(people: others.map(\.name) + [owner], names: names))
+        var people: [String] = [], place: [String: Int] = [:]
+        var words: [Int] = [], talk: [TimeInterval] = []
+        /// The words of the other speakers in the meetings where the person spoke.
+        var nearWords: [Int] = []
         var allWords = 0
-
         for (index, r) in used.enumerated() {
-            let ownerKeys = PersonaExtractor.ownerKeys(r, owner: owner)
-            var whose: [String: String?] = [:]
-            for u in r.utterances {
+            let mine = PersonaExtractor.ownerKeys(r, owner: owner)
+            var whose: [String: Int] = [:]
+            let speakers = r.utterances.map { u -> Int in
                 let key = u.speakerKey
-                if whose[key] == nil {
-                    let id = ownerKeys.contains(key) ? nil : PersonaPointer.person(of: key, in: r, saved: saved)
-                    whose[key] = .some(id.flatMap { saved.name(of: $0) != nil ? $0 : nil })
-                }
-                let person = whose[key] ?? nil
-                let segments = segments(of: u.text)
-                let count = segments.reduce(0) { $0 + $1.count }
-                allWords += count
-                if let person {
-                    words[person, default: 0] += count
-                    talk[person, default: 0] += max(0, u.end - u.start)
-                }
-                for seg in segments {
-                    for i in seg.indices {
-                        for n in 1...min(maxWords, seg.count - i) {
-                            let phrase = seg[i..<(i + n)].joined(separator: " ")
-                            all[phrase, default: 0] += 1
-                            guard let person else { continue }
-                            var t = mine[person]?[phrase] ?? Tally()
-                            t.count += 1
-                            if t.last != index { t.meetings += 1; t.last = index }
-                            mine[person, default: [:]][phrase] = t
-                        }
+                if let known = whose[key] { return known }
+                var at = -1
+                if !mine.contains(key), let id = person(of: key, in: r, saved: saved), read.contains(id) {
+                    at = place[id] ?? people.count
+                    if at == people.count {
+                        place[id] = at
+                        people.append(id)
+                        words.append(0)
+                        talk.append(0)
+                        nearWords.append(0)
                     }
                 }
+                whose[key] = at
+                return at
+            }
+            let spoken = text.add(r.utterances.map(\.text), people: speakers, record: index)
+            var here: [Int: Int] = [:]
+            for (i, u) in r.utterances.enumerated() where speakers[i] >= 0 {
+                here[speakers[i], default: 0] += spoken[i]
+                talk[speakers[i]] += max(0, u.end - u.start)
+            }
+            let all = spoken.reduce(0, +)
+            allWords += all
+            for (p, own) in here {
+                words[p] += own
+                nearWords[p] += all - own
             }
         }
+        text.finish()
 
-        let left = leftOut(records: records, saved: saved, owner: owner, names: names)
+        let counted = talk.map { $0 >= minimumTalk }
+        let said = SignatureCount.tallies(of: text, counted: counted, maxWords: maxWords, uses: minimumUses, meetings: minimumMeetings)
+        let totals = SignatureCount.totals(of: text, grams: Set(said.flatMap(\.keys)), maxWords: maxWords)
+        let near = SignatureCount.near(of: text, said: said, maxWords: maxWords)
+        // A topic of an older meeting is still a topic.
+        let topics = Topics(tags: records.flatMap(\.tags))
+
         var out: [String: [SignaturePhrase]] = [:]
-        for (person, tallies) in mine where (talk[person] ?? 0) >= minimumTalk {
-            let spoke = Double(words[person] ?? 0), others = Double(allWords) - spoke
-            guard spoke > 0, others > 0 else { continue }
-            var counted: [String: SignaturePhrase] = [:]
-            for (phrase, t) in tallies where t.count >= minimumUses && t.meetings >= minimumMeetings {
-                let parts = phrase.split(separator: " ").map(String.init)
-                guard isPhrase(parts, leftOut: left) else { continue }
-                let theirs = Double(max((all[phrase] ?? 0) - t.count, 1))
-                let ratio = (Double(t.count) / spoke) / (theirs / others)
+        for (p, grams) in said.enumerated() where !grams.isEmpty {
+            let spoke = Double(words[p]), rest = Double(allWords - words[p])
+            guard spoke > 0, rest > 0 else { continue }
+            var found: [Found] = []
+            for (gram, tally) in grams {
+                // Nobody else said it: against one use, so the ratio stays a number.
+                let theirs = Double(max((totals[gram] ?? tally.count) - tally.count, 1))
+                let ratio = (Double(tally.count) / spoke) / (theirs / rest)
                 guard ratio >= minimumRatio else { continue }
-                counted[phrase] = SignaturePhrase(text: phrase, count: t.count, meetings: t.meetings, ratio: ratio)
+                // What the people of the same meetings say back is the meeting's topic, not the person's habit.
+                if let echo = near[p][gram], echo > 0, nearWords[p] > 0 {
+                    guard (Double(tally.count) / spoke) / (Double(echo) / Double(nearWords[p])) >= minimumRatio else { continue }
+                }
+                let parts = gram.ids.map { text.words[Int($0)] }
+                found.append(Found(gram: gram, words: parts, count: tally.count, meetings: tally.meetings, ratio: ratio, topic: topics.holdsTag(parts)))
             }
-            let kept = oneSaying(withoutInner(counted))
-            let ordered = kept.sorted { a, b in
+            let phrases = sayings(found, topics: topics.words).sorted { a, b in
                 if a.ratio != b.ratio { return a.ratio > b.ratio }
                 if a.count != b.count { return a.count > b.count }
                 return a.text < b.text
             }
-            if !ordered.isEmpty { out[person] = Array(ordered.prefix(shown)) }
+            if !phrases.isEmpty { out[people[p]] = Array(phrases.prefix(shown)) }
         }
         return out
     }
 
-    // MARK: Words
+    // MARK: Whose line
 
-    /// The runs of words of a line, split where punctuation stands, with each hidden-number label taken out, so a
-    /// phrase never spans a sentence break or a label.
-    static func segments(of text: String) -> [[String]] {
-        var line = text.lowercased()
-        for kind in SensitiveKind.allCases { line = line.replacingOccurrences(of: kind.label.lowercased(), with: " | ") }
-        var out: [[String]] = [], seg: [String] = [], word = ""
-        func endWord() {
-            let w = word.trimmingCharacters(in: CharacterSet(charactersIn: "'-"))
-            if !w.isEmpty { seg.append(w) }
-            word = ""
+    /// The rule of `PersonaPointer` and `PersonaExtractor.speakers`: the record's id that the saved people know,
+    /// else the name that is surely one saved person. A first name alone is a guess.
+    private static func person(of key: String, in r: CallRecord, saved: CoachPeople) -> String? {
+        guard let id = PersonaPointer.person(of: key, in: r, saved: saved) else { return nil }
+        let name = (r.speakerNames[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard r.speakerPeople?[key] != nil || name.split(whereSeparator: \.isWhitespace).count >= 2 else { return nil }
+        return id
+    }
+
+    // MARK: Names and topics
+
+    /// The words of the names of people and companies. A word that everybody says ("will", "may") is no name.
+    static func nameWords(people: [String], names: Set<String>) -> Set<String> {
+        var out: Set<String> = []
+        for name in people + names {
+            out.formUnion(SignatureText.plainWords(name).filter { $0.count > 1 && !SignatureWords.common.contains($0) })
         }
-        func endSegment() {
-            endWord()
-            if !seg.isEmpty { out.append(seg) }
-            seg = []
-        }
-        for c in line {
-            if c.isLetter || c.isNumber { word.append(c) }
-            else if c == "'" || c == "\u{2019}" || c == "\u{2018}" { word.append("'") }
-            else if c == "-" && !word.isEmpty { word.append(c) }
-            else if c.isWhitespace { endWord() }
-            else { endSegment() }
-        }
-        endSegment()
         return out
     }
 
-    private struct LeftOut {
-        var words: Set<String>
-        var phrases: Set<String>
-    }
-
-    /// The words of people's and companies' names (the first and last word of each saved person's name, the owner's
-    /// too), and the topic tags as whole phrases.
-    private static func leftOut(records: [CallRecord], saved: CoachPeople, owner: String, names: Set<String>) -> LeftOut {
+    /// The topic tags of the meetings: each tag as a whole, and its words.
+    private struct Topics {
+        var tags: Set<String> = []
         var words: Set<String> = []
-        for name in saved.others.map(\.name) + [owner] {
-            let parts = segments(of: name).flatMap { $0 }
-            if let first = parts.first { words.insert(first) }
-            if let last = parts.last { words.insert(last) }
+
+        init(tags all: [String]) {
+            for tag in Set(all) {
+                let parts = SignatureText.plainWords(tag).map(SignatureWords.fold)
+                guard !parts.isEmpty else { continue }
+                tags.insert(parts.joined(separator: " "))
+                words.formUnion(parts.filter { !SignatureWords.common.contains($0) })
+            }
         }
-        for name in names { words.formUnion(segments(of: name).flatMap { $0 }.filter { !stopWords.contains($0) }) }
-        var phrases: Set<String> = []
-        for r in records { for tag in r.tags { for seg in segments(of: tag) { phrases.insert(seg.joined(separator: " ")) } } }
-        return LeftOut(words: words, phrases: phrases)
-    }
 
-    private static func isPhrase(_ parts: [String], leftOut: LeftOut) -> Bool {
-        if parts.count == 1, parts[0].count < 4 { return false }
-        if parts.contains(where: { $0.contains(where: \.isNumber) }) { return false }
-        if parts.contains(where: leftOut.words.contains) { return false }
-        for i in parts.indices {
-            for j in (i + 1)...parts.count where leftOut.phrases.contains(parts[i..<j].joined(separator: " ")) { return false }
+        func holdsTag(_ parts: [String]) -> Bool {
+            let folded = parts.map(SignatureWords.fold)
+            for i in folded.indices {
+                for j in (i + 1)...folded.count where tags.contains(folded[i..<j].joined(separator: " ")) { return true }
+            }
+            return false
         }
-        guard parts.allSatisfy(stopWords.contains) else { return true }
-        // Only common words: a saying of three words or more ("as it were"), never one with a filler in it.
-        return parts.count >= 3 && !hasFiller(parts)
     }
 
-    private static func hasFiller(_ parts: [String]) -> Bool {
-        if parts.contains(where: fillerWords.contains) { return true }
-        return zip(parts, parts.dropFirst()).contains { fillerPairs.contains("\($0) \($1)") }
+    // MARK: One saying, one phrase
+
+    private struct Found {
+        var gram: SignatureGram
+        var words: [String]
+        var count: Int
+        var meetings: Int
+        var ratio: Double
+        /// It holds a topic tag, or it is said mostly inside a phrase that does.
+        var topic: Bool
     }
 
-    // MARK: Overlaps
-
-    /// A phrase inside a longer counted phrase that has at least 80% of its uses goes: the longer one says it.
-    private static func withoutInner(_ counted: [String: SignaturePhrase]) -> [SignaturePhrase] {
-        var inner: Set<String> = []
-        for (text, longer) in counted {
-            let parts = text.split(separator: " ")
-            guard parts.count > 1 else { continue }
-            for n in 1..<parts.count {
-                for i in 0...(parts.count - n) {
-                    let sub = parts[i..<(i + n)].joined(separator: " ")
-                    if let shorter = counted[sub], Double(longer.count) >= keptShare * Double(shorter.count) { inner.insert(sub) }
+    /// A saying shows once. Phrases are one saying when one is inside the other, or when they are the same length
+    /// and one is the other moved by a word ("at the end of", "end of the day"), and the one with fewer uses has
+    /// at least 80% of the other's. Of one saying the longest that reads as a phrase stays; a saying with no such
+    /// phrase ("you know what i mean") shows nothing, so no piece of it stands in for it.
+    private static func sayings(_ all: [Found], topics: Set<String>) -> [SignaturePhrase] {
+        var found = all.sorted { $0.words.count > $1.words.count }
+        let at = Dictionary(uniqueKeysWithValues: found.enumerated().map { ($1.gram, $0) })
+        func inside(_ f: Found, _ body: (Int) -> Void) {
+            let ids = f.gram.ids
+            guard ids.count > 1 else { return }
+            for n in 1..<ids.count {
+                for start in 0...(ids.count - n) {
+                    if let j = at[SignatureGram(ids[start..<(start + n)])], Double(f.count) >= sameShare * Double(found[j].count) { body(j) }
                 }
             }
         }
-        return counted.values.filter { !inner.contains($0.text) }
-    }
-
-    /// Windows of one longer saying ("at the end of", "the end of the", "end of the day") are one phrase: of a chain
-    /// of phrases of one length, each the one before moved by a word, with counts within 80% of each other, the one
-    /// with the fewest common words at its ends stays.
-    private static func oneSaying(_ phrases: [SignaturePhrase]) -> [SignaturePhrase] {
-        let byText = Dictionary(phrases.map { ($0.text, $0) }, uniquingKeysWith: { a, _ in a })
-        var seen: Set<String> = []
-        var out: [SignaturePhrase] = []
-        for p in phrases.sorted(by: { $0.text < $1.text }) where !seen.contains(p.text) {
-            var group: [SignaturePhrase] = []
-            var queue = [p]
-            seen.insert(p.text)
-            while let q = queue.popLast() {
-                group.append(q)
-                let parts = q.text.split(separator: " ").map(String.init)
-                guard parts.count > 1 else { continue }
-                let head = parts.dropLast().joined(separator: " "), tail = parts.dropFirst().joined(separator: " ")
-                for other in phrases where !seen.contains(other.text) {
-                    let o = other.text.split(separator: " ").map(String.init)
-                    guard o.count == parts.count, o.dropFirst().joined(separator: " ") == head || o.dropLast().joined(separator: " ") == tail,
-                          Double(min(q.count, other.count)) >= keptShare * Double(max(q.count, other.count)) else { continue }
-                    seen.insert(other.text)
-                    queue.append(byText[other.text]!)
-                }
-            }
-            func ends(_ s: SignaturePhrase) -> Int {
-                let parts = s.text.split(separator: " ").map(String.init)
-                return (stopWords.contains(parts.first!) ? 0 : 1) + (stopWords.contains(parts.last!) ? 0 : 1)
-            }
-            out.append(group.max { a, b in
-                if ends(a) != ends(b) { return ends(a) < ends(b) }
-                if a.count != b.count { return a.count < b.count }
-                return a.text > b.text
-            }!)
+        // The longest first, so a piece of a piece of a topic phrase goes too ("for the kiln schedule").
+        for i in found.indices where found[i].topic { inside(found[i]) { found[$0].topic = true } }
+        var group = Array(found.indices)
+        func root(_ i: Int) -> Int {
+            var i = i
+            while group[i] != i { i = group[i] }
+            return i
         }
-        return out
+        func join(_ i: Int, _ j: Int) {
+            let a = root(i), b = root(j)
+            if a != b { group[max(a, b)] = min(a, b) }
+        }
+        func same(_ a: Found, _ b: Found) -> Bool { Double(min(a.count, b.count)) >= sameShare * Double(max(a.count, b.count)) }
+
+        var byHead: [SignatureGram: [Int]] = [:]
+        for (i, f) in found.enumerated() where f.words.count >= 3 { byHead[SignatureGram(f.gram.ids.dropLast()), default: []].append(i) }
+        for (i, f) in found.enumerated() where f.words.count > 1 {
+            inside(f) { join(i, $0) }
+            for j in byHead[SignatureGram(f.gram.ids.dropFirst())] ?? [] where j != i && same(f, found[j]) { join(i, j) }
+        }
+
+        func ends(_ f: Found) -> Int {
+            (SignatureWords.common.contains(f.words[0]) ? 0 : 1) + (SignatureWords.common.contains(f.words[f.words.count - 1]) ? 0 : 1)
+        }
+        var best: [Int: Found] = [:]
+        for (i, f) in found.enumerated() where !f.topic && SignatureWords.isSaying(f.words, topics: topics) {
+            let key = root(i)
+            guard let b = best[key] else { best[key] = f; continue }
+            let better: Bool
+            if f.words.count != b.words.count { better = f.words.count > b.words.count }
+            else if ends(f) != ends(b) { better = ends(f) > ends(b) }
+            else if f.ratio != b.ratio { better = f.ratio > b.ratio }
+            else if f.count != b.count { better = f.count > b.count }
+            else { better = f.words.joined(separator: " ") < b.words.joined(separator: " ") }
+            if better { best[key] = f }
+        }
+        return best.values.map { SignaturePhrase(text: $0.words.joined(separator: " "), count: $0.count, meetings: $0.meetings, ratio: $0.ratio) }
     }
-
-    // MARK: Common words
-
-    static let fillerWords: Set<String> = ["um", "uh", "uhm", "umm", "erm", "er", "ah", "hmm", "mm", "mhm", "yeah", "yep", "yup", "okay", "ok", "oh"]
-    static let fillerPairs: Set<String> = ["you know", "i mean", "kind of", "sort of", "i guess", "i think"]
-
-    static let stopWords: Set<String> = fillerWords.union([
-        "a", "an", "the", "and", "or", "but", "if", "so", "as", "of", "at", "by", "for", "with", "about", "to", "from", "in", "on", "into",
-        "over", "under", "up", "down", "out", "off", "then", "than", "too", "very", "just", "also", "only", "not", "no", "yes", "all",
-        "any", "some", "more", "most", "much", "many", "other", "such", "own", "same", "each", "both", "few",
-        "i", "me", "my", "mine", "we", "us", "our", "ours", "you", "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its",
-        "they", "them", "their", "theirs", "this", "that", "these", "those", "there", "here", "what", "which", "who", "whom", "whose",
-        "when", "where", "why", "how", "is", "am", "are", "was", "were", "be", "been", "being", "have", "has", "had", "having", "do",
-        "does", "did", "doing", "done", "will", "would", "shall", "should", "can", "could", "may", "might", "must", "get", "got", "go",
-        "going", "gonna", "wanna", "like", "well", "really", "right", "now", "know", "mean", "kind", "sort", "guess", "think", "thing",
-        "things", "lot", "one", "say", "said", "see", "want", "let", "make",
-        "i'm", "i've", "i'd", "i'll", "you're", "you've", "you'd", "you'll", "we're", "we've", "we'd", "we'll", "they're", "they've",
-        "they'd", "they'll", "he's", "she's", "it's", "that's", "there's", "what's", "here's", "let's", "don't", "doesn't", "didn't",
-        "isn't", "aren't", "wasn't", "weren't", "can't", "couldn't", "won't", "wouldn't", "shouldn't", "haven't", "hasn't", "hadn't"
-    ])
 }
