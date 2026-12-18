@@ -89,6 +89,7 @@ final class AppController: ObservableObject {
                 geminiPeopleAfterCall = false
                 linkGeminiPeople()
             }
+            if was, !isRecording { yesAfterCall() }
             // The Now card's id, made once per change: the sidebar reads it at each of its updates.
             if case .recording(_, let since) = status {
                 if nowStart?.since != since {
@@ -644,6 +645,10 @@ final class AppController: ObservableObject {
     @Published var personReadWait: PersonReadBacklog.Wait?
     /// What that row offers: its button holds it, and the yes is for that and no more (`YesOffer.approves`).
     @Published var personReadOffer: YesOffer?
+    /// A yes to one of the two rows that the owner gave while a call records: checked and saved when the call ends
+    /// (`YesAfterCall`, `yesAfterCall()`). The row says "After this call." meanwhile.
+    @Published var personReadYes = YesAfterCall()
+    @Published var personaFillYes = YesAfterCall()
     /// How far the first round of the reads is while it runs: the same row then says so in place of the question.
     @Published var personReadProgress: PersonReadBacklog.Progress?
     /// The references step of this launch is done: the records have their people's ids. The reads wait for it.
@@ -669,6 +674,8 @@ final class AppController: ObservableObject {
     @Published var modelsVersion = 0
     /// The models that the rows of the older calls and of the reads (Settings > Coach) were last priced for.
     var peopleRowsModels: (habits: String, people: String)?
+    /// The estimate of the reads after a change of the People model: one at a time (`peopleModelsChanged`).
+    var peopleEstimate: Task<Void, Never>?
     /// Bumped when chats change on another device, so the Chat list reloads.
     @Published var chatsVersion = 0
     @Published var commitmentsVersion = 0

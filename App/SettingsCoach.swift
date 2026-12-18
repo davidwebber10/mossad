@@ -54,7 +54,9 @@ struct CoachSettings: View {
                     if controller.personaEnabled, let note = controller.personaFillNote {
                         SettingsRow(title: "Your older calls", detail: note) {
                             // The button holds what the row offers: its yes is for that model and amount, and no more.
-                            if let offer = controller.personaFillOffer {
+                            if controller.personaFillYes.waits {
+                                YesWaitsLabel()
+                            } else if let offer = controller.personaFillOffer {
                                 Button(offer.dollars.map { String(format: "Read them, up to $%.2f more", $0) } ?? "Read them") {
                                     controller.approvePersonaFill(offer)
                                 }
@@ -68,7 +70,9 @@ struct CoachSettings: View {
                         // The first round of the reads, in the shape of the row of the older calls. The button holds
                         // what the row offers: its yes is for that model and amount, and no more.
                         SettingsRow(title: wait.title, detail: wait.detail) {
-                            if let offer = controller.personReadOffer, let label = wait.button(yesGives: offer.dollars) {
+                            if controller.personReadYes.waits {
+                                YesWaitsLabel()
+                            } else if let offer = controller.personReadOffer, let label = wait.button(yesGives: offer.dollars) {
                                 Button(label) { controller.approvePersonRead(offer) }.buttonStyle(.settings)
                             }
                         }
@@ -171,3 +175,10 @@ struct CoachSettings: View {
     }
 }
 
+
+/// In place of a yes button that the owner clicked during a call: the yes is checked and saved when the call ends.
+private struct YesWaitsLabel: View {
+    var body: some View {
+        Text(YesAfterCall.words).font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary).fixedSize()
+    }
+}

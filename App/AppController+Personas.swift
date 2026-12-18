@@ -177,22 +177,37 @@ extension AppController {
     }
 
     /// The row of the older calls and what its button holds, always together: a row with no line has no offer.
+    /// A yes that waits for the end of a call goes with its row.
     private func showFillRow(_ note: String?, offer: YesOffer?) {
         personaFillNote = note
         personaFillOffer = note == nil ? nil : offer
+        if note == nil, personaFillYes.waits { personaFillYes.drop() }
     }
 
     /// The row of the first round of the reads and what its button holds, always together.
     private func showReadRow(_ wait: PersonReadBacklog.Wait?, offer: YesOffer?) {
         personReadWait = wait
         personReadOffer = wait == nil ? nil : offer
+        if wait == nil, personReadYes.waits { personReadYes.drop() }
+    }
+
+    /// A call ended: each yes that the owner gave during it is checked and saved now, as a click with no call is.
+    /// With the reads off since the click, the yes is dropped.
+    func yesAfterCall() {
+        guard !isRecording else { return }
+        let read = personReadYes.due(recording: false), fill = personaFillYes.due(recording: false)
+        guard personasOn else { return }
+        if let read { approvePersonRead(read) }
+        if let fill { approvePersonaFill(fill) }
     }
 
     /// The owner's yes in Settings > Coach for the older calls that wait. `shown`: what the row offered. The yes is
     /// saved only when the models of now ask for no more; else the row says what they ask for, and nothing is saved.
+    /// During a call the click is kept and nothing is read: the check is made when the call ends (`yesAfterCall`).
     func approvePersonaFill(_ shown: YesOffer) {
         let services = services
         guard let made = services.plan(for: .habits), hasKey(for: aiProvider) else { return }
+        if personaFillYes.click(shown, recording: isRecording) { return }
         let people = services.plan(for: .people)
         let paths = paths, owner = ownerName, since = Date(timeIntervalSince1970: personaSince), models = peopleModelsNow
         // The row stays until the answer; its button goes, so one click is one yes.
@@ -218,15 +233,23 @@ extension AppController {
         return (services.model(for: .habits), services.model(for: .people))
     }
 
+    /// Seconds a change of the People model waits before the reads are estimated again.
+    static let peopleEstimateWait: TimeInterval = 0.5
+
     /// A model may have changed (a row of Settings > AI > Models, the Notes model of setup, the provider, or what a
     /// "Latest" choice asks for). The two rows of Settings > Coach name a price for the models of their run. When
     /// those are no longer the models of now, the rows go at once, before anything else here, so no button offers a
     /// yes for a model that is not the model of now: also while a run is in work, which is then followed by one
     /// with the models of now. The row of the older calls comes back with the next run, and the row of the reads
     /// names and prices the People model of now. Nothing is sent.
+    ///
+    /// A model field that is typed (OpenRouter) writes at each key: one estimate at a time, and a new change stops
+    /// the one before and waits half a second, so the profile and the records are read once for the model that stays.
     func peopleModelsChanged() {
         let now = peopleModelsNow, priced = peopleRowsModels
         if let priced, priced == now { return }
+        peopleEstimate?.cancel()
+        peopleEstimate = nil
         showFillRow(nil, offer: nil)
         // The reads' row names the People model alone: it stays when only the model of the habit pass changed.
         if priced?.people != now.people { showReadRow(nil, offer: nil) }
@@ -240,12 +263,14 @@ extension AppController {
         // During a call the profile is not read for this: the row is gone, and the run after the call brings it back.
         guard personasOn, mode.does(.reads), peopleReferencesReady, !isRecording, let plan = services.plan(for: .people), hasKey(for: aiProvider) else { return }
         let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
-        Task {
+        peopleEstimate = Task {
+            try? await Task.sleep(for: .seconds(Self.peopleEstimateWait))
+            guard !Task.isCancelled else { return }
             let state = await Task.detached(priority: .utility) {
                 PersonReadBacklog.state(paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
             }.value
             // A later change has its own answer.
-            guard services.plan(for: .people)?.name == plan.name else { return }
+            guard !Task.isCancelled, services.plan(for: .people)?.name == plan.name else { return }
             if case .wait(let wait) = state.decision {
                 showReadRow(wait, offer: state.estimate.offer)
             } else {
@@ -262,8 +287,11 @@ extension AppController {
     /// The owner's yes in Settings > Coach to the first round of the reads. `shown`: what the row offered. The yes
     /// is saved only when the People model of now asks for no more; else the row says what it asks for, and nothing
     /// is saved. The run reads the ledger again before each save, so a yes during a run is not lost.
+    /// During a call the click is kept and nothing is read (the estimate of now reads the coach's memory and every
+    /// record): the check is made when the call ends (`yesAfterCall`), and the row says "After this call." meanwhile.
     func approvePersonRead(_ shown: YesOffer) {
         guard let plan = services.plan(for: .people) else { return }
+        if personReadYes.click(shown, recording: isRecording) { return }
         let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
         // The row stays until the answer; its button goes, so one click is one yes.
         personReadOffer = nil

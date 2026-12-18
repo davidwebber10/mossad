@@ -3,6 +3,37 @@ import XCTest
 
 /// A yes button of Settings > Coach approves exactly what its row showed: the model and the amount.
 final class YesOfferTests: XCTestCase {
+    // MARK: A yes during a call
+
+    func testAYesDuringACallWaitsForTheEndOfTheCall() {
+        let offer = YesOffer(model: "claude-sonnet-4-5", count: 3, dollars: 1.2, free: false)
+        var yes = YesAfterCall()
+        XCTAssertFalse(yes.waits)
+        // No call: the caller checks the yes now, and nothing is held.
+        XCTAssertFalse(yes.click(offer, recording: false))
+        XCTAssertFalse(yes.waits)
+        XCTAssertNil(yes.due(recording: false))
+        // A call records: the click is kept, and nothing is read or estimated until the call ends.
+        XCTAssertTrue(yes.click(offer, recording: true))
+        XCTAssertTrue(yes.waits)
+        XCTAssertNil(yes.due(recording: true), "the call still records")
+        XCTAssertTrue(yes.waits)
+        XCTAssertEqual(yes.due(recording: false), offer, "the offer of the click, for the check of the yes")
+        XCTAssertFalse(yes.waits)
+        XCTAssertNil(yes.due(recording: false), "given once")
+        XCTAssertEqual(YesAfterCall.words, "After this call.")
+    }
+
+    func testAYesThatWaitsGoesWithItsRow() {
+        let offer = YesOffer(model: "claude-sonnet-4-5", count: 3, dollars: 1.2, free: false)
+        var yes = YesAfterCall()
+        yes.click(offer, recording: true)
+        // The model changed during the call: the row is gone, and the yes was for its price.
+        yes.drop()
+        XCTAssertFalse(yes.waits)
+        XCTAssertNil(yes.due(recording: false))
+    }
+
     private let now = ReadFixture.now
     private var root: URL!
     private var paths: Paths { Paths(root: root) }
