@@ -181,7 +181,7 @@ final class PersonaPartsTests: XCTestCase {
     func testAnOldMemoryWithAStyleTwoReadAndAnAnswerWithATraitDecode() throws {
         var profile = CoachProfile()
         var person = CoachPerson(note: "n", calls: 2, lastSeen: t0)
-        person.brief = PersonBrief(headline: "H", sections: [], calls: 2, updated: t0)
+        person.brief = PersonBrief(headline: "H", sections: [], calls: 2, updated: t0, style: 2)
         profile.people["Sam Carter"] = person
         let card = CoachFinding(id: "c1|trait|x", callID: "c1", date: t0, kind: .trait, text: "T", skill: "", trait: "x")
         profile.answers = [FindingAnswer(card, verdict: .yes, date: t0)]

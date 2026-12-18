@@ -48,9 +48,10 @@ public struct SharedPayload: Sendable {
     }
 
     /// The coach's memory without what it learned about a person who keeps no read: that never leaves the Mac. An
-    /// overwrite of the copy the store has, so a person turned off goes from it at the next sync.
-    public static func profile(_ profile: CoachProfile, people: [Person]) -> SharedPayload {
-        .profile(profile.withoutCoachData(on: CoachPeople(people: people)))
+    /// overwrite of the copy the store has, so a person turned off goes from it at the next sync. A read of another
+    /// person in an older style does not leave the Mac either (`CoachProfile.withoutOlderReads`).
+    public static func profile(_ profile: CoachProfile, people: [Person], owner: String? = nil) -> SharedPayload {
+        .profile(profile.withoutCoachData(on: CoachPeople(people: people), owner: owner))
     }
 
     public static func profile(_ profile: CoachProfile) -> SharedPayload {
