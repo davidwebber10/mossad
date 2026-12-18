@@ -1,43 +1,47 @@
 import MossadCore
 import SwiftUI
 
-/// The person page's Overview: how to present to them (or the coach's older read), their numbers, and the two of
-/// you together. The owner's own page has the numbers and who they meet with most.
+/// The person page's Overview, drawn from `PersonPageData` alone: the points for next time, how the person works,
+/// the coach's read, the style dials, the two of you, small talk, phrases, and the pulse; then their numbers. A
+/// part with nothing to show is not there. The owner's own page has the numbers and who they meet with most.
 struct PersonOverviewTab: View {
     @EnvironmentObject var controller: AppController
     let profile: VoiceProfile
     let stats: PersonStats
     let relation: PersonRelation?
+    /// What the page shows of the person. Nil while it is made, and for a name that is no saved person.
+    let page: PersonPageData?
     let select: (String) -> Void
-    @State private var refreshing = false
+    /// Opens the Knowledge tab, at a trait when it has one.
+    let openKnowledge: (String?) -> Void
+    let openMeetings: () -> Void
+    /// A click of the owner that changes the page.
+    let act: (PersonPageEdit) -> Void
 
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
-    /// By the person's id when the people store has one, so the read stays with the person through a new name.
-    private var brief: PersonBrief? { controller.visibleCoachProfile.note(on: profile.name, people: controller.shownCoachPeople)?.value.brief }
-    /// How the person thinks: shown traits and the card, built by code. Nil for the owner and until a trait shows.
-    private var read: PersonaSummary? { profile.isOwner ? nil : controller.persona(of: profile.name) }
-    private var personID: String? { controller.personID(of: profile.name) }
+    private var first: String { page?.first ?? PersonNames.first(profile.name) }
+    private var personID: String? { page?.person ?? controller.personID(of: profile.name) }
+    /// A colleague must not read the coach's read or the small talk on a shared screen.
+    private var covered: Bool { controller.personaCovered(personID) }
+
+    /// The label on the first baseline of its content, kept once.
+    private static let ledeOffset = Rhythm.labelOffset(toContent: Rhythm.ledeSize, weight: .medium)
 
     var body: some View {
         LabelColumnStack(spacing: Rhythm.sectionGap) {
             if !profile.isOwner, let personID {
-                PersonNextTimeSection(personID: personID, name: profile.name, inColumn: true)
-            }
-            if !profile.isOwner {
-                if read != nil || brief != nil, controller.personaCovered(personID) {
-                    // A colleague must not read this on a shared screen.
-                    LabelColumn(label: "The coach’s read") { PersonaCoverRow { controller.uncover(personID) } }
-                } else if let read, let card = read.card {
-                    PersonaCardView(card: card, first: first)
-                } else {
-                    coachRead
-                    if let brief {
-                        ForEach(brief.sections, id: \.title) { section in
-                            LabelColumn(label: section.title) { prose(section.points) }
+                VStack(alignment: .leading, spacing: Rhythm.itemGap) {
+                    PersonNextTimeSection(personID: personID, name: profile.name, inColumn: true)
+                    if let page, !covered, !page.askAbout.isEmpty {
+                        LabelColumn(label: "") {
+                            PersonAskAboutRow(asks: page.askAbout) { fact in
+                                controller.addAskAbout(fact, person: personID, name: profile.name)
+                                act(.askedAbout(fact.id))
+                            }
                         }
                     }
                 }
             }
+            if !profile.isOwner, let page { parts(page) }
             LabelColumn(label: "By the numbers") {
                 FigureRow(figures: [
                     (stats.totalTalk > 0 ? talkText(stats.totalTalk) : "None", profile.isOwner ? "total talk time" : "\(first) talking"),
@@ -74,76 +78,70 @@ struct PersonOverviewTab: View {
         }
     }
 
-    // MARK: The coach's read
+    // MARK: The parts from the page's data
 
-    private var coachRead: some View {
-        LabelColumn(label: "The coach’s read") {
-            VStack(alignment: .leading, spacing: Rhythm.pairGap) {
-                if let brief {
-                    Text(brief.headline)
-                        .font(.system(size: Rhythm.leadSize, weight: .medium)).lineSpacing(Rhythm.secondaryLineGap)
-                        .foregroundStyle(Palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    HStack(spacing: Space.s) {
-                        Text("From \(brief.calls) \(brief.calls == 1 ? "call" : "calls") · updated \(brief.updated.formatted(.relative(presentation: .named)))")
-                        refreshButton
-                    }
-                    .font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.tertiary)
-                } else {
-                    Text(stats.meetings.count >= 2
-                         ? "The coach has not read the calls with \(first) yet."
-                         : "After two calls with \(first), the coach writes how to work with them: their goals, how to get through to them, and how they communicate.")
-                        .font(.system(size: Rhythm.bodySize)).lineSpacing(Rhythm.secondaryLineGap)
-                        .foregroundStyle(Palette.secondary)
-                        .frame(maxWidth: Rhythm.measure, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if stats.meetings.count >= 2 { refreshButton.font(.system(size: Rhythm.secondarySize)) }
-                }
-            }
-        }
-    }
-
+    /// In the page's order. The cover takes the coach's read in each of its forms and the small talk; the numbers,
+    /// the phrases, and the pulse stay.
     @ViewBuilder
-    private var refreshButton: some View {
-        if stats.meetings.count >= 2 {
-            if refreshing {
-                Text("Reading…").foregroundStyle(Palette.tertiary)
-            } else {
-                Button(brief == nil ? "Read the calls now" : "Read again") {
-                    refreshing = true
-                    Task {
-                        await controller.writePersonBriefs([profile.name])
-                        refreshing = false
-                    }
+    private func parts(_ page: PersonPageData) -> some View {
+        if covered {
+            if page.hasCovered {
+                LabelColumn(label: "The coach’s read") { PersonaCoverRow { controller.uncover(personID) } }
+            }
+        } else {
+            if let archetype = page.archetype {
+                PersonArchetypeCard(archetype: archetype, chips: page.archetypeChips, calls: page.archetypeCalls, first: first,
+                                    openKnowledge: openKnowledge, act: act)
+            }
+            if let read = page.read {
+                LabelColumn(label: "The coach’s read", labelTopPadding: Self.ledeOffset) {
+                    PersonReadView(page: page, read: read, act: act)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.accent)
-                .help("Read the calls with \(first) again")
+            } else if let line = PersonPageWords.readLine(page, waitsInSettings: controller.personReadWait != nil && controller.personReadProgress == nil) {
+                LabelColumn(label: "The coach’s read") { inPlaceOfRead(line.text, settings: line.settings) }
+            }
+            if !page.dials.isEmpty {
+                LabelColumn(label: "Style", labelTopPadding: Space.xs) {
+                    PersonDialsView(dials: page.dials, first: first, openKnowledge: openKnowledge)
+                }
+            }
+        }
+        let pairs = covered ? [] : page.pairs
+        if !pairs.isEmpty || !(page.talk?.isEmpty ?? true) {
+            LabelColumn(label: "You and \(first)", labelTopPadding: pairs.isEmpty ? 0 : Space.m + Rhythm.readingLabelOffset) {
+                PersonPairsView(pairs: pairs, talk: page.talk, first: first)
+            }
+        }
+        if !covered, !page.smallTalk.isEmpty {
+            LabelColumn(label: "Small talk", labelTopPadding: Rhythm.itemGap + Rhythm.readingLabelOffset) {
+                PersonSmallTalkView(facts: page.smallTalk, first: first, act: act)
+            }
+        }
+        if !page.phrases.isEmpty {
+            LabelColumn(label: "Signature phrases", labelTopPadding: Space.xs + Self.ledeOffset) {
+                PersonPhrasesView(phrases: page.phrases, name: page.name, first: first)
+            }
+        }
+        if let pulse = page.pulse {
+            LabelColumn(label: "Pulse", labelTopPadding: Space.xs) {
+                PersonPulseView(pulse: pulse, openMeetings: openMeetings)
             }
         }
     }
 
-    /// The section's points as one paragraph; a point from a call ends in a quiet link that opens it.
-    private func prose(_ points: [PersonBrief.Point]) -> some View {
-        var text = AttributedString()
-        for (i, point) in points.enumerated() {
-            if i > 0 { text += AttributedString(" ") }
-            text += AttributedString(point.text)
-            if let id = point.callID, let url = URL(string: "mossad://call/\(id)") {
-                var link = AttributedString(" ↗")
-                link.link = url
-                link.foregroundColor = Palette.tertiary
-                text += link
+    /// The one line where the person has no read yet. It never says a cost and has no button that starts one.
+    private func inPlaceOfRead(_ text: String, settings: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Rhythm.pairGap) {
+            Text(text)
+                .font(.system(size: Rhythm.bodySize)).lineSpacing(Rhythm.secondaryLineGap)
+                .foregroundStyle(Palette.secondary)
+                .frame(maxWidth: Rhythm.measure, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if settings {
+                Button("Open Settings › Coach") { controller.openCoachSettings() }
+                    .buttonStyle(SettingsTextButtonStyle(color: Palette.accent))
             }
         }
-        return Text(text)
-            .font(.system(size: Rhythm.bodySize)).lineSpacing(Rhythm.secondaryLineGap)
-            .foregroundStyle(Palette.ink)
-            .tint(Palette.tertiary)
-            .frame(maxWidth: Rhythm.measure, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
     }
 
     /// "Dana Lee 5 · Sam Park 4": names in ink as buttons, the counts quiet.
@@ -169,13 +167,15 @@ struct PersonOverviewTab: View {
 }
 
 /// What the coach knows about the person: what the owner confirmed, how they think with each trait's confidence,
-/// and what the owner blocked for good, with Undo.
+/// and what the owner blocked for good, with Undo. A link from the Overview marks its trait.
 struct PersonKnowledgeTab: View {
     @EnvironmentObject var controller: AppController
     let profile: VoiceProfile
     let calls: Int
+    /// The trait a link from the Overview came for.
+    var marked: String?
 
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
+    private var first: String { PersonNames.first(profile.name) }
     private var personID: String? { controller.personID(of: profile.name) }
     private var read: PersonaSummary? { controller.persona(of: profile.name) }
     private var keepsRead: Bool { controller.keepsRead(profile.name) }
@@ -218,7 +218,7 @@ struct PersonKnowledgeTab: View {
                     }
                 }
                 if let read, !read.traits.isEmpty {
-                    PersonaTraitsView(read: read, date: { id in controller.meetings.first { $0.id == id }?.start })
+                    PersonaTraitsView(read: read, date: { id in controller.meetings.first { $0.id == id }?.start }, marked: marked)
                 } else if keepsRead {
                     LabelColumn(label: "How they think") {
                         Text(PersonaCard.needsMore(first: first, calls: calls))
@@ -257,7 +257,7 @@ struct PersonVoiceTab: View {
     let profile: VoiceProfile
     let deleteAll: () -> Void
 
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
+    private var first: String { PersonNames.first(profile.name) }
 
     /// The samples with where they came from, newest first; nil when the samples' file is not there.
     private var samples: [VoiceSample]? {

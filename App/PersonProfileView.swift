@@ -31,6 +31,14 @@ struct PersonProfileView: View {
     @State private var previewTab: Tab?
     @State private var relation: PersonRelation?
     @State private var meetings: PersonMeetings?
+    @ObservedObject private var pageModel = PersonPageModel.shared
+    @AppStorage(ToolSettings.smallTalkKey) private var smallTalk = true
+    /// What the Overview and the band show of the person (`ChatTools.personPage`). Nil while it is made.
+    @State private var page: PersonPageData?
+    /// A preview's made-up page: it is never made again, so a click's effect stays.
+    @State private var pageIsSample = false
+    /// The trait that a chip or a dial of the Overview opened the Knowledge tab for.
+    @State private var knowledgeFocus: String?
 
     private var tabs: [Tab] { profile.isOwner ? [.overview, .meetings, .tasks, .voice] : Tab.allCases }
     private var tab: Tab {
@@ -38,11 +46,15 @@ struct PersonProfileView: View {
         return tabs.contains(t) ? t : .overview
     }
     private var tabBinding: Binding<Tab> { Binding(get: { tab }, set: { previewTab = nil; savedTab = $0 }) }
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
+    private var first: String { page?.first ?? PersonNames.first(profile.name) }
+
+    /// The band's capsule is the coach's read too: covered with it.
+    private var covered: Bool { controller.personaCovered(page?.person ?? controller.personID(of: profile.name)) }
 
     var body: some View {
         VStack(spacing: 0) {
             PersonHeader(profile: profile, stats: stats, fromDirectory: fromDirectory, org: org, chart: chart, others: others, together: meetings?.together,
+                         archetype: covered ? nil : page?.archetype, pulse: page?.pulse,
                          rename: rename, merge: merge, delete: delete, changed: changed)
                 .overlay(alignment: .bottom) {
                     DetailTabs(tab: tabBinding, tabs: tabs, accessibilityLabel: "Person tabs").offset(y: Detail.underTabs)
@@ -54,6 +66,11 @@ struct PersonProfileView: View {
         .background(Palette.window)
         .environment(\.openURL, OpenURLAction { url in controller.openLink(url) ? .handled : .systemAction })
         .task(id: "\(profile.name)-\(controller.peopleStamp)-\(controller.meetingsVersion)-\(controller.commitmentsVersion)") { await load() }
+        .task(id: pageModel.inputs(name: profile.name, smallTalk: smallTalk, controller)) { await loadPage() }
+        .onChange(of: tab) { _, shown in
+            // The mark is for the link that set it, not for a later look at the tab.
+            if shown != .knowledge { knowledgeFocus = nil }
+        }
         .onAppear {
             // Development hook for screenshots: MOSSAD_PERSON_TAB=overview|meetings|tasks|analytics|knowledge|voice.
             if CommandLine.arguments.contains("--ui-preview"),
@@ -67,7 +84,13 @@ struct PersonProfileView: View {
         switch tab {
         case .overview:
             ScrollView {
-                PersonOverviewTab(profile: profile, stats: stats, relation: relation, select: select).detailColumn(top: top)
+                PersonOverviewTab(profile: profile, stats: stats, relation: relation, page: page, select: select,
+                                  openKnowledge: { trait in
+                                      knowledgeFocus = trait
+                                      tabBinding.wrappedValue = .knowledge
+                                  },
+                                  openMeetings: { tabBinding.wrappedValue = .meetings }, act: act)
+                    .detailColumn(top: top)
             }
         case .meetings:
             PersonMeetingsTab(meetings: meetings, first: profile.isOwner ? nil : first, top: Detail.underTabs + 24)
@@ -84,14 +107,48 @@ struct PersonProfileView: View {
                 }
             }
         case .knowledge:
-            ScrollView {
-                PersonKnowledgeTab(profile: profile, calls: stats.meetings.count).detailColumn(top: top)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    PersonKnowledgeTab(profile: profile, calls: stats.meetings.count, marked: knowledgeFocus).detailColumn(top: top)
+                }
+                .task(id: knowledgeFocus) {
+                    guard let trait = knowledgeFocus else { return }
+                    // After the tab's first layout: the list must know where the trait is.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    withAnimation(.smooth) { proxy.scrollTo(trait, anchor: .center) }
+                }
             }
         case .voice:
             ScrollView {
                 PersonVoiceTab(profile: profile, deleteAll: deleteAllVoices).detailColumn(top: top)
             }
         }
+    }
+
+    /// The page's data, off the main thread, once for each change of what it is made from (`PersonPageInputs`). The
+    /// page of before stays on the screen meanwhile, when it is this person's.
+    private func loadPage() async {
+        guard !pageIsSample else { return }
+        if let sample = PersonPagePreview.page(named: profile.name) {
+            page = sample
+            pageIsSample = true
+            return
+        }
+        let inputs = pageModel.inputs(name: profile.name, smallTalk: smallTalk, controller)
+        if !inputs.keeps(page) { page = nil }
+        guard let id = inputs.person else { return }
+        pageModel.countPhrases(controller)
+        let made = await pageModel.page(of: id, controller)
+        guard !Task.isCancelled else { return }
+        if made != page { withAnimation(.smooth) { page = made } }
+    }
+
+    /// A click on the Overview: the page shows it at once, the file is saved off the main thread, and the page is
+    /// made again from the files. A preview's made-up page only shows it.
+    private func act(_ edit: PersonPageEdit) {
+        guard let shown = page else { return }
+        withAnimation(.smooth) { page = shown.applying(edit, now: Date()) }
+        if !pageIsSample { controller.applyPersonPage(edit, person: shown.person, name: shown.name) }
     }
 
     /// The relation and the meetings, off the main thread: both read every meeting.
