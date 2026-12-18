@@ -179,6 +179,16 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertEqual(sizes.last, 17)
     }
 
+    func testTheValuesOfOneRowOfTilesStandOnOneLine() {
+        let tiles = [ExportTile("3 h 22 min", "Sam talking"), ExportTile("59%", "Average talk share"), ExportTile("1", "Action items"),
+                     ExportTile("Oct 2026", "First heard")]
+        let shown = texts(PDFComposer.layout(document([.tiles(tiles)]), page: .letter))
+        XCTAssertNotNil(shown.first { $0.text == "SHARE" }, "the long label takes two lines")
+        let values = shown.filter { if case .figureValue = $0.role { true } else { false } }
+        XCTAssertEqual(values.count, 4)
+        XCTAssertEqual(Set(values.map { ($0.baseline * 100).rounded() }).count, 1, "a label of two lines moves the whole row's values: \(values)")
+    }
+
     func testABarValueIsNeverCut() {
         let values = ["18 min · 45%", "came 14 of 14 · talks 35%", "3"]
         let doc = document([.bars(values.enumerated().map { ExportBar("Person \($0.offset) with a long name here", value: $0.element, fraction: 0.5) })])
