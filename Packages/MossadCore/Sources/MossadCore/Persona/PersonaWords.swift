@@ -98,13 +98,17 @@ public enum PersonaWords {
         if let t = topics.first(where: { content.contains($0) }) { out.append("topic: \(t)") }
         // A name is a word with its capital: a person named Case or Price does not block "case" or "price".
         let own = Set(person.split(whereSeparator: \.isWhitespace).map(String.init))
-        let capitals = Set((statement + " " + soDoThis).split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true })
+        let capitals = Set((statement + " " + soDoThis).split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true }).subtracting(personWords)
         for name in names {
             let parts = name.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count >= 2 && !own.contains($0) }
             if let hit = parts.first(where: { capitals.contains($0) }) { out.append("name: \(hit.lowercased())"); break }
         }
         return out
     }
+
+    /// The words that stand for a person after the name. At the start of a sentence they have a capital and are no
+    /// name, also when a saved person has one of them as a name.
+    static let personWords: Set<String> = ["He", "She", "Him", "Her", "His", "Hers", "They", "Them", "Their", "Theirs"]
 
     public static func passes(statement: String, soDoThis: String, topicTerms: Set<String> = [], names: Set<String> = [], person: String = "") -> Bool {
         problems(statement: statement, soDoThis: soDoThis, topicTerms: topicTerms, names: names, person: person).isEmpty

@@ -418,7 +418,8 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertTrue(user.contains("The name now: The Auditor. Keep it when it still fits."))
         XCTAssertTrue(user.contains("The Owner refused these names, never use them: The Skeptic"))
         XCTAssertTrue(user.contains("What is known of how P1 thinks:\n- P1 weighs the downside first.\n- P1 decides with a comparison."))
-        XCTAssertFalse(user.contains("Sam") || user.contains("Carter"), "only the handle")
+        XCTAssertTrue(user.hasPrefix("P1's first name: Sam\n\n"), "the first name on its own line, so the words for the person can fit")
+        XCTAssertFalse(user.dropFirst("P1's first name: Sam".count).contains("Sam") || user.contains("Carter"), "after it only the handle")
         XCTAssertFalse(user.contains("so do this") || user.contains("Bring a comparison"), "the sentence, not the advice")
 
         let plain = PersonaArchetypeWriter.user(shown, current: nil, name: "Sam Carter")
@@ -523,7 +524,8 @@ final class PersonaArchetypeTests: XCTestCase {
         let made = try XCTUnwrap(written)
         XCTAssertEqual(model.users.count, 1)
         XCTAssertTrue(model.users[0].contains("The Owner gave P1 this name, and it stays: P1 the Number Friend."), model.users[0])
-        XCTAssertFalse(model.users[0].contains("The name now") || model.users[0].contains("Sam"), "the fixed name, with the person as the handle")
+        XCTAssertFalse(model.users[0].contains("The name now") || model.users[0].dropFirst("P1's first name: Sam".count).contains("Sam"),
+                       "the fixed name, with the person as the handle")
         XCTAssertTrue(PersonaArchetypeWriter.system.contains("a name that the Owner gave"))
         XCTAssertEqual(made.name, "Sam the Number Friend", "as the owner typed it")
         XCTAssertTrue(made.ownerNamed)

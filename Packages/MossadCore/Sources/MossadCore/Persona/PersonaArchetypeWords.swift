@@ -107,7 +107,7 @@ extension PersonaWords {
         // there, and the person's own is allowed. The name field has its own, narrower rule.
         func parts(_ name: String) -> [String] { name.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count >= 2 } }
         let own = Set(parts(person))
-        let capitals = Set(texts.joined(separator: " ").split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true })
+        let capitals = Set(texts.joined(separator: " ").split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true }).subtracting(personWords)
         if !fixedName, let hit = Self.person(inName: name, of: person, names: names) {
             out.append("name: \(hit)")
         } else if let hit = names.sorted().flatMap(parts).first(where: { !own.contains($0) && capitals.contains($0) }) {
