@@ -13,7 +13,8 @@ public struct PersonaDial: Codable, Equatable, Sendable, Identifiable {
     public var owner: Double?
     /// The side of the person's dot with the stronger weight; nil for an even split or no dot.
     public var leans: Side?
-    /// The person's trait the dot stands on, for the click that opens it on the Knowledge tab.
+    /// The person's trait that a click on the dot opens on the Knowledge tab: one that the tab shows. Nil for a dot
+    /// that stands only on a trait the tab does not show: that dot is no button.
     public var traitID: String?
     /// "In your 1:1s" when the dot reads one setting only; "You: in your 1:1s" when only the ring does.
     public var help: String?
@@ -75,7 +76,9 @@ public enum PersonaDials {
     struct Place {
         var at: Double
         var leans: PersonaDial.Side?
-        var traitID: String
+        /// The trait that a click on the dot opens in the Knowledge tab: one that the tab shows, else none. A dot can
+        /// stand on a trait that is known and not shown (the pace, which code measures).
+        var traitID: String?
         /// The one setting the moments are from, when a habit of this dial holds in one setting only.
         var setting: PersonaSetting?
     }
@@ -113,11 +116,11 @@ public enum PersonaDials {
 
         let leans: PersonaDial.Side? = abs(left - right) < 1e-9 ? nil : (left > right ? .left : .right)
         let leaning = leans.map { $0 == .left ? spec.leftValues : spec.rightValues } ?? sides
-        let strongest = standsOn.sorted { ($0.confidence, $1.id) > ($1.confidence, $0.id) }
-        guard let pick = strongest.first(where: { leaning.contains($0.value) }) ?? strongest.first else { return nil }
+        let strongest = standsOn.filter(\.isShown).sorted { ($0.confidence, $1.id) > ($1.confidence, $0.id) }
+        let pick = strongest.first(where: { leaning.contains($0.value) }) ?? strongest.first
         // Rounded far below what shows: the weights are sums in no fixed order, and the same moments must give the same place.
         let at = endInset + (1 - 2 * endInset) * (right / (left + right))
-        return Place(at: (at * 1e9).rounded() / 1e9, leans: leans, traitID: pick.id, setting: setting)
+        return Place(at: (at * 1e9).rounded() / 1e9, leans: leans, traitID: pick?.id, setting: setting)
     }
 
     static func help(dot: PersonaSetting?, ring: PersonaSetting?) -> String? {

@@ -103,7 +103,10 @@ final class PersonaDialsTests: XCTestCase {
         let d = try dial("pace", person: [trait("pace", "short_turns", days: [1, 5, 9], state: .hidden, confidence: 0.75),
                                           trait("pace", "cuts_in", days: [2, 3, 4, 6], state: .hidden, confidence: 0.9)])
         XCTAssertEqual(try XCTUnwrap(d.person), 0.12, accuracy: 1e-9)
-        XCTAssertEqual(d.traitID, "p1|pace|short_turns|any")
+        XCTAssertNil(d.traitID, "the Knowledge tab shows no trait of the pace: the dot is no button")
+        // The owner confirmed the pace: now the tab shows it, and the dot opens it.
+        let confirmed = try dial("pace", person: [trait("pace", "short_turns", days: [1, 5, 9], state: .confirmed, confidence: 0.75)])
+        XCTAssertEqual(confirmed.traitID, "p1|pace|short_turns|any")
         let weak = try dial("pace", person: [trait("pace", "short_turns", days: [1, 5], state: .hidden, confidence: 0.75)])
         XCTAssertNil(weak.person, "two days are not enough")
         let low = try dial("pace", person: [trait("pace", "short_turns", days: [1, 5, 9], state: .hidden, confidence: 0.6)])
@@ -149,7 +152,20 @@ final class PersonaDialsTests: XCTestCase {
         let d = try dial("order", person: [trait("order", "answer_first", days: [1, 5, 9]),
                                            trait("order", "path_first", days: [2, 3, 4, 6, 7], state: .hidden)])
         XCTAssertEqual(d.leans, .right)
-        XCTAssertEqual(d.traitID, "p1|order|answer_first|any", "a dot always has a trait to open")
+        XCTAssertEqual(d.traitID, "p1|order|answer_first|any", "the click opens a trait that the Knowledge tab shows")
+    }
+
+    func testADotIsAButtonOnlyForATraitThatTheKnowledgeTabShows() throws {
+        // Every dial of a person: the trait to open is one that shows, or there is none.
+        let traits = [trait("order", "answer_first", days: [1, 5, 9]), trait("order", "path_first", days: [2, 3, 4, 6, 7], state: .hidden),
+                      trait("risk", "downside_first", days: [1, 5, 9], state: .confirmed),
+                      trait("pace", "long_turns", days: [1, 5, 9], state: .hidden, confidence: 0.9)]
+        let shown = Set(traits.filter(\.isShown).map(\.id))
+        let dials = PersonaDials.make(person: traits, owner: [], oneOnOne: false)
+        XCTAssertEqual(dials.filter { $0.person != nil }.map(\.id), ["order", "risk", "pace"])
+        for d in dials { XCTAssertTrue(d.traitID.map(shown.contains) ?? true, d.id) }
+        XCTAssertNil(dials.first { $0.id == "pace" }?.traitID)
+        XCTAssertNotNil(dials.first { $0.id == "pace" }?.person, "the dot stays")
     }
 
     func testATraitPassedAloneBringsItsCounterEvidence() throws {
