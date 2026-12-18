@@ -25,8 +25,9 @@ public actor SmallTalkRunner {
     }
 
     /// `new`: a call from the step's first run on, read within a week of its end, with no question. `older`: a call
-    /// from the 90 days before the first run. `late`: a call from the first run on that became due long after it
-    /// ended (the switch was off, the call changed, a new prompt).
+    /// from the 90 days before the first run; the first run reads them all, newest first, until `olderCap`, and a
+    /// run that a call or the switch stopped goes on at the next run. `late`: a call from the first run on that
+    /// became due long after it ended (the switch was off, the call changed, a new prompt).
     public enum Group: Sendable, Equatable { case new, older, late }
 
     /// The most the older calls may cost, all together, for good.
@@ -37,7 +38,7 @@ public actor SmallTalkRunner {
     /// How far before the step's first run a call is still read.
     public static let olderDays = 90.0
     static let newDays = 7.0
-    /// The calls of one run: this many new ones, and this many of the others.
+    /// The calls of one run: this many new ones, and this many late ones. The older calls are all read in one run.
     public static let callsPerRun = 10
     /// Tokens of one reply, for the estimate.
     static let estimateOutputTokens = 300
@@ -136,7 +137,10 @@ public actor SmallTalkRunner {
         report.due = due.count
         var closed: [Group: String] = [:]
         var proposed = 0
-        for (r, group) in due.filter({ $0.group == .new }).prefix(Self.callsPerRun) + due.filter({ $0.group != .new }).prefix(Self.callsPerRun) {
+        // The older calls have no pace: one run reads them all, newest first, up to their cap. A fill spread over
+        // many runs would take hours.
+        let paced = due.filter({ $0.group == .new }).prefix(Self.callsPerRun) + due.filter({ $0.group == .late }).prefix(Self.callsPerRun)
+        for (r, group) in paced + due.filter({ $0.group == .older }) {
             if closed[group] != nil { continue }
             guard await enabled() else { report.stopped = "off"; break }
             if await isLive() { report.stopped = "a call is being recorded"; break }
