@@ -171,6 +171,48 @@ final class PersonPulseTests: XCTestCase {
         XCTAssertEqual(p.state, PersonPulse.State.none)
     }
 
+    func testAGapIsCountedInDaysOfTheCalendar() throws {
+        // 23:00 on a Monday to 01:00 on the Wednesday after: 26 hours, and two days on the calendar.
+        let a = monday.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 23))!
+        let b = monday.date(from: DateComponents(year: 2026, month: 11, day: 4, hour: 1))!
+        let gap = try XCTUnwrap(PersonPulse.make(starts: [a, b], now: now, calendar: monday).longestGap)
+        XCTAssertEqual(gap.days, 2)
+        XCTAssertEqual(gap.from, monday.date(from: DateComponents(year: 2026, month: 11, day: 2)))
+        XCTAssertEqual(gap.to, monday.date(from: DateComponents(year: 2026, month: 11, day: 4)))
+    }
+
+    func testTheGapInWords() {
+        func gap(_ days: Int) -> PersonPulse.Gap { PersonPulse.Gap(days: days, from: now, to: now, month: now) }
+        XCTAssertEqual(gap(1).words, "1 day")
+        XCTAssertEqual(gap(13).words, "13 days")
+        XCTAssertEqual(gap(14).words, "2 weeks")
+        XCTAssertEqual(gap(20).words, "2 weeks", "whole weeks, as the quiet state counts them")
+        XCTAssertEqual(gap(42).words, "6 weeks")
+        XCTAssertEqual(gap(42).weeks, 6)
+    }
+
+    func testQuietCountsDaysOfTheCalendar() {
+        // Each Wednesday at 18:00; the last one three weeks ago today. It is noon: under 21 times 24 hours, and 21 days.
+        let starts = (0..<5).map { day(-21 - Double($0) * 7, hour: 6) }
+        let p = PersonPulse.make(starts: starts, now: now, calendar: monday)
+        XCTAssertEqual(p.state, .quiet(weeks: 3))
+        XCTAssertEqual(p.stateWords, "Quiet for 3 weeks · usually each week")
+    }
+
+    func testAWeekAcrossAClockChangeIsStillAWeek() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        c.firstWeekday = 2
+        // Mondays at 09:00 local, over the change of 2026-11-01.
+        let starts = (0..<6).map { c.date(from: DateComponents(year: 2026, month: 10, day: 12 + $0 * 7, hour: 9))! }
+        let at = c.date(from: DateComponents(year: 2026, month: 11, day: 18, hour: 12))!
+        let p = PersonPulse.make(starts: starts, now: at, calendar: c)
+        XCTAssertEqual(p.rhythm, "Each week")
+        XCTAssertEqual(p.longestGap?.days, 7)
+        XCTAssertEqual(p.state, .inRhythm(periods: 6))
+        XCTAssertEqual(Array(p.weeks.suffix(6)), [1, 1, 1, 1, 1, 1])
+    }
+
     // MARK: The starts
 
     func testTheStartsLeaveOutAMeetingTheOwnerMissed() {
@@ -185,5 +227,29 @@ final class PersonPulseTests: XCTestCase {
             row("d", day(-4), notesOnly: true, ownerPresent: true),
         ])
         XCTAssertEqual(PersonPulse.starts(meetings), [day(-1), day(-2), day(-4)])
+    }
+
+    private func row(_ id: String, _ start: Date, notesOnly: Bool = false, ownerPresent: Bool? = true, part: PersonMeetings.Row.Part = .spoke) -> PersonMeetings.Row {
+        PersonMeetings.Row(id: id, title: "Weekly sync", start: start, seconds: 1800, platform: .zoom, notesOnly: notesOnly, part: part,
+                           ownerPresent: ownerPresent, tags: [])
+    }
+
+    func testFirstMetOfThePageIsTheFirstMeetingThatProvesIt() {
+        // An invite does not prove that they came: it is a bar of its week, and not the day the two met.
+        let meetings = PersonMeetings(rows: [row("a", day(-1)), row("b", day(-8)), row("c", day(-300), part: .invited),
+                                             row("d", day(-400), notesOnly: true, ownerPresent: nil)])
+        let p = PersonPulse.make(meetings, now: now, calendar: monday)
+        XCTAssertEqual(p.firstMet, day(-8))
+        XCTAssertEqual(p.weeks.suffix(2), [1, 1])
+        XCTAssertEqual(PersonPulse.make(starts: PersonPulse.starts(meetings), now: now, calendar: monday).weeks, p.weeks)
+        let invited = PersonMeetings(rows: [row("c", day(-300), part: .invited)])
+        XCTAssertNil(PersonPulse.make(invited, now: now, calendar: monday).firstMet, "not known, never the invite's day")
+    }
+
+    func testTheProofOfAMeetingIsTheBandsOwn() {
+        let rows = [row("a", day(-1)), row("b", day(-2), part: .invited), row("c", day(-3), notesOnly: true, ownerPresent: nil),
+                    row("d", day(-4), notesOnly: true, ownerPresent: true), row("e", day(-5), notesOnly: true, ownerPresent: true, part: .invited)]
+        XCTAssertEqual(rows.filter(PersonPulse.provesMet).count, PersonMeetings.together(rows, now: now).met)
+        XCTAssertEqual(rows.filter(PersonPulse.provesMet).map(\.id), ["a", "d"])
     }
 }
