@@ -222,6 +222,30 @@ final class PersonaOwnerTests: XCTestCase {
         XCTAssertFalse(PersonaReads.traits(of: sam.id.rawValue, paths: paths, saved: people, answers: []).isEmpty)
     }
 
+    func testNoToolReadsTheOwnersFileAlsoWhenItHasSentences() throws {
+        try writePeople([avery, sam])
+        // A file of the owner as a person's would be, with sentences: no reader may take it for a person's read.
+        var mine = Persona(person: avery.id.rawValue, updated: t0)
+        mine.evidence = [1, 4, 7, 10, 13, 16].flatMap { [PersonaTraitsTests.moment($0), PersonaTraitsTests.moment($0, "evidence", "comparison")] }
+        mine.texts["\(avery.id.rawValue)|order|answer_first|any"] = PersonaText(statement: "Avery asks for the answer first.", soDoThis: "Open with the answer.",
+                                                                                rating: .medium, written: t0, calls: 3, counter: 0)
+        mine.texts["\(avery.id.rawValue)|evidence|comparison|any"] = PersonaText(statement: "Avery asks what a figure compares with.", soDoThis: "Bring a comparison.",
+                                                                                 rating: .medium, written: t0, calls: 3, counter: 0)
+        try PersonaStore(paths: paths).save(mine)
+        XCTAssertEqual(PersonaTraits.build(mine, answers: []).filter(\.isShown).count, 2, "as a person's file it would show a card")
+        try save(ownerCall("c99", day: 0))
+
+        let tools = ChatTools(records: ProcessingQueue(paths: paths).allRecords(), owner: "Avery Webb", paths: paths)
+        XCTAssertNil(tools.shownRead(of: avery.id.rawValue))
+        XCTAssertTrue(tools.personaReads().isEmpty)
+        for text in [tools.run("people", input: [:]), tools.run("read_person", input: ["person": "Avery Webb"]), tools.run("coach_findings", input: [:])] {
+            XCTAssertFalse(text.contains("asks for the answer first") || text.contains("How to present to Avery"), "nothing of the owner's habits for a chat or another AI app")
+        }
+        XCTAssertFalse(tools.findingCards(traits: true).contains { $0.person == avery.id.rawValue })
+        let reply = MCPServer(paths: paths, owner: "Avery Webb").handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"people","arguments":{}}}"#) ?? ""
+        XCTAssertFalse(reply.contains("asks for the answer first"))
+    }
+
     func testWithNoOwnerIDNoOwnerEvidenceIsKeptAndNothingFails() async throws {
         try writePeople([sam])
         for (i, id) in ["c1", "c2"].enumerated() { try save(ownerCall(id, day: i * 3 + 1, title: titles[i])) }
@@ -244,6 +268,51 @@ final class PersonaOwnerTests: XCTestCase {
         XCTAssertTrue(PersonaStore(paths: paths).people().isEmpty)
         let e = PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { _, _ in 0 })
         XCTAssertEqual(e.requests, 0)
+    }
+
+    func testTheOwnersMomentsAloneSendNoRequest() async throws {
+        try writePeople([avery, sam])
+        // Sam talks about the topic only: no moment of a person, so no request, also when the owner has moments.
+        let talk = Array(repeating: Self.filler, count: 4).joined(separator: " ")
+        let r = call("c1", day: 1, lines: [("Sam Carter", talk), ("Avery Webb", "What if we decide now? " + talk)])
+        let speakers = PersonaExtractor.speakers(in: r, saved: saved([avery, sam]), owner: "Avery Webb", excluded: [], withOwner: true)
+        XCTAssertEqual(speakers.map(\.handle), ["P1", "Owner"])
+        XCTAssertNil(PersonaExtractor.request(for: r, speakers: speakers, owner: "Avery Webb"), "the request's cost stays tied to a person's read")
+        try save(r)
+        let model = PersonaStubModel(evidence: [ownerRisk])
+        let report = await PersonaRunner(paths: paths, llm: model, owner: "Avery Webb").run(since: nil, isLive: { false })
+        XCTAssertEqual(report.calls, 1)
+        XCTAssertEqual(report.requests, 0)
+        XCTAssertTrue(model.users.isEmpty)
+        XCTAssertEqual(PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { _, _ in 0 }).requests, 0)
+    }
+
+    func testACallReadAgainWithTheNewPromptReplacesItsOwnEvidenceAndOnlyThat() async throws {
+        try writePeople([avery, sam])
+        let r = ownerCall()
+        try save(r)
+        // The files of the build before: Sam's evidence of this call and of another call, both of prompt 1.
+        let store = PersonaStore(paths: paths)
+        var old = Persona(person: sam.id.rawValue, updated: t0)
+        old.evidence = [
+            PersonaEvidence(callID: "c1", date: r.start, pointer: PersonaPointer(callID: "c1", at: 0, line: "x"), dimension: "order", value: "answer_first",
+                            strength: .clear, setting: .oneOnOne, series: "plan review", version: 1),
+            PersonaEvidence(callID: "c0", date: t0, pointer: PersonaPointer(callID: "c0", at: 0, line: "y"), dimension: "detail", value: "big_picture",
+                            strength: .clear, setting: .oneOnOne, series: "hiring", version: 1),
+        ]
+        try store.save(old)
+        var ledger = PersonaLedger()
+        let people = CoachPeople.read(paths: paths)
+        ledger.calls["c1"] = PersonaLedger.stamp(r, saved: people, owner: "Avery Webb").replacingOccurrences(of: "v2|", with: "v1|")
+        ledger.save(to: store.directory)
+
+        let report = await PersonaRunner(paths: paths, llm: PersonaStubModel(evidence: [ownerRisk, samComparison]), owner: "Avery Webb").run(since: nil, isLive: { false })
+        XCTAssertEqual(report.calls, 1, "the call of prompt 1 is due again")
+        let now = try XCTUnwrap(store.load(sam.id.rawValue))
+        XCTAssertEqual(now.evidence.filter { $0.callID == "c1" && $0.dimension != "pace" }.map(\.value), ["comparison"], "the evidence of prompt 1 goes with the read again")
+        XCTAssertTrue(now.evidence.filter { $0.callID == "c1" }.allSatisfy { $0.version == 2 })
+        XCTAssertEqual(now.evidence.filter { $0.callID == "c0" }.map(\.version), [1], "a call that was not read again keeps its evidence")
+        XCTAssertTrue(PersonaLedger.load(from: store.directory).isRead(r, saved: people, owner: "Avery Webb"))
     }
 
     // MARK: The prompt's version

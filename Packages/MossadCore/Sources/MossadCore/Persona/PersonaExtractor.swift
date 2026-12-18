@@ -315,12 +315,17 @@ public struct PersonaExtractor: Sendable {
         let evidence: [Item]
     }
 
+    /// A request needs a moment of a person. The owner's moments alone send none: the cost stays tied to a
+    /// person's read.
+    static func isWorthSending(_ moments: [Moment]) -> Bool {
+        moments.contains { !$0.context && $0.who != ownerHandle }
+    }
+
     /// The text that would be sent for a call, with no request: for the cost estimate. Nil when nobody in it can get
     /// evidence.
     public static func request(for r: CallRecord, speakers: [Speaker], owner: String, notTrue: [String] = [], known: [String] = []) -> (system: String, user: String)? {
-        guard speakers.contains(where: { $0.handle != ownerHandle }) else { return nil }
         let moments = moments(in: r, speakers: speakers, owner: owner)
-        guard moments.contains(where: { !$0.context }) else { return nil }
+        guard isWorthSending(moments) else { return nil }
         return (system, user(moments, speakers: speakers, setting: setting(r, owner: owner), notTrue: notTrue, known: known))
     }
 
@@ -331,7 +336,7 @@ public struct PersonaExtractor: Sendable {
         var out = Result(evidence: [:], proposed: 0, kept: 0, sent: false)
         // Code's own evidence first: it needs no request.
         for (person, ev) in PersonaPace.evidence(in: r, speakers: speakers, owner: owner, setting: setting) { out.evidence[person, default: []] += ev }
-        guard speakers.contains(where: { $0.handle != Self.ownerHandle }), moments.contains(where: { !$0.context }) else { return out }
+        guard Self.isWorthSending(moments) else { return out }
         let reply = try await UsageContext.$callID.withValue(r.id) {
             try await llm.json(system: Self.system, user: Self.user(moments, speakers: speakers, setting: setting, notTrue: notTrue, known: known), schema: Self.schema,
                                effort: .low, purpose: .persona, as: Output.self)
