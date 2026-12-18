@@ -45,12 +45,22 @@ public enum PersonaPairs {
     /// At most 3 rows, one for a dimension: differences first, then by the smaller of the two confidences. Only
     /// traits that are known of both (`PersonaDials.isKnown`). A habit of one setting says its setting. `oneOnOne`,
     /// when the caller knows it, puts the habits of the person's own setting first, as the Style dial reads them.
-    public static func rows(person: [PersonaTrait], owner: [PersonaTrait], first: String, oneOnOne: Bool? = nil) -> [PersonaPair] {
+    ///
+    /// `sides`: the dimensions where a portrait places one of the two (`PersonaDials.sides`). There the row is from
+    /// the two sides, with the same fixed words, and the counted habits of that dimension say nothing: a match on
+    /// one side, a difference on opposite sides, and no row when a side is not known or in the middle.
+    public static func rows(person: [PersonaTrait], owner: [PersonaTrait], first: String, oneOnOne: Bool? = nil,
+                            sides: [PersonaDimension: Sides] = [:]) -> [PersonaPair] {
         let first = first.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !first.isEmpty else { return [] }
         let own: PersonaSetting? = oneOnOne.map { $0 ? .oneOnOne : .group }
         var found: [(pair: PersonaPair, confidence: Double, index: Int)] = []
         for (index, d) in dimensions.enumerated() {
+            if let placed = sides[d] {
+                // A place is the model's reading of the whole read: it counts as sure.
+                if let pair = pair(d, sides: placed, first: first) { found.append((pair, 1, index)) }
+                continue
+            }
             let theirs = person.filter { $0.dimension == d.rawValue && PersonaDials.isKnown($0) }
             let mine = owner.filter { $0.dimension == d.rawValue && PersonaDials.isKnown($0) }
             var best: (pair: PersonaPair, confidence: Double, rank: (Int, Int, Double, String))?
@@ -70,6 +80,50 @@ public enum PersonaPairs {
         }
         return found.sorted { ($0.pair.kind == .differs ? 0 : 1, -$0.confidence, $0.index) < ($1.pair.kind == .differs ? 0 : 1, -$1.confidence, $1.index) }
             .prefix(limit).map(\.pair)
+    }
+
+    /// One side of a dial for one of the two, and the one setting it holds in when a counted habit says so.
+    public struct Side: Equatable, Sendable {
+        public var side: PersonaDial.Side
+        public var setting: PersonaSetting?
+
+        public init(side: PersonaDial.Side, setting: PersonaSetting? = nil) {
+            self.side = side
+            self.setting = setting
+        }
+    }
+
+    public struct Sides: Equatable, Sendable {
+        public var person: Side?
+        public var owner: Side?
+
+        public init(person: Side?, owner: Side?) {
+            self.person = person
+            self.owner = owner
+        }
+    }
+
+    /// The value whose words say each end of a dial.
+    static let ends: [PersonaDimension: (left: String, right: String)] = [
+        .order: ("answer_first", "path_first"), .detail: ("big_picture", "detail_first"), .decision: ("in_the_room", "asks_for_time"),
+        .risk: ("upside_first", "downside_first"), .objection: ("direct", "silent_then_later"), .pace: ("short_turns", "long_turns"),
+    ]
+
+    /// The rows from two places for a dimension and nothing else: the sentences of two portraits.
+    public static func rows(person: [PersonaDimension: PersonaPortrait.Place], owner: [PersonaDimension: PersonaPortrait.Place], first: String) -> [PersonaPair] {
+        var sides: [PersonaDimension: Sides] = [:]
+        for d in dimensions {
+            sides[d] = Sides(person: person[d]?.side.map { Side(side: $0) }, owner: owner[d]?.side.map { Side(side: $0) })
+        }
+        return rows(person: [], owner: [], first: first, sides: sides)
+    }
+
+    static func pair(_ d: PersonaDimension, sides: Sides, first: String) -> PersonaPair? {
+        guard let p = sides.person, let o = sides.owner, let ends = ends[d] else { return nil }
+        // A habit in 1:1s and one in groups do not meet.
+        if let a = p.setting, let b = o.setting, a != b { return nil }
+        func value(_ side: PersonaDial.Side) -> String { side == .left ? ends.left : ends.right }
+        return pair(d, owner: value(o.side), person: value(p.side), first: first, ownerIn: o.setting, personIn: p.setting)
     }
 
     /// A match for one value, a difference only for opposite values; two values that can both be a habit of one

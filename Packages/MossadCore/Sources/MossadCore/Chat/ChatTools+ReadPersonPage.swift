@@ -22,7 +22,7 @@ extension ChatTools {
             var lines = ["How \(page.first) works (the coach's archetype\(from)): \(a.name). \(a.line)"]
             if let s = a.superpower.nonBlank { lines.append("Superpower: \(s)") }
             if let k = a.kryptonite.nonBlank { lines.append("Kryptonite: \(k)") }
-            if !page.archetypeChips.isEmpty { lines.append("Stands on: " + page.archetypeChips.map { "\($0.words) (\($0.callsText))" }.joined(separator: ", ")) }
+            if !page.archetypeChips.isEmpty { lines.append("Stands on: " + page.archetypeChips.map { chip in chip.callsText.map { "\(chip.words) (\($0))" } ?? chip.words }.joined(separator: ", ")) }
             parts.append(lines.joined(separator: "\n"))
         }
         if let pulse = page.pulse {

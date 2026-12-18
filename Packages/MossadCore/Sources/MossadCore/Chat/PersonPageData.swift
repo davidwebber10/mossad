@@ -4,20 +4,25 @@ import Foundation
 /// them", the pulse, the phrases, small talk, and the coach's read. Made once by `ChatTools.personPage`, so the
 /// Mac's page, the profile PDF, and `read_person` say the same. A part with nothing to show is nil or empty.
 public struct PersonPageData: Codable, Equatable, Sendable {
-    /// A habit behind the archetype: "Needs numbers · 9 calls".
+    /// What stands behind the archetype: a counted habit, "Needs numbers · 9 calls", or a chip of the person's
+    /// portrait, which has its words alone.
     public struct Chip: Codable, Equatable, Sendable, Identifiable {
-        /// The trait's id: the Knowledge tab opens at it.
+        /// A habit's trait id: the Knowledge tab opens at it. A portrait's chip: its place in the list.
         public var id: String
         public var words: String
-        public var calls: Int
+        /// The calls of a counted habit. Nil for a portrait's chip.
+        public var calls: Int?
+        /// The moment that a portrait's chip opens: the first of its moments whose line is still the person's.
+        public var link: URL?
 
-        public init(id: String, words: String, calls: Int) {
+        public init(id: String, words: String, calls: Int? = nil, link: URL? = nil) {
             self.id = id
             self.words = words
             self.calls = calls
+            self.link = link
         }
 
-        public var callsText: String { "\(calls) \(calls == 1 ? "call" : "calls")" }
+        public var callsText: String? { calls.map { "\($0) \($0 == 1 ? "call" : "calls")" } }
     }
 
     /// The owner's number and the person's.
