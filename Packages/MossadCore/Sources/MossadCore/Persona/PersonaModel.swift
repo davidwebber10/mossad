@@ -204,6 +204,9 @@ public struct PersonaText: Codable, Equatable, Sendable {
     public var counter: Int
     /// Why the word check refused the sentence, by reason ("topic: freight", "number"). Nil when it passed.
     public var refused: [String]?
+    /// The version of the word check that read the sentence (`PersonaWords.checkVersion`). Nil: a check from
+    /// before the versions. A sentence that an older check refused is asked for again at once.
+    public var check: Int?
 
     public init(statement: String, soDoThis: String, rating: Rating, written: Date, calls: Int, counter: Int) {
         self.statement = statement

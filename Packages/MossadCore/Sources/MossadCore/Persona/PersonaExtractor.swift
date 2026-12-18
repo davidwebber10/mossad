@@ -346,7 +346,7 @@ public struct PersonaExtractor: Sendable {
         let sent = Dictionary(moments.filter { !$0.context }.map { ($0.line, $0.text) }, uniquingKeysWith: { a, _ in a })
         let series = Self.seriesKey(r.title)
         // A free label with a word of the call's topic is the topic, not the person.
-        let topic = Set(PersonaWords.topicTerms([r]).filter { !PersonaWords.common.contains($0) })
+        let topic = Set(PersonaWords.callTerms([r]).filter { !PersonaWords.common.contains($0) })
         var seen: Set<String> = []
         let ownerDimensions = Set(Self.ownerDimensions.map(\.rawValue))
         for item in reply.evidence {
