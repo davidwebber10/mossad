@@ -22,6 +22,11 @@ public protocol LanguageModel: Sendable {
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort,
                                  purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output
 
+    /// The same request with room for a reply of `replyTokens`, for the one caller whose answer can be longer than
+    /// the provider's usual limit. A provider with no such limit to raise answers as it does without the room.
+    func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int,
+                                 purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output
+
     /// Answers `question` after the earlier turns, calling `execute` for each tool call until the model answers.
     func runTools(system: String, history: [ChatMessage], question: String, tools: [ToolSpec], purpose: UsageEvent.Purpose,
                   execute: @escaping @Sendable (_ name: String, _ input: [String: Any]) -> String) async throws -> String
@@ -34,6 +39,11 @@ public protocol LanguageModel: Sendable {
 }
 
 extension LanguageModel {
+    public func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int,
+                                        purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+        try await json(system: system, user: user, schema: schema, effort: effort, purpose: purpose, as: Output.self)
+    }
+
     public func streamTools(system: String, history: [ChatMessage], question: String, tools: [ToolSpec], purpose: UsageEvent.Purpose,
                             execute: @escaping @Sendable (_ name: String, _ input: [String: Any]) -> String,
                             onText: @escaping @Sendable (String) -> Void) async throws -> String {

@@ -130,6 +130,20 @@ final class PersonReadTrialTests: XCTestCase {
         XCTAssertTrue(out.text.contains("TOTAL: 1 person, 1 request,"))
     }
 
+    func testAPersonWhoseReplyIsCutOffTwiceStillCountsInTheTotal() async throws {
+        let (f, profile) = fixture()
+        try write(f, profile: profile)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        model.tokens = (input: 20_000, output: 3_000, model: Self.model)
+        model.cutOffAt = [1, 2]
+        let out = await command(["--read-trial", "Sam Carter"], model: model)
+        let one = Pricing.cost(UsageEvent(date: now, callID: nil, service: .claude, purpose: .coach, model: Self.model, inputTokens: 20_000, outputTokens: 3_000))
+        XCTAssertTrue(out.text.contains("No read: Claude's reply was cut off at the output limit"), out.text)
+        XCTAssertTrue(out.text.contains("Requests: 2. Tokens: 40000 in, 6000 out. Cost: " + String(format: "$%.2f", one * 2) + "."), out.text)
+        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 2 requests, 40000 tokens in, 6000 tokens out, " + String(format: "$%.2f", one * 2)), out.text)
+        XCTAssertEqual(model.requests.count, 2)
+    }
+
     func testAListOfPeopleRunsThosePeopleInItsOrder() async throws {
         var (f, profile) = fixture()
         for i in 0..<7 { f.keep(f.usual("l\(i)", daysAgo: Double(10 + i * 7), with: "Lee Park", title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: f.lee) }

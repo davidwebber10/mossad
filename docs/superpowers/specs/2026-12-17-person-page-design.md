@@ -323,7 +323,14 @@ The writer reads the person, not a selection:
 - The earlier read, as hypotheses to keep only where the conversations still show them.
 
 It answers with the headline and the sections; each point with its text, its "Try:" when it has one, the ids of
-the lines that show it (one line from each call, up to 10), and for an advice point the insight it rests on.
+the lines that show it (one line from each call, up to 6, which is what the owner sees), and for an advice point
+the insight it rests on.
+
+The reply has room for 64,000 tokens with its thinking (`PersonReadWriter.outputLimit`; every other request keeps
+16,000), and on Anthropic such a request is streamed, as Anthropic's "Long requests" asks for a large `max_tokens`.
+A usual reply is about 12,000 tokens. A reply that is still cut off is asked for once more, with the same pack and
+one more part that says the last answer was too long and asks for at most 3 points for a section. A second cut-off
+is the person's failure: the person is tried again after 20 hours, and the log has the usage of both tries.
 
 The prompt carries the whole standard, and says plainly that nothing checks the writer's judgment after it: what
 it writes is what the owner reads. Its list "test each sentence" has what the judge asked: the platitude, the
