@@ -8,6 +8,8 @@ public actor PersonaRunner {
         public var calls = 0
         public var requests = 0
         public var people = 0
+        /// The archetypes this run wrote that passed the word check.
+        public var archetypes = 0
         /// The calls this run took up: read, or left out for good. Not counted: a call that waits.
         public var handled = 0
         /// The calls that were due when the run started, before its limit.
@@ -16,7 +18,7 @@ public actor PersonaRunner {
         public var stopped: String?
     }
 
-    /// Sentences for this many people in one run, and one person once in this many hours.
+    /// Sentences and archetypes for this many people in one run, and one person once in this many hours.
     public static let writesPerRun = 5
     static let writeGapHours = 20.0
     /// Tokens of one reply, for the estimate.
@@ -25,11 +27,17 @@ public actor PersonaRunner {
     static let worstOutputTokens = 2_000
     static let writeInputTokens = 1_800
     static let writeOutputTokens = 500
+    /// An archetype's request holds the shown traits only, no line of a call.
+    static let archetypeInputTokens = 900
+    static let archetypeOutputTokens = 250
+    /// A person has enough shown traits for an archetype after about this many calls: for the estimate.
+    static let archetypeCalls = 3
 
     private let paths: Paths
     private let llm: any LanguageModel
     private let extractor: PersonaExtractor
     private let writer: PersonaWriter
+    private let namer: PersonaArchetypeWriter
     private let owner: String
     private let now: @Sendable () -> Date
 
@@ -38,6 +46,7 @@ public actor PersonaRunner {
         self.llm = llm
         extractor = PersonaExtractor(llm: llm)
         writer = PersonaWriter(llm: llm)
+        namer = PersonaArchetypeWriter(llm: llm)
         self.owner = owner
         self.now = now
     }
@@ -69,8 +78,8 @@ public actor PersonaRunner {
         var requests = 0, input = 0, output = 0
         var people: [String: Int] = [:]
         for r in due {
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled)
-            for s in speakers { people[s.person, default: 0] += 1 }
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
+            for s in speakers where s.handle != PersonaExtractor.ownerHandle { people[s.person, default: 0] += 1 }
             guard let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner) else { continue }
             requests += 1
             input += (req.system.count + req.user.count) / 4
@@ -81,15 +90,24 @@ public actor PersonaRunner {
         requests += writes
         input += writes * writeInputTokens
         output += writes * writeOutputTokens
+        // One small request for the archetype of each person who gets enough calls for two shown traits.
+        let named = people.values.filter { $0 >= archetypeCalls }.count
+        requests += named
+        input += named * archetypeInputTokens
+        output += named * archetypeOutputTokens
         return (due.count, requests, input, output, price(input, output))
     }
 
     /// `since`: the in-app step reads only calls from then on; the first fill passes nil. `callLimit` bounds one
     /// run. `canSpend` is asked before each request with that request's estimated dollars, for a hard cap.
     /// `only`: read these calls and no other (a phase of the budget). `writeGap`: one person's sentences once in 20 hours.
+    /// `writeLimit`: the people of one run, for the sentences and the archetypes together.
+    /// `archetypeRead`: for a person id, the headline and the points of "How <first name> thinks" of the person's
+    /// read, when the caller has them: the archetype's request gets them.
     public func run(since: Date?, only: Set<String>? = nil, callLimit: Int? = nil, newestFirst: Bool = false, writeLimit: Int = PersonaRunner.writesPerRun,
                     writeGap: Bool = true, isLive: @Sendable () async -> Bool,
-                    canSpend: @Sendable (Double) -> Bool = { _ in true }, price: @Sendable (Int, Int) -> Double = { _, _ in 0 }) async -> Report {
+                    canSpend: @Sendable (Double) -> Bool = { _ in true }, price: @Sendable (Int, Int) -> Double = { _, _ in 0 },
+                    archetypeRead: @Sendable (String) -> [String] = { _ in [] }) async -> Report {
         var report = Report()
         let store = PersonaStore(paths: paths)
         let records = Self.records(paths: paths, owner: owner)
@@ -104,7 +122,7 @@ public actor PersonaRunner {
             if await isLive() { report.stopped = "a call is being recorded"; break }
             // The people may change during a long run: read them for each call.
             let saved = CoachPeople.read(paths: paths)
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled)
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
             let notTrue = Self.notTrue(speakers, profile: profile)
             let known = Self.knownLabels(speakers, store: store, saved: saved)
             if let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner, notTrue: notTrue, known: known) {
@@ -125,17 +143,19 @@ public actor PersonaRunner {
                 if result.sent { report.requests += 1 }
                 // The call's evidence, read again, replaces its old evidence for every person: a voice named as
                 // someone else takes its moments from the first person.
-                for id in Set(result.evidence.keys).union(store.people().filter { (try? store.load($0))?.calls.contains(r.id) == true }) {
-                    var p = (try store.load(id)) ?? Persona(person: id, updated: now())
-                    p.replace(callID: r.id, with: result.evidence[id] ?? [], at: now())
-                    if p.evidence.isEmpty, p.texts.isEmpty { store.delete(id) } else { try store.save(p) }
+                try PersonaStore.changing {
+                    for id in Set(result.evidence.keys).union(store.people().filter { (try? store.load($0))?.calls.contains(r.id) == true }) {
+                        var p = (try store.load(id)) ?? Persona(person: id, updated: now())
+                        p.replace(callID: r.id, with: result.evidence[id] ?? [], at: now())
+                        if p.isBare { store.delete(id) } else { try store.save(p) }
+                    }
                 }
                 ledger.markRead(r, saved: saved, owner: owner)
                 ledger.save(to: store.directory)
                 report.calls += 1
                 report.handled += 1
                 // Counts and keys only, never words.
-                Log.info("Persona step for \(r.id): \(result.kept) of \(result.proposed) pieces kept, \(speakers.count) people")
+                Log.info("Persona step for \(r.id): \(result.kept) of \(result.proposed) pieces kept, \(result.ownerKept) of the owner's, \(speakers.count) speakers")
             } catch let e as SummaryError where e.isReply {
                 // The model answered, but not in the shape asked: this call is left out, so it cannot block the others.
                 // Its older evidence goes: a call read again after a change must not keep the moments of before.
@@ -161,9 +181,11 @@ public actor PersonaRunner {
         // The sentences that are due, a few each run: for each person with a file, so a run that stopped early
         // loses none.
         let saved = CoachPeople.read(paths: paths)
-        var writes = 0
-        let people = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).sorted()
-        for person in people where writes < writeLimit {
+        // The people this run wrote for: the sentences and the archetype of one person count once.
+        var written: Set<String> = []
+        // The owner's traits need no sentence and no archetype: they only sit beside a person's.
+        let people = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).subtracting([saved.owner].compactMap { $0 }).sorted()
+        for person in people where written.count < writeLimit {
             if await isLive() { report.stopped = "a call is being recorded"; break }
             if writeGap, let last = ledger.written[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600 { continue }
             guard let name = saved.name(of: person), !saved.notProfiled.contains(person), let persona = store.persona(of: person, saved: saved) else { continue }
@@ -179,16 +201,18 @@ public actor PersonaRunner {
                                                    notTrue: Self.rejected(person, profile: profile, first: first), topicTerms: PersonaWords.topicTerms(calls),
                                                    names: names, now: now(), retry: canSpend(price(Self.writeInputTokens * 2, Self.worstOutputTokens * 2)))
                 report.requests += 1
-                writes += 1
+                written.insert(person)
                 // The wait starts with the request, not with a good reply: a reply with nothing usable would be asked
                 // again at each run, each hour and after each call.
                 ledger.written[person] = now()
                 ledger.save(to: store.directory)
                 guard !texts.isEmpty else { continue }
-                var own = (try store.load(person)) ?? Persona(person: person, updated: now())
-                for (id, text) in texts { own.texts[id] = text }
-                own.updated = now()
-                try store.save(own)
+                try PersonaStore.changing {
+                    var own = (try store.load(person)) ?? Persona(person: person, updated: now())
+                    for (id, text) in texts { own.texts[id] = text }
+                    own.updated = now()
+                    try store.save(own)
+                }
                 ledger.written[person] = now()
                 ledger.save(to: store.directory)
                 report.people += 1
@@ -197,7 +221,7 @@ public actor PersonaRunner {
                 // A refusal or a reply in another shape: asking again gives the same, so this person waits as after
                 // sentences, and the others still get theirs.
                 report.requests += 1
-                writes += 1
+                written.insert(person)
                 ledger.written[person] = now()
                 ledger.save(to: store.directory)
                 Log.error("The persona sentences for one person wait a day: \(e)")
@@ -207,15 +231,65 @@ public actor PersonaRunner {
                 break
             }
         }
+        guard report.stopped == nil else { return report }
+
+        // The archetypes that are due, after the sentences: a new sentence can change what an archetype stands on.
+        for person in people where written.contains(person) || written.count < writeLimit {
+            guard let name = saved.name(of: person), !saved.notProfiled.contains(person), let persona = store.persona(of: person, saved: saved) else { continue }
+            let traits = PersonaTraits.build(persona, answers: profile.answers)
+            guard PersonaArchetype.needsWrite(current: persona.archetype, traits: traits) else { continue }
+            // The same gap as the sentences, from the last request. The owner's "Not right" since then does not wait.
+            if writeGap, let last = ledger.archetypes[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600,
+               (persona.archetype?.written ?? .distantPast) <= last { continue }
+            if await isLive() { report.stopped = "a call is being recorded"; break }
+            guard canSpend(price(Self.archetypeInputTokens, Self.worstOutputTokens)) else { report.stopped = "the cap"; break }
+            let calls = persona.calls.compactMap { byID[$0] }
+            let names = Set(saved.others.map(\.name)).union(calls.flatMap { $0.speakerNames.values }).union([owner]).subtracting([name])
+                .filter { !$0.hasPrefix("Speaker ") }
+            let at = now()
+            do {
+                let made = try await namer.write(traits, current: persona.archetype, name: name, read: archetypeRead(person), topicTerms: PersonaWords.topicTerms(calls),
+                                                 names: names, now: at, retry: canSpend(price(Self.archetypeInputTokens * 2, Self.worstOutputTokens * 2)))
+                report.requests += 1
+                written.insert(person)
+                ledger.archetypes[person] = at
+                ledger.save(to: store.directory)
+                guard let made else { continue }
+                let kept = try PersonaStore.changing {
+                    // The owner's "Not right" or "Rename…" during the request wins: the next run decides again.
+                    guard store.persona(of: person, saved: saved)?.archetype == persona.archetype else { return false }
+                    // `updated` stays: it dates what the copy for the phone carries, and an archetype is not in it.
+                    var own = (try store.load(person)) ?? Persona(person: person, updated: at)
+                    own.archetype = made
+                    try store.save(own)
+                    return true
+                }
+                guard kept else { continue }
+                if !made.isEmpty { report.archetypes += 1 }
+                Log.info("Persona archetype for one person: \(made.isEmpty ? "refused by the word check" : "written"), \(made.traits.count) traits")
+            } catch let e as SummaryError where e.isReply {
+                report.requests += 1
+                written.insert(person)
+                ledger.archetypes[person] = at
+                ledger.save(to: store.directory)
+                Log.error("The persona archetype for one person waits a day: \(e)")
+            } catch {
+                Log.error("The persona archetypes wait: \(error)")
+                report.stopped = "an error"
+                break
+            }
+        }
         return report
     }
 
     /// A call that is left out for good: read as it is now, with none of its evidence of before.
     private func leaveOut(_ r: CallRecord, store: PersonaStore, ledger: inout PersonaLedger, saved: CoachPeople) {
-        for id in store.people() {
-            guard var p = (try? store.load(id)) ?? nil, p.calls.contains(r.id) else { continue }
-            p.replace(callID: r.id, with: [], at: now())
-            if p.evidence.isEmpty, p.texts.isEmpty { store.delete(id) } else { try? store.save(p) }
+        PersonaStore.changing {
+            for id in store.people() {
+                guard var p = (try? store.load(id)) ?? nil, p.calls.contains(r.id) else { continue }
+                p.replace(callID: r.id, with: [], at: now())
+                if p.isBare { store.delete(id) } else { try? store.save(p) }
+            }
         }
         ledger.markRead(r, saved: saved, owner: owner)
         ledger.save(to: store.directory)

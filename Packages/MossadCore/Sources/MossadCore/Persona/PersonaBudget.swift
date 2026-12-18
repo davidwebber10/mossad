@@ -31,6 +31,9 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
         public var cap: Double?
         /// Calls left, with an unknown price.
         public var calls: Int?
+        /// The prompt version it was given for: a yes for one read of the older calls is no yes for the next. Nil in a
+        /// file of an earlier build: version 1.
+        public var prompt: Int?
     }
 
     /// Why older calls wait, for the one line in Settings > Coach.
@@ -70,6 +73,9 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
     /// Another model starts again from its estimate.
     public var started = false
     public var startedModel: String?
+    /// The prompt version of that start: a later prompt reads the older calls again, and that read starts again
+    /// from its estimate. Nil in a file of an earlier build: version 1.
+    public var startedPrompt: Int?
 
     /// A new call is one that ended in the last 7 days: a lost ledger, a time with the reads off, or a switch on again
     /// never makes a year of calls new. Older calls draw on the budget.
@@ -91,7 +97,8 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
 
     /// The owner's yes, when it is for this model and still holds.
     public func approval(for model: String, now: Date) -> Approval? {
-        guard let a = approval, a.model == model, now.timeIntervalSince(a.date) < Self.windowDays * 86_400 else { return nil }
+        guard let a = approval, a.model == model, (a.prompt ?? 1) == PersonaExtractor.promptVersion,
+              now.timeIntervalSince(a.date) < Self.windowDays * 86_400 else { return nil }
         return a
     }
 
@@ -108,7 +115,8 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
             return .wait(.unknownPrice(calls: backlog, model: model))
         }
         let cap = max(Self.cap, yes?.cap ?? 0)
-        if !(started && startedModel == model) && yes == nil, estimate > cap { return .wait(.overEstimate(calls: backlog, dollars: estimate)) }
+        let startedHere = started && startedModel == model && (startedPrompt ?? 1) == PersonaExtractor.promptVersion
+        if !startedHere && yes == nil, estimate > cap { return .wait(.overEstimate(calls: backlog, dollars: estimate)) }
         // In cents of a cent, so the same spends give the same room on each launch.
         let left = ((cap - spent(now: now)) * 10_000).rounded(.down) / 10_000
         guard left > 0, left >= request else { return .wait(.capReached(calls: backlog, spent: spent(now: now), cap: cap)) }
@@ -119,6 +127,7 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
     public mutating func record(dollars: Double, calls: Int, model: String, now: Date) {
         started = true
         startedModel = model
+        startedPrompt = PersonaExtractor.promptVersion
         if dollars > 0 || calls > 0 { spends.append(Spend(date: now, dollars: dollars, calls: calls)) }
         spends.removeAll { now.timeIntervalSince($0.date) >= Self.windowDays * 86_400 * 2 }
         if let left = approval?.calls { approval?.calls = max(0, left - calls) }
@@ -128,10 +137,11 @@ public struct PersonaBudget: Codable, Equatable, Sendable {
     /// The yes adds its room on top of what was spent in 30 days, so it always reads more.
     public mutating func approve(model: String, estimate: Double, priceKnown: Bool, backlog: Int, now: Date) {
         approval = priceKnown
-            ? Approval(date: now, model: model, cap: spent(now: now) + Self.yesGives(estimate: estimate), calls: nil)
-            : Approval(date: now, model: model, cap: nil, calls: backlog)
+            ? Approval(date: now, model: model, cap: spent(now: now) + Self.yesGives(estimate: estimate), calls: nil, prompt: PersonaExtractor.promptVersion)
+            : Approval(date: now, model: model, cap: nil, calls: backlog, prompt: PersonaExtractor.promptVersion)
         started = true
         startedModel = model
+        startedPrompt = PersonaExtractor.promptVersion
     }
 
     public static func load(from dir: URL) -> PersonaBudget {
@@ -173,9 +183,12 @@ public enum PersonaBacklog {
     }
 
     /// `spent(since)` reads the persona spend in the usage log from a time on. `rounds` bounds one run.
+    /// `archetypeRead`: what is known of how a person thinks, by person id, for the archetype's request
+    /// (`PersonaRunner.run`).
     public static func run(runner: PersonaRunner, paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date, referencesReady: Bool,
                            callsPerRound: Int = 10, rounds: Int = 30, now: @escaping @Sendable () -> Date = Date.init,
-                           spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool) async -> Outcome {
+                           spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
+                           archetypeRead: @escaping @Sendable (String) -> [String] = { _ in [] }) async -> Outcome {
         var out = Outcome()
         // Nothing before the people have their ids: a call read before them would be read again after.
         guard referencesReady else { out.decision = .wait(.people); return out }
@@ -231,11 +244,12 @@ public enum PersonaBacklog {
             out.decision = .wait(.capReached(calls: older.count, spent: budget.spent(now: now()), cap: cap))
         }
 
-        // The sentences of each person whose evidence changed: the usual step, 5 people at most and one person once
-        // in 20 hours. Never stopped by the budget of older calls.
+        // The sentences of each person whose evidence changed, then the archetypes that are due: the usual step,
+        // 5 people at most and one person once in 20 hours. Never stopped by the budget of older calls.
         if !(await isLive()) {
-            let write = await runner.run(since: nil, only: [], isLive: isLive, price: price.cost)
+            let write = await runner.run(since: nil, only: [], isLive: isLive, price: price.cost, archetypeRead: archetypeRead)
             out.newCalls.people += write.people
+            out.newCalls.archetypes += write.archetypes
             out.newCalls.requests += write.requests
         }
         if case .wait(let w) = out.decision { out.note = w.text }

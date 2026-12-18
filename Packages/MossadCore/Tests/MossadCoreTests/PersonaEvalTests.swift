@@ -76,6 +76,8 @@ final class PersonaEvalTests: XCTestCase {
         XCTAssertFalse(shown.isEmpty)
         XCTAssertGreaterThanOrEqual(Double(shown.filter(\.correct).count) / Double(shown.count), 0.9, "a stub that finds only the planted beats is precise")
         XCTAssertFalse(shown.contains { $0.person == "Casey Moore" }, "the quiet person")
+        XCTAssertFalse(report.traits.contains { $0.person == gold.owner }, "the owner's evidence is never scored")
+        XCTAssertTrue(model.users.contains { $0.contains("Owner too") }, "the eval sends the app's request")
         XCTAssertFalse(shown.contains { $0.person == "Morgan Diaz" && $0.value == "asks_for_time" }, "the older habit")
         XCTAssertFalse(shown.contains { $0.person == "Jordan Blake" && $0.value == "numbers" }, "the budget call")
 
@@ -141,6 +143,7 @@ final class PersonaEvalTests: XCTestCase {
                                            say: { said.append($0) })
         XCTAssertEqual(go, 0)
         XCTAssertGreaterThan(model.calls, 0)
+        XCTAssertTrue(said.contains { $0.contains("sentences for") && $0.contains("archetypes for") }, "the fill says what it wrote")
         XCTAssertTrue(PersonaLedger.load(from: PersonaStore(paths: paths).directory).isRead(gold.records()[0], saved: CoachPeople.read(paths: paths), owner: "Dana Lee"))
         let none = await PersonaFill.command(["--persona-fill"], paths: paths, owner: "Dana Lee", plan: nil, makeModel: { _ in nil }, say: { said.append($0) })
         XCTAssertEqual(none, 1)
@@ -185,6 +188,7 @@ final class GoldStubModel: LanguageModel, @unchecked Sendable {
     let beats: [(String, String, String)]
     var usage: UsageLog?
     private(set) var calls = 0
+    private(set) var users: [String] = []
 
     init(gold: PersonaGold) {
         // The words of each beat variant, from the calls' own lines: the generator wrote them.
@@ -202,6 +206,7 @@ final class GoldStubModel: LanguageModel, @unchecked Sendable {
 
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
         calls += 1
+        users.append(user)
         usage?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: .persona, model: "claude-sonnet-5-5", inputTokens: (system.count + user.count) / 4, outputTokens: 400))
         let props = schema["properties"] as? [String: Any] ?? [:]
         var out: [String: Any]
@@ -209,8 +214,15 @@ final class GoldStubModel: LanguageModel, @unchecked Sendable {
             var items: [[String: Any]] = []
             for line in user.split(separator: "\n") where line.hasPrefix("L") && !line.hasSuffix("(context)") {
                 let parts = line.components(separatedBy: " | ")
-                guard parts.count >= 3, parts[1].hasPrefix("P"), let n = Int(parts[0].dropFirst()) else { continue }
+                guard parts.count >= 3, let n = Int(parts[0].dropFirst()) else { continue }
                 let words = parts[2...].joined(separator: " | ")
+                // The owner's lines get a piece each: the gold set has none for the owner, and the scorer must ignore them.
+                if parts[1] == "Owner" {
+                    items.append(["line": n, "person": "Owner", "quote": words.split(separator: " ").prefix(6).joined(separator: " "), "dimension": "risk",
+                                  "value": "downside_first", "label": "", "strength": "clear", "role": "decides"])
+                    continue
+                }
+                guard parts[1].hasPrefix("P") else { continue }
                 let plain = words.lowercased().filter { $0.isLetter || $0 == " " }
                 guard let beat = beats.first(where: { b in
                     let first = b.2.lowercased().filter { $0.isLetter || $0 == " " }.split(separator: " ").prefix(5).joined(separator: " ")
@@ -221,6 +233,10 @@ final class GoldStubModel: LanguageModel, @unchecked Sendable {
                               "strength": "clear", "role": "decides"])
             }
             out = ["evidence": items]
+        } else if props["name"] != nil {
+            out = ["name": "The Plain Asker", "line": "P1 asks one plain question before a decision.", "superpower": "P1 gets a plain answer on the table early.",
+                   "kryptonite": "A decision with no room for a question loses P1.", "traits": ["T1"], "superpower_trait": "T1", "kryptonite_trait": "T1",
+                   "symbol": "magnifyingglass"]
         } else {
             let ids = user.split(separator: "\n").filter { $0.hasPrefix("T") }.compactMap { $0.split(separator: " ").first.map(String.init) }
             out = ["traits": ids.map { ["id": $0, "statement": "When asked for a decision, P1 asks one plain question first.", "so_do_this": "Answer the question before you go on.",

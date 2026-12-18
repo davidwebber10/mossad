@@ -20,6 +20,16 @@ public struct PersonaStore: Sendable {
         public var description: String { "The persona file of \(person) is from a later build; it is left as it is." }
     }
 
+    private static let changes = NSLock()
+
+    /// One change of a file at a time in this process. The runner's saves and the owner's hand (a rename,
+    /// "Not right", a Delete) each read a file, change it, and write it whole: side by side, one would undo the other.
+    static func changing<T>(_ body: () throws -> T) rethrows -> T {
+        changes.lock()
+        defer { changes.unlock() }
+        return try body()
+    }
+
     func url(_ person: String) -> URL {
         // An id is a UUID; anything else is kept to letters, digits, and dashes so a file name cannot leave the folder.
         let safe = String(person.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" }.map(Character.init))
@@ -82,16 +92,50 @@ public struct PersonaStore: Sendable {
                 if out.texts[newKey] == nil || f.person == out.person { out.texts[newKey] = text }
             }
         }
+        // One archetype: the person's own, else the newest of the records they took in, by the id of now.
+        let own = files.first { $0.person == out.person }?.archetype
+        out.archetype = (own ?? files.compactMap(\.archetype).max { $0.written < $1.written })?.rekeyed(to: out.person)
         return out
+    }
+
+    // MARK: The owner's hand on an archetype
+
+    /// "Not right" on the archetype card: the name is refused and the next run asks for another one
+    /// (`PersonaArchetype.refuse`). False when the person has none that shows.
+    @discardableResult
+    public func refuseArchetype(of id: String, saved: CoachPeople, now: Date = Date()) throws -> Bool {
+        try changeArchetype(of: id, saved: saved) { $0.refuse(now: now) }
+    }
+
+    /// "Rename…" in the card's menu: the owner's name stays for good (`PersonaArchetype.rename`). False for an
+    /// empty name and when the person has none that shows.
+    @discardableResult
+    public func renameArchetype(of id: String, to name: String, saved: CoachPeople, now: Date = Date()) throws -> Bool {
+        try changeArchetype(of: id, saved: saved) { $0.rename(to: name, now: now) }
+    }
+
+    /// Reads the archetype as the pages do (a merged record's too) and saves the change in the person's own file.
+    /// `updated` stays: it dates the evidence and the sentences, which the copy for the phone carries.
+    private func changeArchetype(of id: String, saved: CoachPeople, _ change: (inout PersonaArchetype) -> Bool) throws -> Bool {
+        let id = saved.isEmpty ? id : saved.canonical(id)
+        return try Self.changing {
+            guard var archetype = persona(of: id, saved: saved)?.archetype, change(&archetype) else { return false }
+            var own = (try load(id)) ?? Persona(person: id, updated: .distantPast)
+            own.archetype = archetype
+            try save(own)
+            return true
+        }
     }
 
     /// A deleted meeting: its evidence goes from each file, and the ledger forgets it.
     @discardableResult
     public func forget(callID: String, at date: Date = Date()) -> Int {
         var changed = 0
-        for var p in all() where p.calls.contains(callID) {
-            p.replace(callID: callID, with: [], at: date)
-            if (try? save(p)) != nil { changed += 1 }
+        Self.changing {
+            for var p in all() where p.calls.contains(callID) {
+                p.replace(callID: callID, with: [], at: date)
+                if (try? save(p)) != nil { changed += 1 }
+            }
         }
         var ledger = PersonaLedger.load(from: directory)
         if ledger.calls.removeValue(forKey: callID) != nil { ledger.save(to: directory) }
@@ -110,10 +154,12 @@ public struct PersonaLedger: Codable, Equatable, Sendable {
     public var calls: [String: String] = [:]
     public var written: [String: Date] = [:]
     public var failures: [String: Int] = [:]
+    /// When each person's archetype was last asked for, by person id: the same gap as the sentences, apart from them.
+    public var archetypes: [String: Date] = [:]
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case calls, written, failures }
+    enum CodingKeys: String, CodingKey { case calls, written, failures, archetypes }
 
     /// A ledger of an earlier build (a number for each call) reads as empty calls: each call is read again once.
     public init(from decoder: Decoder) throws {
@@ -121,6 +167,7 @@ public struct PersonaLedger: Codable, Equatable, Sendable {
         calls = (try? c.decodeIfPresent([String: String].self, forKey: .calls)) ?? [:]
         written = (try? c.decodeIfPresent([String: Date].self, forKey: .written)) ?? [:]
         failures = (try? c.decodeIfPresent([String: Int].self, forKey: .failures)) ?? [:]
+        archetypes = (try? c.decodeIfPresent([String: Date].self, forKey: .archetypes)) ?? [:]
     }
 
     public static func load(from dir: URL) -> PersonaLedger {

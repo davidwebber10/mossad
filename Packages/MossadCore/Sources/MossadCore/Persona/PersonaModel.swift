@@ -204,6 +204,9 @@ public struct PersonaText: Codable, Equatable, Sendable {
     public var counter: Int
     /// Why the word check refused the sentence, by reason ("topic: freight", "number"). Nil when it passed.
     public var refused: [String]?
+    /// The version of the word check that read the sentence (`PersonaWords.checkVersion`). Nil: a check from
+    /// before the versions. A sentence that an older check refused is asked for again at once.
+    public var check: Int?
 
     public init(statement: String, soDoThis: String, rating: Rating, written: Date, calls: Int, counter: Int) {
         self.statement = statement
@@ -226,6 +229,8 @@ public struct Persona: Codable, Equatable, Sendable {
     public var evidence: [PersonaEvidence] = []
     /// By trait id.
     public var texts: [String: PersonaText] = [:]
+    /// The short name for how the person works. Additive: a build from before it reads the file without it.
+    public var archetype: PersonaArchetype?
     public var updated: Date
 
     public init(person: String, updated: Date) {
@@ -233,7 +238,7 @@ public struct Persona: Codable, Equatable, Sendable {
         self.updated = updated
     }
 
-    enum CodingKeys: String, CodingKey { case version, person, evidence, texts, updated }
+    enum CodingKeys: String, CodingKey { case version, person, evidence, texts, archetype, updated }
 
     /// One entry of a later shape is left out; the rest stays.
     public init(from decoder: Decoder) throws {
@@ -242,11 +247,15 @@ public struct Persona: Codable, Equatable, Sendable {
         person = try c.decode(String.self, forKey: .person)
         evidence = try c.decodeIfPresent(LossyArray<PersonaEvidence>.self, forKey: .evidence)?.values ?? []
         texts = (try? c.decodeIfPresent([String: PersonaText].self, forKey: .texts)) ?? [:]
+        archetype = (try? c.decodeIfPresent(PersonaArchetype.self, forKey: .archetype)) ?? nil
         updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? .distantPast
     }
 
     /// The calls with evidence.
     public var calls: Set<String> { Set(evidence.map(\.callID)) }
+
+    /// Nothing worth a file: no moment, no sentence, and no archetype (which keeps the names the owner refused).
+    var isBare: Bool { evidence.isEmpty && texts.isEmpty && archetype == nil }
 
     /// A call read again replaces its own evidence, and only that.
     public mutating func replace(callID: String, with new: [PersonaEvidence], at date: Date) {

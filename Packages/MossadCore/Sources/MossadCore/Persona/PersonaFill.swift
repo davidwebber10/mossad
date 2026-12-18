@@ -69,7 +69,8 @@ public enum PersonaFill {
         var budget = PersonaBudget.load(from: PersonaStore(paths: paths).directory)
         budget.record(dollars: spent(), calls: report.handled, model: plan.name, now: Date())
         budget.save(to: PersonaStore(paths: paths).directory)
-        say(String(format: "Read %d calls with %d requests; sentences for %d people; $%.2f spent.", report.calls, report.requests, report.people, spent()))
+        say(String(format: "Read %d calls with %d requests; sentences for %d people; archetypes for %d people; $%.2f spent.", report.calls, report.requests, report.people,
+                   report.archetypes, spent()))
         if let why = report.stopped { say("Stopped early: \(why). Run it again to go on; each call that was read stays read.") }
         return report.stopped == nil ? 0 : 2
     }

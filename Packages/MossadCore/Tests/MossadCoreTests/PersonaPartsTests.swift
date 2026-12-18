@@ -70,8 +70,8 @@ final class PersonaPartsTests: XCTestCase {
             XCTAssertFalse(PersonaWords.passes(statement: "Sam asks questions when \(word) comes up.", soDoThis: good.1), word)
         }
         XCTAssertFalse(PersonaWords.passes(statement: "Sam is direct.", soDoThis: good.1), "a verdict")
-        XCTAssertFalse(PersonaWords.passes(statement: Array(repeating: "asks", count: 21).joined(separator: " "), soDoThis: good.1), "long")
-        XCTAssertFalse(PersonaWords.passes(statement: good.0, soDoThis: Array(repeating: "bring", count: 17).joined(separator: " ")), "long so do this")
+        XCTAssertFalse(PersonaWords.passes(statement: Array(repeating: "asks", count: 27).joined(separator: " "), soDoThis: good.1), "long")
+        XCTAssertFalse(PersonaWords.passes(statement: good.0, soDoThis: Array(repeating: "bring", count: 23).joined(separator: " ")), "long so do this")
         XCTAssertTrue(PersonaWords.passes(statement: "Sam asks how a trace of the earlier process compares.", soDoThis: "Show the earlier way next to the new one."), "race is not trace")
     }
 
