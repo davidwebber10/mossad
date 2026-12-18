@@ -137,11 +137,38 @@ final class ChatPagesToolsTests: XCTestCase {
         d.set("bucket-name", forKey: "cloudBucket")
         d.set(["calendar", "docs"], forKey: "googleScopes")
         let text = tools(settings: .read(d)).run("app_status", input: [:])
-        XCTAssertTrue(text.contains("Notes and Chat: OpenRouter"), text)
+        XCTAssertTrue(text.contains("AI provider: OpenRouter"), text)
+        XCTAssertTrue(text.contains("Models: Notes not chosen, Coach not chosen, People not chosen, Chat not chosen, Small jobs automatic"), text)
         XCTAssertTrue(text.contains("Coach: on"), text)
         XCTAssertTrue(text.contains("Sync with the iPhone: the owner's own server"), text)
         XCTAssertTrue(text.contains("calendar, docs"), text)
         for secret in ["notes.example.com", "owner@example.com", "bucket-name"] { XCTAssertFalse(text.contains(secret), secret) }
+    }
+
+    func testAppStatusNamesTheModelOfEachKindOfWork() throws {
+        let suite = "mcp-status-\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        d.set("anthropic", forKey: "aiProvider")
+        d.set("claude-sonnet-5-5", forKey: "aiModel")
+        d.set("claude-opus-5-5", forKey: "aiModelCoach")
+        d.set("claude-haiku-5-5", forKey: "aiModelSmall")
+        let text = tools(settings: .read(d)).run("app_status", input: [:])
+        XCTAssertTrue(text.contains("AI provider: Anthropic"), text)
+        let people = AIProvider.anthropic.resolvedModel("latest:fable")
+        XCTAssertTrue(text.contains("Models: Notes claude-sonnet-5-5, Coach claude-opus-5-5, People \(people), Chat claude-sonnet-5-5, Small jobs claude-haiku-5-5"), text)
+
+        // A model of another provider is never named: the row runs its default.
+        d.set("gpt-6-sol", forKey: "aiModelChat")
+        d.set("", forKey: "aiModelSmall")
+        let other = tools(settings: .read(d)).run("app_status", input: [:])
+        XCTAssertTrue(other.contains("Chat claude-sonnet-5-5, Small jobs automatic"), other)
+        XCTAssertFalse(other.contains("gpt-6-sol"), other)
+
+        d.set("apple", forKey: "aiProvider")
+        let apple = tools(settings: .read(d)).run("app_status", input: [:])
+        XCTAssertTrue(apple.contains("AI provider: \(AIProvider.apple.displayName)"), apple)
+        XCTAssertFalse(apple.contains("Coach "), "Apple has the one model: \(apple)")
     }
 
     // Without the directory part the step does nothing, so the line would say something untrue.

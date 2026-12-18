@@ -131,3 +131,16 @@ extension ModelJob {
     /// What VoiceOver reads for the row's help button.
     public var helpLabel: String { "About the \(title) model" }
 }
+
+extension ModelJob {
+    /// One line for `app_status`: the model each kind of work runs now, by id. A row that waits for a choice says
+    /// "not chosen", and Small jobs with no model says "automatic" (each step has its own). A saved model of another
+    /// provider is never named, as it is never sent.
+    public static func status(provider: AIProvider, choices: ModelChoices, cache: LatestModelCache = .shared) -> String {
+        "Models: " + rows(for: provider).map { job in
+            let id = job.shown(provider: provider, choices: choices, cache: cache)
+            let small = job == .small && job.choice(provider: provider, choices: choices, cache: cache).isEmpty
+            return "\(job.title) \(id ?? (small ? "automatic" : "not chosen"))"
+        }.joined(separator: ", ")
+    }
+}

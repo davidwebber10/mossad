@@ -9,7 +9,8 @@ public struct ToolSettings: Sendable, Equatable {
     public var notDuplicates = ""
     public var version: String?
     public var aiProvider: AIProvider = .anthropic
-    public var aiModel = ""
+    /// The owner's model for each kind of work (Settings > AI > Models).
+    public var models = ModelChoices()
     public var transcriptionProvider: TranscriptionProvider = .assemblyai
     public var transcriptionModel = ""
     public var coach = false
@@ -39,7 +40,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.notDuplicates = d.string(forKey: "peopleNotDuplicates") ?? ""
         s.version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String
         s.aiProvider = d.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .anthropic
-        s.aiModel = d.string(forKey: "aiModel") ?? ""
+        s.models = .read(d)
         s.transcriptionProvider = d.string(forKey: "transcriptionProvider").flatMap(TranscriptionProvider.init(rawValue:)) ?? .assemblyai
         s.transcriptionModel = d.string(forKey: "transcriptionModel") ?? ""
         s.coach = d.bool(forKey: "coachEnabled")
