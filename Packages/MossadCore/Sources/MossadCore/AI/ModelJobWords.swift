@@ -130,6 +130,10 @@ extension ModelJob {
 
     /// What VoiceOver reads for the row's help button.
     public var helpLabel: String { "About the \(title) model" }
+    /// What VoiceOver says for the row's menu, and for the field where the model is typed (OpenRouter).
+    public var fieldLabel: String { "\(title) model" }
+    /// The button beside a typed model that lists the provider's models.
+    public var menuLabel: String { "Choose the \(title) model" }
 }
 
 extension ModelJob {

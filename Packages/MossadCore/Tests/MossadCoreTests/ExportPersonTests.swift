@@ -604,7 +604,7 @@ final class ExportPersonTests: XCTestCase {
         let d = try document(tools(personas: false).exportPersonProfile("id-sam", extras: Self.fullExtras))
         XCTAssertNil(try hero(d).archetype, "the archetype is the coach's read")
         XCTAssertEqual(try hero(d).powers, [])
-        XCTAssertEqual(Array(sections(d).prefix(5)), ["Pulse", "You and Sam", "Small talk", "Signature phrases", "By the numbers"])
+        XCTAssertEqual(Array(sections(d).prefix(4)), ["Pulse", "You and Sam", "Signature phrases", "By the numbers"], "small talk goes with the reads")
         let e = Self.fullExtras
         XCTAssertEqual(group("You and Sam", in: d), [.split(try XCTUnwrap(e.talk)), .tiles(e.tiles)], "the numbers, without the sentences from the habits")
         let text = d.allText

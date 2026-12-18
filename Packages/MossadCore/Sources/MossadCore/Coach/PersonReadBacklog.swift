@@ -9,7 +9,8 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
         case written
         /// Fewer than 2 sections passed, or the pack could not hold a pattern: asked again after 3 more calls.
         case tooFew
-        /// The request failed: tried again after a day.
+        /// The request failed: tried again after a day, and after `PersonReadBacklog.maxFailures` in a row only
+        /// after 3 more calls.
         case failed
     }
 
@@ -17,6 +18,9 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
         public var date: Date
         public var calls: Int
         public var result: Result
+        /// The requests of this person that failed one after the other. Nil for none, and in a file of before the
+        /// count, where a failed entry is one failure.
+        public var failures: Int?
     }
 
     public struct Approval: Codable, Equatable, Sendable {
@@ -98,6 +102,12 @@ public enum PersonReadBacklog {
     /// For the estimate, the reply of a person's request with the thinking of a model at high effort: an upper
     /// bound, so the owner's yes is not for less than the round costs. Measured replies were 6,000 to 15,000 tokens.
     public static let outputTokens = 16_000
+    /// For the test before a person's request in the first round: a reply of twice the estimate's length must fit
+    /// in what is left of the yes. The limit of a reply is `PersonReadWriter.outputLimit`.
+    public static let capOutputTokens = 32_000
+    /// A person whose request failed this many times one after the other waits for `moreCalls` calls, as after a
+    /// try that gave no read: nobody is asked for each day for ever.
+    public static let maxFailures = 3
     /// For the estimate, the characters of a request for one token: measured requests had about 2.7.
     public static let charactersPerToken = 2.6
 
@@ -107,18 +117,20 @@ public enum PersonReadBacklog {
         case again
     }
 
-    /// Whether a person's read is due. `brief`: the person's read of now, in any style.
-    public static func due(bar: PersonReadBar, brief: PersonBrief?, entry: PersonReadLedger.Entry?, now: Date) -> Due? {
+    /// Whether a person's read is due. `brief`: the person's read of now, in any style. `retryNow`: without the wait
+    /// after a failed request, for the question "does somebody of the first round still have no read".
+    public static func due(bar: PersonReadBar, brief: PersonBrief?, entry: PersonReadLedger.Entry?, now: Date, retryNow: Bool = false) -> Due? {
         guard bar.isMet else { return nil }
         let current = brief.flatMap { ($0.style ?? 1) >= PersonBrief.currentStyle && $0.shows(ofOwner: false) ? $0 : nil }
         // The last try counts when it is newer than the read: a try that gave no read waits for more calls too.
         let tried = entry.flatMap { e in current.map { e.date > $0.updated } ?? true ? e : nil }
         if let tried {
             switch tried.result {
-            case .failed:
-                guard now.timeIntervalSince(tried.date) >= retryHours * 3600 else { return nil }
+            case .failed where (tried.failures ?? 1) < maxFailures:
+                guard retryNow || now.timeIntervalSince(tried.date) >= retryHours * 3600 else { return nil }
                 return current == nil ? .first : .again
-            case .tooFew, .written:
+            // After `maxFailures` failures in a row the person waits for more calls, as after a try that gave no read.
+            case .tooFew, .written, .failed:
                 // A written try with no read of now: the read was taken away (a merge, a sync). Write it again.
                 if tried.result == .written, current == nil { return .first }
                 return bar.calls >= tried.calls + moreCalls ? (current == nil ? .first : .again) : nil
@@ -139,16 +151,23 @@ public enum PersonReadBacklog {
     }
 
     /// The people whose read is due: a first read before a new one, and the person with the most calls first.
-    public static func due(context: PersonReadEvidence.Context, profile: CoachProfile, ledger: PersonReadLedger, now: Date) -> [Candidate] {
+    public static func due(context: PersonReadEvidence.Context, profile: CoachProfile, ledger: PersonReadLedger, now: Date, retryNow: Bool = false) -> [Candidate] {
         let saved = context.saved
         return context.people.compactMap { id -> Candidate? in
             guard let name = saved.name(of: id) else { return nil }
             let bar = context.bar(of: id)
-            guard let due = due(bar: bar, brief: profile.note(on: name, people: saved)?.value.brief, entry: ledger.people[id], now: now) else { return nil }
+            guard let due = due(bar: bar, brief: profile.note(on: name, people: saved)?.value.brief, entry: ledger.people[id], now: now, retryNow: retryNow) else { return nil }
             return Candidate(person: id, name: name, bar: bar, due: due)
         }.sorted { a, b in
             (a.due == .first ? 0 : 1, -a.bar.calls, a.person) < (b.due == .first ? 0 : 1, -b.bar.calls, b.person)
         }
+    }
+
+    /// The people whose request failed and who wait for their next try with no read of now. While there is one,
+    /// the first round is not done: its yes and its cap are theirs too.
+    public static func retrying(context: PersonReadEvidence.Context, profile: CoachProfile, ledger: PersonReadLedger, now: Date) -> Int {
+        let waits = Set(due(context: context, profile: profile, ledger: ledger, now: now).map(\.person))
+        return due(context: context, profile: profile, ledger: ledger, now: now, retryNow: true).filter { $0.due == .first && !waits.contains($0.person) }.count
     }
 
     // MARK: The estimate
@@ -164,6 +183,16 @@ public enum PersonReadBacklog {
         /// A model on this Mac or on the owner's own server.
         public var free: Bool
         public var model: String
+        /// What the test before a request asks for over the estimate of that request (`capOutputTokens`): of the
+        /// person with the largest. The yes gives at least the estimate and this, so a round of one person can start.
+        public var headroom = 0.0
+        /// The people of the round whose request failed and who are not due again yet.
+        public var retrying = 0
+
+        /// What the row of Settings > Coach offers for this estimate, and what its yes is checked against.
+        public var offer: YesOffer {
+            YesOffer(model: model, count: people, dollars: free || !priceKnown ? nil : PersonReadBacklog.yesGives(estimate: dollars, headroom: headroom), free: free)
+        }
     }
 
     /// The dollars of a request's tokens for the coach's model, and whether the price is known.
@@ -171,7 +200,7 @@ public enum PersonReadBacklog {
         let cost: @Sendable (Int, Int) -> Double = { input, output in
             Pricing.cost(UsageEvent(date: Date(), callID: nil, service: service, purpose: .coach, model: model, inputTokens: input, outputTokens: output))
         }
-        return (service == .local || cost(1_000_000, 0) > 0, cost)
+        return (Pricing.knowsPrice(service: service, model: model), cost)
     }
 
     /// The tokens of one person's request, from the pack as it would be sent.
@@ -190,8 +219,13 @@ public enum PersonReadBacklog {
             requests.append(tokens(e))
         }
         return Estimate(people: requests.count, inputTokens: requests.reduce(0) { $0 + $1.input }, outputTokens: requests.reduce(0) { $0 + $1.output },
-                        dollars: dollars(of: requests, price: price.cost), priceKnown: price.known, free: service == .local, model: model)
+                        dollars: dollars(of: requests, price: price.cost), priceKnown: price.known, free: service == .local, model: model,
+                        headroom: requests.map { capCost(input: $0.input, price: price.cost) - price.cost($0.input, $0.output) }.max() ?? 0)
     }
+
+    /// What the test before a person's request in the first round asks room for: the request with a reply of
+    /// `capOutputTokens`.
+    static func capCost(input: Int, price: (Int, Int) -> Double) -> Double { price(input, capOutputTokens) }
 
     /// The dollars of several requests. Each is priced by itself: a model can price a request by the length of its
     /// own prompt (Haiku 5.5), so the tokens of all requests are never priced as one long prompt.
@@ -206,6 +240,8 @@ public enum PersonReadBacklog {
         case free(people: Int, model: String)
         case unknownPrice(people: Int, model: String)
         case capReached(people: Int, spent: Double, cap: Double)
+        /// The round has its yes, and people whose request failed still have no read.
+        case retry(people: Int)
 
         /// The line for Settings > Coach.
         public var text: String {
@@ -220,6 +256,8 @@ public enum PersonReadBacklog {
             case .capReached(let people, let spent, let cap):
                 String(format: "%@ still wait%@ for a read: $%.2f of the $%.2f you agreed to is spent.", people == 1 ? "1 person" : "\(people) people",
                        people == 1 ? "s" : "", spent, cap)
+            case .retry(let people):
+                "\(people == 1 ? "1 person still waits" : "\(people) people still wait") for a read: a request failed. The coach tries again within a day."
             }
         }
     }
@@ -232,14 +270,23 @@ public enum PersonReadBacklog {
         case wait(Wait)
     }
 
-    /// What one yes gives: the estimate and a quarter, 25 cents at least.
-    public static func yesGives(estimate: Double) -> Double { max(0.25, (estimate * 1.25 * 100).rounded(.up) / 100) }
+    /// What one yes gives: the estimate and a quarter, 25 cents at least, and never less than the estimate with the
+    /// `headroom` of the test before a request (`Estimate.headroom`): a yes whose cap stops its own first person
+    /// would be a button that does nothing.
+    public static func yesGives(estimate: Double, headroom: Double = 0) -> Double {
+        // To the next cent, from hundredths of a cent, so the noise of a sum never adds a cent.
+        let most = (max(estimate * 1.25, estimate + headroom) * 10_000).rounded() / 100
+        return max(0.25, most.rounded(.up) / 100)
+    }
 
     /// What to do about the first round. It never starts by itself: also a free model waits for the yes, since
     /// the read changes what the person's page shows.
     public static func decide(ledger: PersonReadLedger, estimate: Estimate, now: Date) -> Decision {
         if ledger.firstRoundDone { return .write(dollars: nil, people: nil) }
-        guard estimate.people > 0 else { return .done }
+        guard estimate.people > 0 else {
+            // People whose request failed still have no read: the round is not done, and the row says so.
+            return estimate.retrying > 0 && ledger.approval != nil ? .wait(.retry(people: estimate.retrying)) : .done
+        }
         let yes = ledger.approval.flatMap { $0.model == estimate.model && now.timeIntervalSince($0.date) < approvalDays * 86_400 ? $0 : nil }
         guard let yes else {
             if estimate.free { return .wait(.free(people: estimate.people, model: estimate.model)) }
@@ -260,7 +307,7 @@ public enum PersonReadBacklog {
     public static func approved(_ ledger: PersonReadLedger, estimate: Estimate, now: Date) -> PersonReadLedger {
         var out = ledger
         out.approval = estimate.priceKnown || estimate.free
-            ? PersonReadLedger.Approval(date: now, model: estimate.model, cap: out.spent + yesGives(estimate: estimate.dollars), people: nil)
+            ? PersonReadLedger.Approval(date: now, model: estimate.model, cap: out.spent + yesGives(estimate: estimate.dollars, headroom: estimate.headroom), people: nil)
             : PersonReadLedger.Approval(date: now, model: estimate.model, cap: nil, people: estimate.people)
         return out
     }
@@ -280,13 +327,14 @@ public enum PersonReadBacklog {
         public var text: String { "The coach is writing the reads: \(done) of \(of) \(of == 1 ? "person" : "people") done." }
     }
 
-    /// Nil before the owner's yes and after the round. `candidates`: the people due now.
-    public static func progress(candidates: [Candidate], ledger: PersonReadLedger) -> Progress? {
+    /// Nil before the owner's yes and after the round. `candidates`: the people due now. `retrying`: the people
+    /// whose request failed and who wait for their next try (`retrying(context:)`): they are not done.
+    public static func progress(candidates: [Candidate], ledger: PersonReadLedger, retrying: Int = 0) -> Progress? {
         guard !ledger.firstRoundDone, ledger.approval != nil else { return nil }
         let waiting = Set(candidates.filter { $0.due == .first }.map(\.person))
         let all = waiting.union(ledger.people.keys)
         guard !all.isEmpty else { return nil }
-        return Progress(done: all.count - waiting.count, of: all.count)
+        return Progress(done: max(0, all.count - waiting.count - retrying), of: all.count)
     }
 
     // MARK: The cap of the rewrites
@@ -334,11 +382,13 @@ public enum PersonReadBacklog {
         let profile = CoachProfile.peek(in: paths.coach)
         let ledger = PersonReadLedger.load(from: paths.coach)
         let candidates = due(context: context, profile: profile, ledger: ledger, now: now)
-        let estimate = estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now)
-        return (estimate, decide(ledger: ledger, estimate: estimate, now: now), progress(candidates: candidates, ledger: ledger))
+        var estimate = estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now)
+        estimate.retrying = retrying(context: context, profile: profile, ledger: ledger, now: now)
+        return (estimate, decide(ledger: ledger, estimate: estimate, now: now), progress(candidates: candidates, ledger: ledger, retrying: estimate.retrying))
     }
 
-    /// The owner's yes in Settings > Coach: for this model, with the cap of its estimate.
+    /// A yes for the estimate of now, whatever a row showed. The app's yes is `PeopleSteps.approveReads`, which
+    /// checks it against the row.
     public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, now: Date = Date()) {
         let estimate = state(paths: paths, owner: owner, model: model, service: service, now: now).estimate
         approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)

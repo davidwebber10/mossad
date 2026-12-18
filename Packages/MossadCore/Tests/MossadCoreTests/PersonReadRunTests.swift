@@ -357,7 +357,7 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(model.requests.count, 2)
         XCTAssertEqual(usage.all().map(\.outputTokens), [64_000, 64_000], "the owner paid for both tries")
         let ledger = PersonReadLedger.load(from: paths.coach)
-        XCTAssertEqual(ledger.people.values.first, PersonReadLedger.Entry(date: now, calls: 6, result: .failed))
+        XCTAssertEqual(ledger.people.values.first, PersonReadLedger.Entry(date: now, calls: 6, result: .failed, failures: 1))
         XCTAssertEqual(PersonReadBacklog.retryHours, 20)
         out = await run(model)
         XCTAssertEqual(out.tried, 0, "not again in the same day")

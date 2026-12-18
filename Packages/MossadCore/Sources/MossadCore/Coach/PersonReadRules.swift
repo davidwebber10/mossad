@@ -155,8 +155,22 @@ public enum PersonReadRules {
         return ids(source.cites).compactMap { table[$0] }
     }
 
-    /// The name of another person in a text: the whole name in any case, or one word of it with its capital inside a
-    /// sentence, when it is no common word. The first word of a sentence has a capital anyway and is not read.
+    /// Words that are a name and also an ordinary word that a sentence can start with ("Will P1 agree?", "Mark the
+    /// date."). The first word of a sentence has a capital anyway, so there such a word is read as the word. The cost:
+    /// a sentence that starts with one of these as a person's name alone is not found.
+    static let sentenceStartWords: Set<String> = [
+        // Short names that are the small words of a sentence.
+        "an", "so", "do", "to", "he", "my", "in", "on", "no", "go", "oh", "can", "man", "son", "sun",
+        "will", "mark", "may", "grant", "bill", "art", "chase", "rich", "dawn", "hope", "faith", "joy", "frank", "sue", "rob", "pat", "drew",
+        "skip", "wade", "read", "park", "field", "rush", "pace", "hand", "lay", "win", "head", "back", "deal", "lock", "march",
+        "long", "short", "small", "little", "young", "best", "good", "still", "just", "even", "sharp", "strong", "wise", "swift", "bright", "major",
+        "low", "light", "close", "black", "white", "green", "gray", "more", "worth", "key",
+        "price", "case", "day", "weeks", "love", "grace", "chance", "summer", "april", "june", "august", "miles", "rose",
+    ]
+
+    /// The name of another person in a text: the whole name in any case, or one word of it with its capital, when it
+    /// is no common word. The first word of a sentence counts too, unless it is also an ordinary word that a sentence
+    /// can start with (`sentenceStartWords`).
     static func otherPerson(in text: String, evidence e: PersonReadEvidence) -> String? {
         let plain = text.replacingOccurrences(of: "\u{2019}", with: "'")
         for name in e.names.sorted() where name.contains(" ") {
@@ -167,9 +181,10 @@ public enum PersonReadRules {
         var start = true, word = ""
         func found() -> String? {
             defer { word = "" }
-            guard let head = word.first, head.isUppercase, !start else { return nil }
+            guard let head = word.first, head.isUppercase else { return nil }
             let key = word.lowercased().replacingOccurrences(of: "'s", with: "")
-            return parts.contains(key) && !PersonaWords.common.contains(key) ? word : nil
+            guard parts.contains(key), !PersonaWords.common.contains(key) else { return nil }
+            return start && sentenceStartWords.contains(key) ? nil : word
         }
         for ch in plain + " " {
             if ch.isLetter || ch.isNumber || ((ch == "'" || ch == "-") && !word.isEmpty) {

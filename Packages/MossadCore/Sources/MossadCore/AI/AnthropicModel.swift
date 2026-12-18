@@ -41,6 +41,16 @@ public struct AnthropicModel: LanguageModel {
         return reply
     }
 
+    /// The usage of a streamed reply, as far as the stream got. Nothing when it holds no token.
+    private func record(streamed reply: [String: Any], purpose: UsageEvent.Purpose) {
+        guard let u = reply["usage"] as? [String: Any] else { return }
+        let keys = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+        guard keys.contains(where: { (u[$0] as? Int ?? 0) > 0 }) else { return }
+        usage?.record(service: .claude, purpose: purpose, model: reply["model"] as? String ?? model,
+                      inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int,
+                      cacheReadTokens: u["cache_read_input_tokens"] as? Int, cacheWriteTokens: u["cache_creation_input_tokens"] as? Int)
+    }
+
     /// The same request as `send`, streamed: `onText` gets the reply's text so far after each piece.
     private func sendStreaming(_ body: [String: Any], maxTokens: Int = replyTokens, purpose: UsageEvent.Purpose,
                                onText: @Sendable (String) -> Void) async throws -> [String: Any] {
@@ -66,15 +76,18 @@ public struct AnthropicModel: LanguageModel {
             throw SummaryError.http(status, data.snippet)
         }
         var stream = AnthropicStream()
-        for try await line in bytes.lines {
-            if let text = try stream.feed(line: line) { onText(text) }
+        do {
+            for try await line in bytes.lines {
+                if let text = try stream.feed(line: line) { onText(text) }
+            }
+        } catch {
+            // An error event, a lost connection, or a stop: the provider bills what it read and wrote before it, so
+            // the log gets what the stream holds so far, and a cap that reads the log sees it.
+            record(streamed: stream.reply, purpose: purpose)
+            throw error
         }
         let reply = stream.reply
-        if let u = reply["usage"] as? [String: Any] {
-            usage?.record(service: .claude, purpose: purpose, model: reply["model"] as? String ?? model,
-                          inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int,
-                          cacheReadTokens: u["cache_read_input_tokens"] as? Int, cacheWriteTokens: u["cache_creation_input_tokens"] as? Int)
-        }
+        record(streamed: reply, purpose: purpose)
         // A stream cut before its end has no stop reason: its text is not a whole answer.
         guard let stop = reply["stop_reason"] as? String else { throw SummaryError.cutOff }
         if stop == "refusal" { throw SummaryError.refused }
@@ -187,11 +200,18 @@ public struct AnthropicModel: LanguageModel {
 /// Builds one Messages API reply from its server-sent events, in the shape of a reply that was not streamed, so the
 /// tool loop reads both the same way.
 struct AnthropicStream {
+    /// For a stream that ended before the provider's own count of the output: the characters of the reply and its
+    /// thinking for one token. On the low side, so a spend is not counted as less than it was.
+    static let charactersPerToken = 3.0
+
     private var blocks: [Int: [String: Any]] = [:]
     private var partialJSON: [Int: String] = [:]
     private var stopReason: String?
     private var model: String?
     private var usage: [String: Any] = [:]
+    /// The characters that arrived so far, and whether the provider's own count of the output did (the last event).
+    private var written = 0
+    private var outputCounted = false
 
     /// Reads one line of the stream. Returns the reply's text so far when the line added text.
     mutating func feed(line: String) throws -> String? {
@@ -210,11 +230,14 @@ struct AnthropicStream {
             let delta = event["delta"] as? [String: Any] ?? [:]
             switch delta["type"] as? String {
             case "text_delta":
+                written += (delta["text"] as? String ?? "").count
                 blocks[index, default: ["type": "text"]]["text"] = (blocks[index]?["text"] as? String ?? "") + (delta["text"] as? String ?? "")
                 return text
             case "input_json_delta":
+                written += (delta["partial_json"] as? String ?? "").count
                 partialJSON[index, default: ""] += delta["partial_json"] as? String ?? ""
             case "thinking_delta":
+                written += (delta["thinking"] as? String ?? "").count
                 blocks[index, default: ["type": "thinking"]]["thinking"] = (blocks[index]?["thinking"] as? String ?? "") + (delta["thinking"] as? String ?? "")
             case "signature_delta":
                 blocks[index]?["signature"] = delta["signature"]
@@ -229,6 +252,7 @@ struct AnthropicStream {
         case "message_delta":
             if let reason = (event["delta"] as? [String: Any])?["stop_reason"] as? String { stopReason = reason }
             usage.merge(event["usage"] as? [String: Any] ?? [:]) { $1 }
+            if (event["usage"] as? [String: Any])?["output_tokens"] is Int { outputCounted = true }
         case "error":
             let error = event["error"] as? [String: Any]
             throw SummaryError.http(error?["type"] as? String == "overloaded_error" ? 529 : 500, error?["message"] as? String ?? "Stream error")
@@ -244,6 +268,12 @@ struct AnthropicStream {
     }
 
     var reply: [String: Any] {
+        var usage = usage
+        // The first event's count of the output is a token or two. A stream that ended before the last event gets
+        // the count of what arrived.
+        if !outputCounted, written > 0 {
+            usage["output_tokens"] = max(usage["output_tokens"] as? Int ?? 0, Int((Double(written) / Self.charactersPerToken).rounded(.up)))
+        }
         var out: [String: Any] = ["content": content, "usage": usage]
         if let stopReason { out["stop_reason"] = stopReason }
         if let model { out["model"] = model }

@@ -51,6 +51,19 @@ public enum Pricing {
         return claudePrice(e.model) ?? defaultClaude
     }
 
+    /// Whether the price of a model's tokens is known here, for an estimate or a cap in dollars: a model on this
+    /// Mac or on the owner's server costs nothing, and a cloud model needs its own row. A Claude id with no row
+    /// still gets the default model's price in the usage log (`claudePrice(for:)`), which is a guess: no yes and
+    /// no cap may stand on it.
+    public static func knowsPrice(service: UsageEvent.Service, model: String) -> Bool {
+        switch service {
+        case .local: true
+        case .claude: claudePrice(model) != nil
+        case .openai: openAI.contains { model.hasPrefix($0.prefix) }
+        case .openrouter, .assemblyai, .deepgram, .elevenlabs: false
+        }
+    }
+
     /// Per audio hour.
     static let batchModels: [String: Double] = ["universal-3-5-pro": 0.21, "universal-2": 0.15, AssemblyAIModel.stt37: 0.21]
     static let defaultBatchModel = "universal-3-5-pro"

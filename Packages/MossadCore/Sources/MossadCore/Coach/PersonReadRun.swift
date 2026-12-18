@@ -107,14 +107,45 @@ public enum PersonReadRun {
         /// The line for Settings > Coach while the first round waits, and what a yes would give.
         public var note: String?
         public var yesGives: Double?
-        /// Why the run ended early: "a call", "the coach is off", "the cap", "the cap of the rewrites", "an error".
+        /// What the row offers, for the check of the yes (`YesOffer.approves`).
+        public var offer: YesOffer?
+        /// Why the run ended early: "a call", "the coach is off", "the cap", "the cap of the rewrites", "an error",
+        /// "the people could not be read".
         public var stopped: String?
         /// How far the first round is. Nil when no round runs: before the yes, and after the round.
         public var progress: PersonReadBacklog.Progress?
+        /// The reads that came back and were not saved: the person went away or keeps no read since the request
+        /// went, or a meeting of the pack left.
+        public var notSaved = 0
+    }
+
+    /// What a person of the run's start is now, by the people as the disk has them at this moment.
+    enum Subject: Equatable {
+        case reads, noRead, gone, unknown
+    }
+
+    /// `start` is the people of the run's start, whose ids the run goes by. A person merged into another is gone:
+    /// the one who took them in gets the read at the next run. A people store that does not read now says nothing
+    /// about anybody: unknown is not false.
+    static func subject(_ person: String, start: CoachPeople, now: CoachPeople) -> Subject {
+        // A Mac with no people store goes by names, as before.
+        if start.isEmpty { return .reads }
+        if now.isEmpty { return .unknown }
+        guard now.canonical(person) == person, now.name(of: person) != nil else { return .gone }
+        return now.notProfiled.contains(person) ? .noRead : .reads
+    }
+
+    /// Whether a meeting is still this profile's, as the disk says now: not in a Delete, written, and not marked for
+    /// another profile. The small talk runner's rule.
+    static func isHere(_ id: String, paths: Paths) -> Bool {
+        guard !DeleteLedger.ids(paths).contains(id), let r = try? CallRecord.load(from: paths.callDirectory(id)) else { return false }
+        return r.status == .written && r.moveTo == nil
     }
 
     /// Two people in a row whose request fails end the run: the provider does not answer, and the people left stay due.
     static let failuresInARow = 2
+    /// The room left of a yes is kept in hundredths of a cent, rounded down: a request that fits exactly still fits.
+    static let roomSlack = 0.000_1
 
     /// The one log line when the rewrites stop at their cap: counts only.
     static func capLine(due: Int, room: PersonReadBacklog.Room) -> String {
@@ -130,6 +161,10 @@ public enum PersonReadRun {
     /// its one writer of the coach's memory; nil saves to the folder here. `facts`: the app's rows of history.
     /// `isLive` and `isOn` are asked before each person: a call or the coach turned off ends the run, and the next
     /// run goes on with the next person. `progress` gets the first round's count at its start and after each person.
+    ///
+    /// A run can take many minutes, so it reads the people and the meetings again before each person and before each
+    /// save: a person who went away or keeps no read since the start is not asked, a meeting that left is not in
+    /// the pack, and a read that came back for such a person or from such a meeting is not saved.
     public static func run(llm: any LanguageModel, paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]? = nil,
                            perRun: Int = PersonReadBacklog.perRun, now: @escaping @Sendable () -> Date = Date.init,
                            spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
@@ -138,14 +173,16 @@ public enum PersonReadRun {
                            save: (@Sendable (_ name: String, _ brief: PersonBrief) async throws -> Void)? = nil) async -> Outcome {
         var out = Outcome()
         if await isLive() { out.stopped = "a call"; return out }
-        let context = PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: facts)
+        var context = PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: facts)
         var profile = CoachProfile.peek(in: paths.coach)
         var ledger = PersonReadLedger.load(from: paths.coach)
         let candidates = PersonReadBacklog.due(context: context, profile: profile, ledger: ledger, now: now())
-        let estimate = PersonReadBacklog.estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now())
+        var estimate = PersonReadBacklog.estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now())
+        estimate.retrying = PersonReadBacklog.retrying(context: context, profile: profile, ledger: ledger, now: now())
         out.estimate = estimate
         out.decision = PersonReadBacklog.decide(ledger: ledger, estimate: estimate, now: now())
-        out.yesGives = PersonReadBacklog.yesGives(estimate: estimate.dollars)
+        out.offer = estimate.offer
+        out.yesGives = estimate.offer.dollars
         if case .wait(let wait) = out.decision { out.note = wait.text }
 
         var firsts: Int?, dollars: Double?
@@ -156,8 +193,8 @@ public enum PersonReadRun {
         let price = PersonReadBacklog.price(service: service, model: model)
         let writer = PersonReadWriter(llm: llm)
         let phase = PersonaBudget.second(now())
-        var left = firsts ?? 0, firstTried = 0, rewrites = 0, failures = 0
-        let round = left > 0 ? PersonReadBacklog.progress(candidates: candidates, ledger: ledger) : nil
+        var left = firsts ?? 0, firstTried = 0, rewrites = 0, failures = 0, changed = false
+        let round = left > 0 ? PersonReadBacklog.progress(candidates: candidates, ledger: ledger, retrying: estimate.retrying) : nil
         out.progress = round
         if let round { await progress?(round) }
 
@@ -168,19 +205,37 @@ public enum PersonReadRun {
             if !isFirst, rewrites >= perRun { continue }
             if await isLive() { out.stopped = "a call"; break }
             guard await isOn() else { out.stopped = "the coach is off"; break }
-            guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: profile) else { continue }
-            var entry = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls, result: .tooFew)
+            // The people as they are now: "Keep a read" may be off for this person since the start, or the person
+            // deleted or merged.
+            switch subject(candidate.person, start: context.saved, now: CoachPeople.read(paths: paths)) {
+            case .reads: break
+            case .noRead, .gone:
+                changed = true
+                continue
+            case .unknown:
+                out.stopped = "the people could not be read"
+            }
+            if out.stopped != nil { break }
+            // The meetings as they are now, and what the owner said since the start ("Not right", a confirmed fact).
+            let gone = Set(context.readCalls(of: candidate.person).filter { !isHere($0, paths: paths) })
+            if !gone.isEmpty { changed = true }
+            let memory = CoachProfile.peek(in: paths.coach)
+            guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: memory, gone: gone) else { continue }
+            var entry: PersonReadLedger.Entry? = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls - gone.count, result: .tooFew)
             let base = spent(phase)
             var sent = false
             if evidence.canStand {
                 let t = PersonReadBacklog.tokens(evidence)
                 let cost = price.cost(t.input, t.output)
+                // The room that a request must find in the cap of the yes: a reply can be twice the estimate's.
+                let full = PersonReadBacklog.capCost(input: t.input, price: price.cost)
                 if isFirst, let dollars {
-                    guard base + cost <= dollars else { out.stopped = "the cap"; break }
+                    guard base + full <= dollars + Self.roomSlack else { out.stopped = "the cap"; break }
                 }
+                // A read outside the first round has no yes of its own: the 30 days have their cap.
+                let room = isFirst ? PersonReadBacklog.Room.unlimited : PersonReadBacklog.rewriteRoom(ledger: ledger, priceKnown: price.known, free: service == .local, now: now())
                 if !isFirst {
-                    // A read outside the first round has no yes of its own: the 30 days have their cap. The people stay due.
-                    let room = PersonReadBacklog.rewriteRoom(ledger: ledger, priceKnown: price.known, free: service == .local, now: now())
+                    // The people stay due.
                     guard room.holds(cost) else {
                         let due = candidates[index...].filter { !($0.due == .first && !ledger.firstRoundDone) }.count
                         Log.info(capLine(due: due, room: room))
@@ -192,27 +247,50 @@ public enum PersonReadRun {
                 out.tried += 1
                 sent = true
                 do {
-                    let result = try await writer.read(evidence, now: now())
+                    // A reply that was cut off is paid for. One more request goes only when what this person cost
+                    // already and one more full request fit in the cap; else the person is failed for now.
+                    let cap = dollars
+                    let result = try await writer.read(evidence, now: now(), secondTry: {
+                        if isFirst { return cap.map { spent(phase) + full <= $0 + Self.roomSlack } ?? true }
+                        return room.holds(max(0, spent(phase) - base) + full)
+                    })
                     out.requests += result.requests
                     failures = 0
                     // Counts and kinds only, never a name or a word of a point.
                     Log.info("Person read: \(result.logLine)")
                     if let brief = result.brief {
-                        if let save {
-                            try await save(candidate.name, brief)
+                        // The request took a while. A read of a person who went away or keeps no read now, or one
+                        // written from a meeting that left meanwhile, is not saved: nothing of it is noted, so the
+                        // person is due again when they are a subject, with the meetings that are here.
+                        let after = CoachPeople.read(paths: paths)
+                        let still = subject(candidate.person, start: context.saved, now: after)
+                        let lost = evidence.conversations.filter { !isHere($0.call.id, paths: paths) }.count
+                        if still != .reads || lost > 0 {
+                            // Counts and kinds only.
+                            Log.info("Person read: 1 read not saved, \(still == .reads ? "\(lost) of its meetings left" : still == .noRead ? "the person keeps no read now" : still == .gone ? "the person is gone" : "the people could not be read")")
+                            out.notSaved += 1
+                            changed = true
+                            entry = nil
+                            if still == .unknown { out.stopped = "the people could not be read" }
                         } else {
-                            var fresh = try CoachProfile.load(from: paths.coach)
-                            fresh.setBrief(brief, for: candidate.name, people: context.saved)
-                            try fresh.save(to: paths.coach)
+                            // The person's name of now: a rename during the request must not make a second note.
+                            let name = after.name(of: candidate.person) ?? candidate.name
+                            if let save {
+                                try await save(name, brief)
+                            } else {
+                                var fresh = try CoachProfile.load(from: paths.coach)
+                                fresh.setBrief(brief, for: name, people: after.isEmpty ? context.saved : after)
+                                try fresh.save(to: paths.coach)
+                            }
+                            // The count of who still waits for a first read, at the end of the run, reads this copy.
+                            profile.setBrief(brief, for: candidate.name, people: context.saved)
+                            entry?.result = .written
+                            out.written += 1
                         }
-                        // The count of who still waits for a first read, at the end of the run, reads this copy.
-                        profile.setBrief(brief, for: candidate.name, people: context.saved)
-                        entry.result = .written
-                        out.written += 1
                     }
                 } catch {
                     Log.error("A person's read failed: \(error)")
-                    entry.result = .failed
+                    entry?.result = .failed
                     out.failed += 1
                     failures += 1
                     if failures >= failuresInARow { out.stopped = "an error" }
@@ -224,7 +302,11 @@ public enum PersonReadRun {
             }
             // Read again before the save: a yes in Settings during a request must not be lost.
             ledger = PersonReadLedger.load(from: paths.coach)
-            ledger.people[candidate.person] = entry
+            if entry?.result == .failed {
+                let before = ledger.people[candidate.person]
+                entry?.failures = (before?.result == .failed ? before?.failures ?? 1 : 0) + 1
+            }
+            if let entry { ledger.people[candidate.person] = entry }
             if isFirst {
                 ledger.spent += max(0, spent(phase) - base)
                 if let people = ledger.approval?.people { ledger.approval?.people = max(0, people - 1) }
@@ -241,21 +323,40 @@ public enum PersonReadRun {
             if out.stopped != nil { break }
         }
 
-        // The first round ends when it had its yes and nobody waits for a first read any more.
+        // The first round ends when it had its yes and nobody waits for a first read any more: also nobody whose
+        // request failed, who is tried again inside the round, with its yes and its cap.
+        ledger = PersonReadLedger.load(from: paths.coach)
+        // Who waits is counted from the people and the meetings of now, when the run saw a change of them.
+        if changed, out.stopped != "the people could not be read" {
+            context = PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: facts)
+        }
         if !ledger.firstRoundDone, ledger.approval != nil {
             let waiting = PersonReadBacklog.due(context: context, profile: profile, ledger: ledger, now: now()).filter { $0.due == .first }
-            if waiting.isEmpty {
-                ledger = PersonReadLedger.load(from: paths.coach)
+            let failed = PersonReadBacklog.retrying(context: context, profile: profile, ledger: ledger, now: now())
+            if waiting.isEmpty, failed == 0 {
                 ledger.firstRoundDone = true
                 ledger.save(to: paths.coach)
                 out.decision = .done
                 out.note = nil
+            } else {
+                // The row of Settings for the people who still wait, priced for them alone: the cap, a count of
+                // people that is used up, or a request that failed.
+                var rest = PersonReadBacklog.estimate(candidates: waiting, context: context, profile: profile, model: model, service: service, now: now())
+                rest.retrying = failed
+                var next = PersonReadBacklog.decide(ledger: ledger, estimate: rest, now: now())
+                if out.stopped == "the cap", let cap = ledger.approval?.cap {
+                    next = .wait(.capReached(people: rest.people, spent: ledger.spent, cap: cap))
+                } else if case .write = next, failed > 0 {
+                    next = .wait(.retry(people: rest.people + failed))
+                }
+                if case .wait(let wait) = next {
+                    out.decision = next
+                    out.note = wait.text
+                    out.estimate = rest
+                    out.offer = rest.offer
+                    out.yesGives = rest.offer.dollars
+                }
             }
-        }
-        if out.stopped == "the cap", let cap = ledger.approval?.cap {
-            let wait = PersonReadBacklog.Wait.capReached(people: max(0, estimate.people - firstTried), spent: ledger.spent, cap: cap)
-            out.decision = .wait(wait)
-            out.note = wait.text
         }
         return out
     }

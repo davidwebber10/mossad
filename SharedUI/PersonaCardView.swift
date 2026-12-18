@@ -132,6 +132,8 @@ struct PersonaTraitsView: View {
 
 /// The closed row while the owner shares the screen or records a call with the person. One click opens it.
 struct PersonaCoverRow: View {
+    /// What is closed: the coach's read, or on a person's page with no part of the coach's, the signature phrases.
+    var what = "The coach’s read"
     var why = "hidden while you share or record a call with them"
     let open: () -> Void
 
@@ -139,7 +141,7 @@ struct PersonaCoverRow: View {
         Button(action: open) {
             HStack(spacing: Space.s) {
                 Image(systemName: "eye.slash").foregroundStyle(Palette.tertiary)
-                Text("The coach’s read (\(why))").foregroundStyle(Palette.secondary)
+                Text("\(what) (\(why))").foregroundStyle(Palette.secondary)
                 Spacer(minLength: 8)
                 Text("Show").foregroundStyle(Palette.accent)
             }
@@ -150,6 +152,6 @@ struct PersonaCoverRow: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: Rhythm.measure, alignment: .leading)
-        .accessibilityLabel("The coach’s read is hidden. Show it")
+        .accessibilityLabel(what == "Signature phrases" ? "The signature phrases are hidden. Show them" : "\(what) is hidden. Show it")
     }
 }

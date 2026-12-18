@@ -58,6 +58,97 @@ final class PersonPageLeavesTests: XCTestCase {
         }
     }
 
+    // MARK: The reads of people off
+
+    func testWithTheReadsOffNoReadOfAnotherPersonLeavesOrShows() throws {
+        var memory = try CoachProfile.load(from: world.paths.coach)
+        memory.readRejections = [ReadRejection(text: "Sam REJECTED LINE", person: "id-sam", name: "Sam Carter", date: PersonPageWorld.now)]
+        let saved = CoachPeople(people: world.people)
+        let sam = "Sam trusts a claim only after she sees", mine = "Avery works best from a short written plan."
+
+        // With the reads on, the view is the one of before.
+        XCTAssertEqual(memory.withoutCoachData(on: saved, owner: PersonPageWorld.owner, reads: true), memory.withoutCoachData(on: saved, owner: PersonPageWorld.owner))
+        XCTAssertTrue(words(.profile(memory, people: world.people, owner: PersonPageWorld.owner, reads: true)).contains(sam))
+
+        // What the sync sends, with and without the owner's name.
+        for sent in [SharedPayload.profile(memory, people: world.people, reads: false), .profile(memory, people: world.people, owner: PersonPageWorld.owner, reads: false)] {
+            XCTAssertFalse(words(sent).contains(sam), "no read of another person leaves the Mac")
+            XCTAssertFalse(words(sent).contains("OLDER READ"))
+            XCTAssertFalse(words(sent).contains("REJECTED LINE"), "a sentence of a read that the owner called not right is a part of the read")
+            XCTAssertTrue(words(sent).contains(mine), "the owner's own read stays what it is")
+        }
+
+        // What the app's pages read.
+        let view = memory.withoutCoachData(on: saved, owner: PersonPageWorld.owner, reads: false)
+        XCTAssertNil(view.people["Sam Carter"]?.brief)
+        XCTAssertNil(view.people["Ana Ruiz"]?.brief)
+        XCTAssertNotNil(view.people["Sam Carter"], "the note and its calls stay")
+        XCTAssertEqual(view.people[PersonPageWorld.owner]?.brief?.headline, mine)
+        XCTAssertNil(view.readRejections)
+        XCTAssertEqual(view.facts, memory.withoutCoachData(on: saved, owner: PersonPageWorld.owner).facts, "only the reads go")
+
+        // The prep page: its input, and its maker with the memory as the app holds it.
+        XCTAssertNotNil(PrepCoach(people: ["Sam Carter"], profile: memory, saved: saved).people.first?.brief, "with the reads on it shows")
+        XCTAssertNil(PrepCoach(people: ["Ana Ruiz", "Sam Carter"], profile: view, saved: saved).people.first { $0.name == "Sam Carter" }?.brief)
+        let start = PersonPageWorld.now.addingTimeInterval(3600)
+        let meeting = UpcomingMeeting(title: "Review", start: start, end: start.addingTimeInterval(1800), attendees: ["Ana Ruiz", "Sam Carter"], platform: .meet,
+                                      link: URL(string: "https://meet.google.com/abc-defg-hij"))
+        let page = MeetingPrep(meeting: meeting, owner: PersonPageWorld.owner, records: world.records, facts: nil, commitments: nil,
+                               people: world.tools().fullDirectory, now: PersonPageWorld.now, memory: view, saved: saved)
+        XCTAssertTrue(page.coach.people.allSatisfy { $0.brief == nil })
+
+        // Off hides and stops sending: the memory keeps it all.
+        XCTAssertNotNil(memory.people["Sam Carter"]?.brief)
+        XCTAssertEqual(memory.readRejections?.count, 1)
+        XCTAssertEqual(try CoachProfile.load(from: world.paths.coach).people["Sam Carter"]?.brief?.style, PersonBrief.currentStyle)
+    }
+
+    func testWithNoOwnerKnownAReadWithNoPersonMayBeTheOwnersAndStays() {
+        // Unknown is not false: no people store and no name in Settings.
+        var memory = CoachProfile()
+        memory.people["Avery Webb"] = CoachPerson(note: "", calls: 3, lastSeen: PersonPageWorld.now)
+        memory.people["Avery Webb"]?.brief = PersonBrief(headline: "Avery opens with the path.", sections: [], calls: 3, updated: PersonPageWorld.now, style: 2)
+        XCTAssertNotNil(memory.withoutCoachData(on: .none, reads: false).people["Avery Webb"]?.brief)
+        XCTAssertNil(memory.withoutCoachData(on: .none, owner: "Lee Park", reads: false).people["Avery Webb"]?.brief, "the owner is known, and it is not them")
+    }
+
+    func testTheSyncPassOfAProfileWithTheReadsOffSendsNoReadOfAnotherPerson() async throws {
+        func sent(reads: Bool) async throws -> CoachProfile {
+            let store = MemoryStore()
+            var inputs = SyncPass.Inputs(main: CloudSync(paths: world.paths, store: store), mirror: nil, serverIsMain: false, place: "iCloud", connection: nil,
+                                         owner: PersonPageWorld.owner, personasInMCP: false, personas: nil, calling: false, callStarted: { false },
+                                         keptDigest: nil, makeDigest: nil)
+            inputs.reads = reads
+            try? FileManager.default.removeItem(at: world.paths.sync)
+            try world.paths.ensureDirectories()
+            let result = await SyncPass.run(inputs)
+            XCTAssertNil(result.failure)
+            let data = await store.entries.values.first { $0.record.type == CloudSync.profileType }?.data["data"]
+            return try JSONDecoder.callRecord.decode(CoachProfile.self, from: try XCTUnwrap(data))
+        }
+        let on = try await sent(reads: true), off = try await sent(reads: false)
+        XCTAssertEqual(on.people["Sam Carter"]?.brief?.style, PersonBrief.currentStyle)
+        XCTAssertNil(off.people["Sam Carter"]?.brief)
+        XCTAssertNotNil(off.people[PersonPageWorld.owner]?.brief)
+    }
+
+    func testAWorkerSendsWithTheReadsSwitchOfItsProfile() {
+        let stores = ServiceSettings.SyncStores(main: nil, mirror: nil, mainKey: nil, place: "iCloud", serverIsMain: false)
+        func inputs(_ reads: Bool) -> SyncPass.Inputs {
+            ProfileWorker.syncInputs(main: nil, mirror: nil, stores: stores, server: nil, owner: PersonPageWorld.owner, personasHere: true, reads: reads,
+                                     calling: false, callStarted: { false }, kept: nil, makeDigest: nil)
+        }
+        XCTAssertFalse(inputs(false).reads)
+        XCTAssertTrue(inputs(true).reads)
+        // The switch is the reads of people, with the coach on.
+        let d = UserDefaults(suiteName: "reads-switch-\(UUID().uuidString)")!
+        XCTAssertFalse(ServiceSettings.read(d, fullUserName: "Avery Webb").personasOn, "the coach is off by default")
+        d.set(true, forKey: "coachEnabled")
+        XCTAssertTrue(ServiceSettings.read(d, fullUserName: "Avery Webb").personasOn)
+        d.set(false, forKey: "personaEnabled")
+        XCTAssertFalse(ServiceSettings.read(d, fullUserName: "Avery Webb").personasOn)
+    }
+
     func testNothingOfTheNewPartsGoesToTheServerThePhoneOrTheDigest() throws {
         let tools = world.tools()
         let page = try XCTUnwrap(tools.personPage("id-sam"))

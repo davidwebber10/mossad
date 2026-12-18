@@ -182,6 +182,8 @@ public struct ServiceSettings: Equatable, Sendable {
     }
 
     /// The coach's reads of people go to other AI apps by the same switch as `--mcp`.
+    /// Whether the reads of people are on: the coach, and the reads.
+    public var personasOn: Bool { coachEnabled && personaEnabled }
     public var personasInMCP: Bool { MCPServer.showsPersonas(coachEnabled: coachEnabled, personaEnabled: personaEnabled, personaInMCP: personaInMCP) }
 }
 

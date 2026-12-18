@@ -23,7 +23,7 @@ public enum PersonaFill {
         let cost: @Sendable (Int, Int) -> Double = { input, output in
             Pricing.cost(UsageEvent(date: Date(), callID: nil, service: service, purpose: .persona, model: model, inputTokens: input, outputTokens: output))
         }
-        return (service == .local || cost(1_000_000, 0) > 0, cost)
+        return (Pricing.knowsPrice(service: service, model: model), cost)
     }
 
     /// `plan` names the model and its service with no key; `makeModel` makes it, with the usage log it writes to,

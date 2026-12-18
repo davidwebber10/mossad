@@ -50,6 +50,9 @@ public struct CoachPeople: Sendable {
     /// again points to nobody.
     public func knows(_ id: String) -> Bool { all[PersonID(rawValue: id)] != nil }
 
+    /// Whether an id is a live person now, or a record that a live person took in.
+    public func isLive(_ id: String) -> Bool { all[PersonID(rawValue: canonical(id))]?.isLive == true }
+
     /// The person an id stands for now: a merged record points to the one that took it in.
     public func canonical(_ id: String) -> String {
         var current = PersonID(rawValue: id)
@@ -324,9 +327,14 @@ extension CoachProfile {
     ///
     /// Also without a read of another person in an older style (`PersonBrief.shows`): it retold the calls, and no
     /// longer shows anywhere or leaves the Mac. `owner` is the name in Settings; the store's owner counts too.
-    public func withoutCoachData(on saved: CoachPeople, owner: String? = nil) -> CoachProfile {
+    ///
+    /// `reads`: whether the reads of people are on (the coach, and "Keep reads of people"). Off, no read of another
+    /// person is in the view, in any style, and no sentence of a read that the owner called not right: the prep page
+    /// and the iPhone show none, and none leaves the Mac. The owner's own read stays.
+    public func withoutCoachData(on saved: CoachPeople, owner: String? = nil, reads: Bool = true) -> CoachProfile {
         let off = saved.notProfiled
-        var p = withoutOlderReads(of: saved, owner: owner)
+        var p = withoutOlderReads(of: saved, owner: owner, any: !reads)
+        if !reads { p.readRejections = nil }
         guard !off.isEmpty else { return p }
         func isOff(_ id: String?) -> Bool { id.map { off.contains(saved.canonical($0)) } ?? false }
         // From `p`, not from the memory as it is: that one still has the older reads.
@@ -342,7 +350,8 @@ extension CoachProfile {
     /// The memory without each read of another person that is not in the style of now. The note and its calls stay.
     /// A note is another person's when it has a person id, or when the owner is known and the name is not theirs.
     /// With no owner known, a note with no id may be the owner's: it stays (unknown is not false).
-    public func withoutOlderReads(of saved: CoachPeople, owner: String? = nil) -> CoachProfile {
+    /// `any`: every read of another person goes, also one in the style of now.
+    public func withoutOlderReads(of saved: CoachPeople, owner: String? = nil, any: Bool = false) -> CoachProfile {
         let ownerKey = owner.map(PersonNames.key).flatMap { $0.isEmpty ? nil : $0 }
         func isOwner(_ name: String) -> Bool { saved.isOwner(name: name) || PersonNames.key(name) == ownerKey }
         let known = saved.knowsOwner || ownerKey != nil
@@ -351,7 +360,7 @@ extension CoachProfile {
             guard let brief = note.brief else { continue }
             let mine = isOwner(name) && saved.id(of: name) == nil
             let other = !mine && (note.person != nil || saved.id(of: name) != nil || known)
-            if other, !brief.shows(ofOwner: false) { p.people[name]?.brief = nil }
+            if other, any || !brief.shows(ofOwner: false) { p.people[name]?.brief = nil }
         }
         return p
     }

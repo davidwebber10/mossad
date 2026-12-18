@@ -15,6 +15,8 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var responseHeaders: ((Recorded) -> [String: String])?
     /// Where the answer came from, when not the request's own address (a redirect that a gateway made).
     nonisolated(unsafe) static var responseURL: ((Recorded) -> URL?)?
+    /// An answer whose connection breaks after its data arrived: the load ends with this error.
+    nonisolated(unsafe) static var failure: ((Recorded) -> (any Error)?)?
 
     static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -22,6 +24,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         requests = []
         responseHeaders = nil
         responseURL = nil
+        failure = nil
         return URLSession(configuration: config)
     }
 
@@ -46,7 +49,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(url: Self.responseURL?(recorded) ?? request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"].merging(Self.responseHeaders?(recorded) ?? [:]) { $1 })!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
-        client?.urlProtocolDidFinishLoading(self)
+        if let error = Self.failure?(recorded) {
+            // A moment later, as a connection breaks: the data that arrived is read first.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { [self] in client?.urlProtocol(self, didFailWithError: error) }
+        } else {
+            client?.urlProtocolDidFinishLoading(self)
+        }
     }
 
     override func stopLoading() {}

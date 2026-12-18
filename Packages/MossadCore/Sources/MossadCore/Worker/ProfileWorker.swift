@@ -483,7 +483,7 @@ public actor ProfileWorker {
             }
         }
         let stores = settings.syncStores(server: server, hasICloud: false)
-        let inputs = Self.syncInputs(main: main, mirror: mirror, stores: stores, server: server, owner: owner, personasHere: personasHere,
+        let inputs = Self.syncInputs(main: main, mirror: mirror, stores: stores, server: server, owner: owner, personasHere: personasHere, reads: settings.personasOn,
                                      calling: calling, callStarted: callRecords, kept: kept, makeDigest: makeDigest)
         let result = await SyncPass.run(inputs)
         if result.digestArrived {
@@ -577,12 +577,13 @@ public actor ProfileWorker {
     /// The sync pass of a worker: no personas for the phone (the window app sends them) and no phone notices (the
     /// window app tells them).
     static func syncInputs(main: CloudSync?, mirror: CloudSync?, stores: ServiceSettings.SyncStores, server: ServerConnection?,
-                           owner: String, personasHere: Bool, calling: Bool, callStarted: @escaping @Sendable () -> Bool,
+                           owner: String, personasHere: Bool, reads: Bool = true, calling: Bool, callStarted: @escaping @Sendable () -> Bool,
                            kept: [SharedPayload]?, makeDigest: (@Sendable () -> [SharedPayload]?)?) -> SyncPass.Inputs {
         var inputs = SyncPass.Inputs(main: main, mirror: mirror, serverIsMain: stores.serverIsMain, place: stores.place, connection: server,
                                      owner: owner, personasInMCP: personasHere, personas: nil, calling: calling, callStarted: callStarted,
                                      keptDigest: kept, makeDigest: makeDigest)
         inputs.tellsRecordings = false
+        inputs.reads = reads
         return inputs
     }
 

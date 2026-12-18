@@ -178,6 +178,18 @@ public struct SmallTalkStore: Sendable {
     }
 
     /// The ids with a file.
+    /// Removes each file of an id that is no live person: a person who was deleted, or an id that the people store
+    /// does not have. The file of a record that a live person took in stays. `people`: the people file as it reads
+    /// now; with none, or an empty one, nothing is known and nothing goes. The count of files removed.
+    @discardableResult
+    public func removeOrphans(people: [Person]?) -> Int {
+        guard let people, !people.isEmpty else { return 0 }
+        let saved = CoachPeople(people: people)
+        let gone = self.people().filter { !saved.isLive($0) }
+        gone.forEach(delete(person:))
+        return gone.count
+    }
+
     public func people() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "json" && !StoredFile.isQuarantined($0) && $0.lastPathComponent != SmallTalkLedger.fileName }

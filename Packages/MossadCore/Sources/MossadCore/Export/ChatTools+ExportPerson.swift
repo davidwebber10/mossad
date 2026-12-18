@@ -127,7 +127,7 @@ extension ChatTools {
             if let talk = extras.talk, !talk.isEmpty { both.append(.split(talk)) }
             if !tiles.isEmpty { both.append(.tiles(tiles)) }
             if !both.isEmpty { blocks += [.section("You and \(first)")] + both }
-            if !extras.smallTalk.isEmpty {
+            if reads, !extras.smallTalk.isEmpty {
                 blocks += [.section("Small talk"), .list(extras.smallTalk, .bullet), .text("Only what \(first) said in a call.", .note)]
             }
             if !extras.phrases.isEmpty {

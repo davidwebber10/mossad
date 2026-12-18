@@ -28,7 +28,11 @@ struct CoachSettings: View {
                 SettingsSwitchRow(title: "Review each call",
                                   detail: "After each note, the coach reviews how you communicated, with advice tied to moments in the call.",
                                   isOn: $controller.coachEnabled)
-                    .onChange(of: controller.coachEnabled) { _, on in if on { controller.turnOnCoach() } }
+                    .onChange(of: controller.coachEnabled) { _, on in
+                        if on { controller.turnOnCoach() }
+                        // The reads of people go with the coach: the copies on the other devices follow now.
+                        controller.syncNow()
+                    }
                 if controller.coachEnabled {
                     SettingsRow(title: "Voice", detail: profile.voice.detail) {
                         FillPicker(title: "Voice", selection: Binding(get: { profile.voice }, set: { controller.setCoachVoice($0) }),
@@ -41,23 +45,35 @@ struct CoachSettings: View {
                               footer: "A trait shows after 3 calls that agree, or 2 on different topics when the moments are strong. The reads stay on this Mac; a short copy goes to your iPhone through your own server.") {
                     SettingsSwitchRow(title: "Keep a read on each person",
                                       detail: "After each call, one small request finds how each named person decides. Each person's page then says how to present to them.",
-                                      isOn: Binding(get: { controller.personaEnabled }, set: { controller.personaEnabled = $0; controller.coachVersion += 1 }))
+                                      isOn: Binding(get: { controller.personaEnabled }, set: {
+                                          controller.personaEnabled = $0
+                                          controller.coachVersion += 1
+                                          // Off stops sending the reads: the copies on the other devices follow now.
+                                          controller.syncNow()
+                                      }))
                     if controller.personaEnabled, let note = controller.personaFillNote {
                         SettingsRow(title: "Your older calls", detail: note) {
-                            Button(controller.personaFillYesGives.map { String(format: "Read them, up to $%.2f more", $0) } ?? "Read them") {
-                                controller.approvePersonaFill()
+                            // The button holds what the row offers: its yes is for that model and amount, and no more.
+                            if controller.personaFillYes.waits {
+                                YesWaitsLabel()
+                            } else if let offer = controller.personaFillOffer {
+                                Button(offer.dollars.map { String(format: "Read them, up to $%.2f more", $0) } ?? "Read them") {
+                                    controller.approvePersonaFill(offer)
+                                }
+                                .buttonStyle(.settings)
                             }
-                            .buttonStyle(.settings)
                         }
                     }
                     if controller.personaEnabled, let round = controller.personReadProgress {
                         SettingsRow(title: round.title, detail: round.detail) { ProgressView().controlSize(.small) }
                     } else if controller.personaEnabled, let wait = controller.personReadWait {
-                        // The first round of the reads, in the shape of the row of the older calls. No button for a
-                        // price that is not known.
+                        // The first round of the reads, in the shape of the row of the older calls. The button holds
+                        // what the row offers: its yes is for that model and amount, and no more.
                         SettingsRow(title: wait.title, detail: wait.detail) {
-                            if let label = wait.button(yesGives: controller.personReadYesGives) {
-                                Button(label) { controller.approvePersonRead() }.buttonStyle(.settings)
+                            if controller.personReadYes.waits {
+                                YesWaitsLabel()
+                            } else if let offer = controller.personReadOffer, let label = wait.button(yesGives: offer.dollars) {
+                                Button(label) { controller.approvePersonRead(offer) }.buttonStyle(.settings)
                             }
                         }
                     }
@@ -159,3 +175,10 @@ struct CoachSettings: View {
     }
 }
 
+
+/// In place of a yes button that the owner clicked during a call: the yes is checked and saved when the call ends.
+private struct YesWaitsLabel: View {
+    var body: some View {
+        Text(YesAfterCall.words).font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary).fixedSize()
+    }
+}

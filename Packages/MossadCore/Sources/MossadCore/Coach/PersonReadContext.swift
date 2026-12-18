@@ -128,6 +128,9 @@ extension PersonReadEvidence {
 }
 
 extension PersonReadEvidence.Context {
+    /// The read calls of a person, by the ids of the run's start.
+    func readCalls(of person: String) -> [String] { Array((read[saved.isEmpty ? person : saved.canonical(person)] ?? [:]).keys) }
+
     /// The context from what is on disk. It only reads. `facts`: the app gives its cache's rows; nil reads every
     /// meeting once here.
     public static func load(paths: Paths, owner: String, facts: [MeetingFacts]? = nil) -> PersonReadEvidence.Context {

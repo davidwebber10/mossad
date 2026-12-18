@@ -12,7 +12,7 @@ extension AppController {
 
     /// The coach's memory as the pages show it: nothing it learned about a person who keeps no read. A view; the
     /// file keeps it all.
-    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople, owner: ownerName) }
+    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople, owner: ownerName, reads: personasOn) }
 
     /// The people for the reads: the store's when it runs, else a look at `people.json` that only reads (a preview,
     /// or the time before the store is ready). The reads are by id, so they need the ids either way.
@@ -121,7 +121,7 @@ extension AppController {
             // Made for each round: a round that follows a change of a model in Settings runs with the model of now.
             let models = services.peopleModels(key: { keychain.get($0) }, usage: usage)
             guard models.persona != nil || models.read != nil else {
-                personReadWait = nil
+                showReadRow(nil, offer: nil)
                 break
             }
             if personaSince == 0, models.persona != nil, mode.does(.personas) { personaSince = Date().timeIntervalSince1970 }
@@ -142,16 +142,14 @@ extension AppController {
             setup.readProgress = { step in await MainActor.run { self.personReadProgress = step } }
             let out = await PeopleSteps.run(setup)
             personReadProgress = nil
-            if let persona = out.persona {
-                personaFillNote = persona.note
-                personaFillYesGives = persona.yesGives
-            }
+            // A row is shown only for the models of now: a model that changed during the round has a round of its own.
+            let current = peopleRowsModels.map { $0 == peopleModelsNow } ?? false
+            if let persona = out.persona { showFillRow(current ? persona.note : nil, offer: persona.offer) }
             if out.ran.contains(.reads) || models.read == nil {
-                if case .wait(let wait)? = out.reads?.decision {
-                    personReadWait = wait
-                    personReadYesGives = out.reads?.yesGives
+                if current, case .wait(let wait)? = out.reads?.decision {
+                    showReadRow(wait, offer: out.reads?.offer)
                 } else {
-                    personReadWait = nil
+                    showReadRow(nil, offer: nil)
                 }
             }
             // Counts and a stop reason only, never words.
@@ -161,8 +159,8 @@ extension AppController {
         // A model changed during the last round and no round follows (a call started): the rows are priced for the
         // models of before, so they go until the next run.
         if let priced = peopleRowsModels, priced != peopleModelsNow {
-            personaFillNote = nil
-            personReadWait = nil
+            showFillRow(nil, offer: nil)
+            showReadRow(nil, offer: nil)
             peopleRowsModels = nil
         }
         // No step runs now: what waited for the end of the run does not wait for a next run that may not come.
@@ -178,18 +176,53 @@ extension AppController {
         coachVersion += 1
     }
 
-    /// The owner's yes in Settings > Coach for the older calls that wait: for this model, with its own cap.
-    func approvePersonaFill() {
+    /// The row of the older calls and what its button holds, always together: a row with no line has no offer.
+    /// A yes that waits for the end of a call goes with its row.
+    private func showFillRow(_ note: String?, offer: YesOffer?) {
+        personaFillNote = note
+        personaFillOffer = note == nil ? nil : offer
+        if note == nil, personaFillYes.waits { personaFillYes.drop() }
+    }
+
+    /// The row of the first round of the reads and what its button holds, always together.
+    private func showReadRow(_ wait: PersonReadBacklog.Wait?, offer: YesOffer?) {
+        personReadWait = wait
+        personReadOffer = wait == nil ? nil : offer
+        if wait == nil, personReadYes.waits { personReadYes.drop() }
+    }
+
+    /// A call ended: each yes that the owner gave during it is checked and saved now, as a click with no call is.
+    /// With the reads off since the click, the yes is dropped.
+    func yesAfterCall() {
+        guard !isRecording else { return }
+        let read = personReadYes.due(recording: false), fill = personaFillYes.due(recording: false)
+        guard personasOn else { return }
+        if let read { approvePersonRead(read) }
+        if let fill { approvePersonaFill(fill) }
+    }
+
+    /// The owner's yes in Settings > Coach for the older calls that wait. `shown`: what the row offered. The yes is
+    /// saved only when the models of now ask for no more; else the row says what they ask for, and nothing is saved.
+    /// During a call the click is kept and nothing is read: the check is made when the call ends (`yesAfterCall`).
+    func approvePersonaFill(_ shown: YesOffer) {
         let services = services
         guard let made = services.plan(for: .habits), hasKey(for: aiProvider) else { return }
+        if personaFillYes.click(shown, recording: isRecording) { return }
         let people = services.plan(for: .people)
-        let paths = paths, owner = ownerName, since = Date(timeIntervalSince1970: personaSince)
-        personaFillNote = nil
+        let paths = paths, owner = ownerName, since = Date(timeIntervalSince1970: personaSince), models = peopleModelsNow
+        // The row stays until the answer; its button goes, so one click is one yes.
+        personaFillOffer = nil
         Task {
-            await Task.detached(priority: .utility) {
-                PersonaBacklog.approve(paths: paths, owner: owner, model: made.name, service: made.service, since: since,
+            let yes = await Task.detached(priority: .utility) {
+                PersonaBacklog.approve(shown: shown, paths: paths, owner: owner, model: made.name, service: made.service, since: since,
                                        archetypePrice: people.map { PersonaFill.price(service: $0.service, model: $0.name).cost })
             }.value
+            guard yes.saved else {
+                // A later change of a model has its own answer.
+                if models == peopleModelsNow { showFillRow(yes.note, offer: yes.offer) }
+                return
+            }
+            showFillRow(nil, offer: nil)
             await runPeopleSteps()
         }
     }
@@ -200,38 +233,48 @@ extension AppController {
         return (services.model(for: .habits), services.model(for: .people))
     }
 
-    /// A model may have changed (a row of Settings > AI > Models, the provider, or what a "Latest" choice asks for).
-    /// The two rows of Settings > Coach name a price for the models of their run: when those are no longer the
-    /// models of now, the row of the older calls goes until the next run says it again, and the row of the reads
-    /// names and prices the People model of now, at once. Nothing is sent. A run in work is followed by one with
-    /// the models of now.
+    /// Seconds a change of the People model waits before the reads are estimated again.
+    static let peopleEstimateWait: TimeInterval = 0.5
+
+    /// A model may have changed (a row of Settings > AI > Models, the Notes model of setup, the provider, or what a
+    /// "Latest" choice asks for). The two rows of Settings > Coach name a price for the models of their run. When
+    /// those are no longer the models of now, the rows go at once, before anything else here, so no button offers a
+    /// yes for a model that is not the model of now: also while a run is in work, which is then followed by one
+    /// with the models of now. The row of the older calls comes back with the next run, and the row of the reads
+    /// names and prices the People model of now. Nothing is sent.
+    ///
+    /// A model field that is typed (OpenRouter) writes at each key: one estimate at a time, and a new change stops
+    /// the one before and waits half a second, so the profile and the records are read once for the model that stays.
     func peopleModelsChanged() {
-        let now = peopleModelsNow
-        guard let priced = peopleRowsModels, priced != now else { return }
+        let now = peopleModelsNow, priced = peopleRowsModels
+        if let priced, priced == now { return }
+        peopleEstimate?.cancel()
+        peopleEstimate = nil
+        showFillRow(nil, offer: nil)
+        // The reads' row names the People model alone: it stays when only the model of the habit pass changed.
+        if priced?.people != now.people { showReadRow(nil, offer: nil) }
+        guard let priced else { return }
         if personasRunning {
             peopleStepsAgain = true
             return
         }
         peopleRowsModels = now
-        personaFillNote = nil
         guard priced.people != now.people else { return }
-        // During a call the profile is not read for this: the row goes, and the run after the call brings it back.
-        guard personasOn, mode.does(.reads), peopleReferencesReady, !isRecording, let plan = services.plan(for: .people), hasKey(for: aiProvider) else {
-            personReadWait = nil
-            return
-        }
+        // During a call the profile is not read for this: the row is gone, and the run after the call brings it back.
+        guard personasOn, mode.does(.reads), peopleReferencesReady, !isRecording, let plan = services.plan(for: .people), hasKey(for: aiProvider) else { return }
         let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
-        Task {
+        peopleEstimate = Task {
+            try? await Task.sleep(for: .seconds(Self.peopleEstimateWait))
+            guard !Task.isCancelled else { return }
             let state = await Task.detached(priority: .utility) {
                 PersonReadBacklog.state(paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
             }.value
             // A later change has its own answer.
-            guard services.plan(for: .people)?.name == plan.name else { return }
+            guard !Task.isCancelled, services.plan(for: .people)?.name == plan.name else { return }
             if case .wait(let wait) = state.decision {
-                personReadWait = wait
-                personReadYesGives = PersonReadBacklog.yesGives(estimate: state.estimate.dollars)
+                showReadRow(wait, offer: state.estimate.offer)
             } else {
-                personReadWait = nil
+                showReadRow(nil, offer: nil)
             }
         }
     }
@@ -241,16 +284,32 @@ extension AppController {
         !provider.requiresKey || provider.key.map(hasKey) == true
     }
 
-    /// The owner's yes in Settings > Coach to the first round of the reads: for the reads' model, with its own cap.
-    /// The run reads the ledger again before each save, so a yes during a run is not lost.
-    func approvePersonRead() {
+    /// The owner's yes in Settings > Coach to the first round of the reads. `shown`: what the row offered. The yes
+    /// is saved only when the People model of now asks for no more; else the row says what it asks for, and nothing
+    /// is saved. The run reads the ledger again before each save, so a yes during a run is not lost.
+    /// During a call the click is kept and nothing is read (the estimate of now reads the coach's memory and every
+    /// record): the check is made when the call ends (`yesAfterCall`), and the row says "After this call." meanwhile.
+    func approvePersonRead(_ shown: YesOffer) {
         guard let plan = services.plan(for: .people) else { return }
+        if personReadYes.click(shown, recording: isRecording) { return }
         let paths = paths, owner = ownerName, records = meetings, facts = MeetingAnalyticsStore.shared.facts
-        personReadWait = nil
+        // The row stays until the answer; its button goes, so one click is one yes.
+        personReadOffer = nil
         Task {
-            await Task.detached(priority: .utility) {
-                PeopleSteps.approveReads(paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
+            let yes = await Task.detached(priority: .utility) {
+                PeopleSteps.approveReads(shown: shown, paths: paths, owner: owner, model: plan.name, service: plan.service, facts: facts.facts(for: records, owner: owner))
             }.value
+            guard yes.saved else {
+                // A later change of the model has its own answer.
+                guard services.plan(for: .people)?.name == plan.name else { return }
+                if case .wait(let wait) = yes.decision {
+                    showReadRow(wait, offer: yes.offer)
+                } else {
+                    showReadRow(nil, offer: nil)
+                }
+                return
+            }
+            showReadRow(nil, offer: nil)
             await runPeopleSteps()
         }
     }
@@ -282,15 +341,25 @@ extension AppController {
     /// Reads the call apps' share bars every few seconds, off the main thread. A click that opened a card holds only
     /// for the share or the call it was made in.
     func startShareWatch() {
+        shareWatchOn = true
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
             // Only while there are reads to cover.
-            // Also while the quick panel shows, which covers its chat during a share.
-            guard let self, self.personasOn || self.askPanel?.isVisible == true else { return }
+            // Also while the quick panel shows, which covers its chat during a share, and while a person's page
+            // shows, which covers the person's phrases.
+            guard let self, self.personasOn || self.askPanel?.isVisible == true || self.personPagesShown > 0 else { return }
             self.readShare()
             }
         }
     }
+
+    /// A person's page shows. With the reads off the watch did not run, so the last value is old: read it now.
+    func personPageAppeared() {
+        personPagesShown += 1
+        if shareWatchOn, !personasOn { readShare() }
+    }
+
+    func personPageGone() { personPagesShown = max(0, personPagesShown - 1) }
 
     /// An open of the quick panel. When the watch did not run while the panel was hidden, the last value is old:
     /// the panel stays covered until a read made now answers.

@@ -136,6 +136,10 @@ public enum PeopleSteps {
             // A request that was on its way when "Keep a read" went off for a person can still save a line of them.
             let saved = CoachPeople.read(paths: paths), store = SmallTalkStore(paths: paths)
             for id in saved.notProfiled { (saved.ids(of: id) + [id]).forEach(store.delete(person:)) }
+            // A person who was deleted leaves no small talk behind. Only with the people known: a file that does not
+            // read says nothing about who is gone.
+            let orphans = store.removeOrphans(people: PeopleStore.peek(in: paths.people))
+            if orphans > 0 { out.lines.append("Small talk: \(orphans) \(orphans == 1 ? "file" : "files") of people who are gone removed") }
         }
 
         if s.runs(.reads), let model = s.read, !(await stop()) {
@@ -151,11 +155,17 @@ public enum PeopleSteps {
         return out
     }
 
-    /// The owner's yes to the first round of the reads, for the estimate that the row of Settings showed: made with
-    /// the same rows of history as the run's.
-    public static func approveReads(paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]?, now: Date = Date()) {
-        let estimate = PersonReadBacklog.state(paths: paths, owner: owner, model: model, service: service, facts: facts, now: now).estimate
-        PersonReadBacklog.approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)
+    /// The owner's yes to the first round of the reads. It is saved only when the estimate of now, made with the same
+    /// rows of history as the run's, asks for no more than the row showed (`YesOffer.approves`): the same model, no
+    /// more people, no more dollars. Else nothing is saved, and the answer is the row of now.
+    @discardableResult
+    public static func approveReads(shown: YesOffer, paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]?,
+                                    now: Date = Date()) -> (saved: Bool, decision: PersonReadBacklog.Decision, offer: YesOffer) {
+        let state = PersonReadBacklog.state(paths: paths, owner: owner, model: model, service: service, facts: facts, now: now)
+        guard shown.approves(state.estimate.offer) else { return (false, state.decision, state.estimate.offer) }
+        let ledger = PersonReadBacklog.approved(PersonReadLedger.load(from: paths.coach), estimate: state.estimate, now: now)
+        ledger.save(to: paths.coach)
+        return (true, PersonReadBacklog.decide(ledger: ledger, estimate: state.estimate, now: now), state.estimate.offer)
     }
 
     /// What the read knows of each person, for the archetype's request: read once for a run, by person id.
@@ -203,7 +213,7 @@ extension PersonReadSection {
 extension PersonReadBacklog.Wait {
     private var people: Int {
         switch self {
-        case .needsYes(let n, _, _), .free(let n, _), .unknownPrice(let n, _), .capReached(let n, _, _): n
+        case .needsYes(let n, _, _), .free(let n, _), .unknownPrice(let n, _), .capReached(let n, _, _), .retry(let n): n
         }
     }
 
@@ -216,15 +226,17 @@ extension PersonReadBacklog.Wait {
         case .free(_, let model): "No cost with \(model)."
         case .unknownPrice(_, let model): "The price of \(model) is not known."
         case .capReached(_, let spent, let cap): String(format: "$%.2f of the $%.2f you agreed to is spent.", spent, cap)
+        case .retry: "A request failed. The coach tries again within a day."
         }
     }
 
-    /// The button of the owner's yes. Nil: no yes is offered, as for a price that is not known.
+    /// The button of the owner's yes. A price that is not known names no dollars: the yes is for the row's count
+    /// of people. Nil: no yes is offered, as for people whose request failed, who are tried again without one.
     public func button(yesGives: Double?) -> String? {
         let write = people == 1 ? "Write it" : "Write them"
         switch self {
-        case .free: return write
-        case .unknownPrice: return nil
+        case .free, .unknownPrice: return write
+        case .retry: return nil
         case .needsYes: return yesGives.map { String(format: "%@, up to $%.2f", write, $0) }
         case .capReached: return yesGives.map { String(format: "%@, up to $%.2f more", write, $0) }
         }

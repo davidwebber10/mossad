@@ -187,21 +187,29 @@ final class PersonPageWordsTests: XCTestCase {
     func testWhatTheCoverHides() throws {
         var page = PersonPageData(person: "id-sam", name: "Sam Carter", first: "Sam", showsRead: true)
         page.pulse = pulse([Int](repeating: 1, count: 26))
-        page.phrases = [SignaturePhrase(text: "net-net", count: 41, meetings: 9, ratio: 8)]
         page.talk = PersonPageData.Talk(share: PersonPageData.Two(you: 0.3, them: 0.6))
         page.readNeeds = "Mossad needs more calls with Sam for a read: 3 of 5"
-        XCTAssertFalse(page.hasCovered, "the numbers, the phrases, and the line about the bar are never covered")
+        XCTAssertFalse(page.hasCovered, "the pulse, the numbers, and the line about the bar are never covered")
+        XCTAssertNil(page.coverLabel)
+        // The phrases are the person's own words: on a screen that the person sees, they are covered too.
+        var withPhrases = page
+        withPhrases.phrases = [SignaturePhrase(text: "net-net", count: 41, meetings: 9, ratio: 8)]
+        XCTAssertTrue(withPhrases.hasCovered)
+        XCTAssertEqual(withPhrases.coverLabel, "Signature phrases", "the row never names a read that the page does not have")
         var withDials = page
         withDials.dials = [dial(person: 0.2, owner: nil, leans: .left)]
         XCTAssertTrue(withDials.hasCovered)
-        var withRead = page
+        XCTAssertEqual(withDials.coverLabel, "The coach’s read")
+        var withRead = withPhrases
         withRead.read = PersonBrief(headline: "h", sections: [], calls: 6, updated: now)
         XCTAssertTrue(withRead.hasCovered)
+        XCTAssertEqual(withRead.coverLabel, "The coach’s read")
         let world = try PersonPageWorld(root: tempDirectory())
         let sam = try XCTUnwrap(world.tools().personPage("id-sam", calendar: calendar))
         var smallTalkOnly = page
         smallTalkOnly.smallTalk = sam.smallTalk
         XCTAssertTrue(smallTalkOnly.hasCovered)
+        XCTAssertEqual(smallTalkOnly.coverLabel, "The coach’s read")
         XCTAssertTrue(sam.hasCovered)
     }
 }
