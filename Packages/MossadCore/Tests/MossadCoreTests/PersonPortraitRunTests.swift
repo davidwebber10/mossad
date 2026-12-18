@@ -17,6 +17,23 @@ final class PersonPortraitRunTests: XCTestCase {
     private final class Flag: @unchecked Sendable {
         var on = false
         var dollars = 0.0
+        /// How often the run read the meetings, and how often it asked whether a call records.
+        var loads = 0
+        var asks = 0
+        /// Runs at each ask, with its number from 1.
+        var atAsk: ((Int) -> Void)?
+    }
+
+    /// A model of small context, such as Apple's: the same answers as the stub it holds.
+    private struct SmallModel: ContextLimitedModel {
+        let inner: PortraitStubModel
+        func contextTokens() async -> Int { 4_096 }
+        func tokenCount(_ text: String) async -> Int { text.count / 3 }
+        func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+            try await inner.json(system: system, user: user, schema: schema, effort: effort, purpose: purpose, as: Output.self)
+        }
+        func runTools(system: String, history: [ChatMessage], question: String, tools: [ToolSpec], purpose: UsageEvent.Purpose,
+                      execute: @escaping @Sendable (String, [String: Any]) -> String) async throws -> String { "" }
     }
 
     private var clock: Clock!
@@ -37,10 +54,23 @@ final class PersonPortraitRunTests: XCTestCase {
     private var ledger: PersonPortraitLedger? { PersonReadLedger.load(from: paths.coach).portraits }
 
     private func run(_ stub: PortraitStubModel, model: String? = nil, service: UsageEvent.Service = .claude, live: Flag = Flag(), on: Bool = true,
-                     spent: Flag = Flag()) async -> PersonPortraitRun.Outcome {
+                     spent: Flag = Flag(), small: Bool = false) async -> PersonPortraitRun.Outcome {
         let clock = clock!
-        return await PersonPortraitRun.run(llm: stub, paths: paths, owner: PersonPageWorld.owner, model: model ?? self.model, service: service, now: { clock.now },
-                                           calendar: PersonPageWorld.calendar, spent: { _ in spent.dollars }, isLive: { live.on }, isOn: { on })
+        let llm: any LanguageModel = small ? SmallModel(inner: stub) : stub
+        return await PersonPortraitRun.run(llm: llm, paths: paths, owner: PersonPageWorld.owner, model: model ?? self.model, service: service, now: { clock.now },
+                                           calendar: PersonPageWorld.calendar, spent: { _ in spent.dollars },
+                                           isLive: { live.asks += 1; live.atAsk?(live.asks); return live.on }, isOn: { on },
+                                           meetings: { paths, owner in live.loads += 1; return PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: []) })
+    }
+
+    /// The coach reviewed a call: the cheap sign that the owner has new calls.
+    private func review(_ ids: [String], daysAfter: Double) throws {
+        var coach = try CoachProfile.load(from: paths.coach)
+        for id in ids {
+            coach.history.append(CoachHistoryEntry(callID: id, title: "T", date: now.addingTimeInterval(daysAfter * 86_400), headline: "H", focusProgress: nil,
+                                                   delivery: nil, value: nil, score: nil))
+        }
+        try coach.save(to: paths.coach)
     }
 
     /// The read of a person in the coach's memory, changed.
@@ -89,6 +119,11 @@ final class PersonPortraitRunTests: XCTestCase {
         let empty = PersonaArchetype(name: "", line: "", superpower: "", kryptonite: "", written: now, refused: ["otherPerson"], fromRead: true)
         XCTAssertFalse(due(portrait, empty, read: now), "an answer refused two times waits for the next read")
         XCTAssertTrue(due(portrait, empty, read: now.addingTimeInterval(86_400)))
+
+        // A point of the read that an item stands on left the read: due, with the same date of the read.
+        let onPoint = PersonaPortrait(dials: [.init(dimension: "risk", place: .right, points: ["r2"])], calls: 6, readUpdated: now, written: now)
+        XCTAssertFalse(PersonPortraitDue.person(portrait: onPoint, archetype: ok, readUpdated: now, points: ["r1", "r2"], last: nil, now: now))
+        XCTAssertTrue(PersonPortraitDue.person(portrait: onPoint, archetype: ok, readUpdated: now, points: ["r1"], last: nil, now: now))
 
         // A request that failed waits 20 hours, and 3 in a row wait for the next read.
         let failed = PersonPortraitLedger.Try(date: now, failures: 1, readUpdated: now)
@@ -210,13 +245,67 @@ final class PersonPortraitRunTests: XCTestCase {
         XCTAssertEqual(stub.ownerRequests.count, 1, "the owner's dials are 0 days old")
     }
 
+    func testNotRightOnAPointOfTheReadMakesThePortraitDueWithNoNewRead() async throws {
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good, PersonPortraitWriterTests.good.merging(["chips": [["words": "Asks for the baseline", "from": "R1"]],
+            "kryptonite_from": "R1", "dials": [["id": "order", "place": "left", "from": ["R1"]]]]) { _, new in new }])
+        _ = await run(stub)
+        XCTAssertEqual(stub.personRequests.count, 1)
+        let read = world.samRead
+        let risk = PersonPageData.id(of: read.sections[0].points[1])
+        XCTAssertEqual(persona("id-sam")?.portrait?.dials.first { $0.dimension == "risk" }?.points, [risk])
+        func page() -> PersonPageData? { world.tools(records: world.records).personPage("id-sam", calendar: PersonPageWorld.calendar) }
+        XCTAssertEqual(page()?.archetypeChips.map(\.words), ["Asks for the baseline", "Names the risk first", "Comes back in two days"])
+
+        var coach = try CoachProfile.load(from: paths.coach)
+        XCTAssertTrue(coach.notRight(point: risk, of: "Sam Carter", people: saved, now: now))
+        try coach.save(to: paths.coach)
+        // Off the page at once, with no request.
+        XCTAssertEqual(page()?.archetypeChips.map(\.words), ["Asks for the baseline", "Comes back in two days"])
+        XCTAssertEqual(stub.personRequests.count, 1)
+
+        // Due again, though the read's date is the same: one request, from the read of now.
+        let out = await run(stub)
+        XCTAssertEqual([out.due, out.people], [1, 1])
+        XCTAssertEqual(stub.personRequests.count, 2)
+        XCTAssertFalse(stub.personRequests[1].contains("looks for what can go wrong"), "the point is not in the request")
+        let after = try XCTUnwrap(persona("id-sam")?.portrait)
+        XCTAssertEqual(after.readUpdated, read.updated)
+        XCTAssertFalse(after.isStale(read: try XCTUnwrap(CoachProfile.peek(in: paths.coach).people["Sam Carter"]?.brief).pointIDs))
+        let none = await run(stub)
+        XCTAssertEqual(none.due, 0)
+        XCTAssertEqual(stub.personRequests.count, 2)
+    }
+
+    func testAPortraitFromAPointThatWasRefusedDuringTheRequestIsNotSaved() async throws {
+        try giveTheOwnerDials()
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let risk = PersonPageData.id(of: world.samRead.sections[0].points[1])
+        let dir = paths.coach, people = saved, at = now
+        stub.during = { _ in
+            guard var coach = try? CoachProfile.load(from: dir) else { return }
+            _ = coach.notRight(point: risk, of: "Sam Carter", people: people, now: at)
+            try? coach.save(to: dir)
+        }
+        var out = await run(stub)
+        XCTAssertEqual([out.people, out.notSaved], [0, 1])
+        XCTAssertNil(persona("id-sam")?.portrait)
+        stub.during = nil
+        out = await run(stub)
+        XCTAssertEqual(out.people, 1, "the next run asks from the read of now")
+    }
+
     func testTheOwnersDialsAreWrittenAgainAfter14DaysAnd5Calls() async throws {
         let stub = PortraitStubModel([PersonPortraitWriterTests.good])
         _ = await run(stub)
         XCTAssertEqual(stub.ownerRequests.count, 1)
         clock.now = now.addingTimeInterval(15 * 86_400)
-        _ = await run(stub)
+        let quiet = Flag()
+        _ = await run(stub, live: quiet)
         XCTAssertEqual(stub.ownerRequests.count, 1, "no call written since")
+        XCTAssertEqual(quiet.loads, 0, "the coach reviewed no call since: no meeting is read to count them")
+        try review((0..<5).map { "new\($0)" }, daysAfter: 1)
+        _ = await run(stub)
+        XCTAssertEqual(stub.ownerRequests.count, 1, "the calls themselves decide: none is written since")
         for i in 0..<5 {
             var r = PersonPageWorld.call("new\(i)", daysAgo: -Double(i + 1), title: "Later \(i)", mine: PersonPageWorld.avery(), others: [PersonPageWorld.sam(PersonPageWorld.samLines(i))])
             r.status = .written
@@ -312,7 +401,8 @@ final class PersonPortraitRunTests: XCTestCase {
             reads.save(to: paths.coach)
             let stub = PortraitStubModel([PersonPortraitWriterTests.good])
             let out = await run(stub, model: name, service: service)
-            XCTAssertEqual(stub.users.count, 2, "\(name): the counts are the only limit")
+            XCTAssertEqual(stub.personRequests.count, 1, "\(name): the counts are the only limit")
+            XCTAssertEqual(stub.ownerRequests.count, service == .local ? 0 : 1, "the owner's pack is not for a model on this Mac")
             XCTAssertEqual(out.people, 1)
         }
         XCTAssertNil(PersonPortraitRun.room(nil, priceKnown: false, free: false, now: now))
@@ -392,7 +482,7 @@ final class PersonPortraitRunTests: XCTestCase {
         XCTAssertEqual(portrait.dials.count, 5, "the dial stays, with one proof fewer")
     }
 
-    func testADeleteAMoveAndACutTakeACallsMomentsOutOfThePortraits() async throws {
+    func testADeleteAndAMoveTakeACallsMomentsOutOfThePortraits() async throws {
         let stub = PortraitStubModel([PersonPortraitWriterTests.good])
         _ = await run(stub)
         func moments(_ id: String) -> [PersonaPointer] {
@@ -454,10 +544,177 @@ final class PersonPortraitRunTests: XCTestCase {
         XCTAssertEqual(stub.personRequests.count, 1)
     }
 
-    func testTheLogLineHoldsNoName() async throws {
+    func testTheLogLinesHoldNoNameAndNoWordOfAnError() async throws {
         let stub = PortraitStubModel([PersonPortraitWriterTests.good])
         let out = await run(stub)
         let line = try XCTUnwrap(out.line)
         for name in ["Sam", "Carter", "Avery", "Baseline"] { XCTAssertFalse(line.contains(name)) }
+        // An error's own text can hold the words of a reply or a path: the log gets its kind.
+        let error = SummaryError.http(500, "Sam Carter said: the baseline, in /Users/avery/Mossad")
+        XCTAssertTrue("\(error)".contains("Sam Carter"), "the error's text holds the name")
+        for line in [PersonPortraitRun.failureLine(error, owner: false), PersonPortraitRun.failureLine(error, owner: true)] {
+            for word in ["Sam", "Carter", "baseline", "avery", "/Users"] { XCTAssertFalse(line.contains(word), line) }
+            XCTAssertTrue(line.hasSuffix("HTTP 500"), line)
+        }
+    }
+
+    // MARK: What a run reads, and when
+
+    func testARunWithNothingDueReadsNoMeeting() async throws {
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let first = Flag()
+        _ = await run(stub, live: first)
+        XCTAssertEqual(first.loads, 1, "one read of the meetings for a run with requests")
+        let second = Flag()
+        let out = await run(stub, live: second)
+        XCTAssertEqual(out.due, 0)
+        XCTAssertEqual(second.loads, 0)
+        XCTAssertEqual(stub.users.count, 2)
+    }
+
+    func testTheOwnersDialsWaitForAPersonWithAReadThatShows() async throws {
+        let read = world.samRead
+        // Sam's read is of an older style: it shows nowhere.
+        try changeRead { $0?.style = 2 }
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let flag = Flag()
+        var out = await run(stub, live: flag)
+        XCTAssertTrue(stub.users.isEmpty, "no person's dots: the owner's ring would show nowhere")
+        XCTAssertNil(out.line)
+        XCTAssertEqual(flag.loads, 0)
+        XCTAssertNil(ledger)
+
+        // A person who keeps no read is no reason either.
+        try changeRead { $0 = read }
+        try PeopleStore(directory: paths.people).replaceAll(world.people.map { var p = $0; if p.id.rawValue == "id-sam" { p.doNotProfile = true }; return p })
+        out = await run(stub)
+        XCTAssertTrue(stub.users.isEmpty)
+
+        try PeopleStore(directory: paths.people).replaceAll(world.people)
+        out = await run(stub)
+        XCTAssertEqual(stub.ownerRequests.count, 1)
+        XCTAssertTrue(out.owner)
+    }
+
+    func testTheOwnersRequestIsNotSentToAModelOfSmallContext() async throws {
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let out = await run(stub, small: true)
+        XCTAssertTrue(stub.ownerRequests.isEmpty, "a pack of 400,000 characters does not fit")
+        XCTAssertEqual(stub.personRequests.count, 1, "a person's request is small")
+        XCTAssertEqual([out.failed, out.people], [0, 1])
+        XCTAssertFalse(out.owner)
+        XCTAssertNil(ledger?.owner, "no try, so no failure that waits")
+        XCTAssertFalse(PersonPortraitRun.ownerFits(llm: SmallModel(inner: stub), service: .claude))
+        XCTAssertFalse(PersonPortraitRun.ownerFits(llm: stub, service: .local))
+        XCTAssertTrue(PersonPortraitRun.ownerFits(llm: stub, service: .claude))
+    }
+
+    func testACallThatLeftBeforeAPersonsRequestGivesItNoProofLine() async throws {
+        try giveTheOwnerDials()
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let flag = Flag()
+        let dir = paths.callDirectory("c1")
+        // The second ask is the one before Sam's request: the meetings were read before it.
+        flag.atAsk = { n in if n == 2 { try? FileManager.default.removeItem(at: dir) } }
+        let out = await run(stub, live: flag)
+        XCTAssertEqual(flag.loads, 1)
+        XCTAssertEqual(out.people, 1)
+        let request = try XCTUnwrap(stub.personRequests.first)
+        XCTAssertTrue(request.contains("P1 said: \u{201C}"), "the other calls still give their lines")
+        XCTAssertFalse(request.contains("What does that compare with?"), "a line of the call that left")
+        XCTAssertFalse(request.contains("all I needed"), request)
+        let portrait = try XCTUnwrap(persona("id-sam")?.portrait)
+        let moments = portrait.dials.flatMap(\.moments) + portrait.chips.flatMap(\.moments) + portrait.superpowerMoments + portrait.kryptoniteMoments
+        XCTAssertFalse(moments.contains { $0.callID == "c1" })
+    }
+
+    func testTheRunUsesThePagesRuleForASharedName() async throws {
+        try giveTheOwnerDials()
+        try giveLouARead()
+        // A second live Lou Park, who keeps no read: the page of the first one shows no read.
+        var twin = PersonPageWorld.person("id-lou2", "Lou Park")
+        twin.doNotProfile = true
+        try PeopleStore(directory: paths.people).replaceAll(world.people + [twin])
+        XCTAssertTrue(saved.sharedName("Lou Park"))
+        XCTAssertTrue(saved.sharedName("Lee Park"))
+        XCTAssertFalse(saved.sharedName("Sam Carter"))
+        XCTAssertEqual(ChatTools.sharedName("Lou Park", in: world.people + [twin]), saved.sharedName("Lou Park"), "one rule")
+        let page = world.tools(records: world.records, people: world.people + [twin]).personPage("id-lou", calendar: PersonPageWorld.calendar)
+        XCTAssertNil(page?.read)
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let out = await run(stub)
+        XCTAssertEqual(out.due, 1, "Sam alone")
+        XCTAssertEqual(stub.personRequests.count, 1)
+        XCTAssertNil(persona("id-lou")?.portrait)
+        // A person with the owner's name.
+        let named = CoachPeople(people: world.people + [PersonPageWorld.person("id-twin", PersonPageWorld.owner)])
+        XCTAssertTrue(named.sharedName(PersonPageWorld.owner))
+    }
+
+    func testAReadWithNoWordsSendsNoRequest() async throws {
+        try giveTheOwnerDials()
+        try changeRead { $0 = PersonBrief(headline: "", sections: [PersonBrief.Section(title: "How Sam thinks", points: [PersonBrief.Point(text: " ", moments: [])])],
+                                          calls: 6, updated: self.now) }
+        XCTAssertEqual(CoachProfile.peek(in: paths.coach).people["Sam Carter"]?.brief?.shows(ofOwner: false), true)
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let out = await run(stub)
+        XCTAssertTrue(stub.users.isEmpty)
+        XCTAssertEqual(out.due, 0)
+    }
+
+    func testAPersonaFileOfALaterBuildSendsNoRequest() async throws {
+        try giveTheOwnerDials()
+        let url = store.directory.appendingPathComponent("id-sam.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["version"] = Persona.currentVersion + 1
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        XCTAssertFalse(store.canSave("id-sam"))
+        XCTAssertTrue(store.canSave("id-lou"), "no file, or a file of this build")
+        let stub = PortraitStubModel([PersonPortraitWriterTests.good])
+        let out = await run(stub)
+        XCTAssertTrue(stub.users.isEmpty, "the answer could not be saved")
+        XCTAssertEqual([out.due, out.failed], [0, 0])
+        XCTAssertNil(ledger?.people["id-sam"])
+    }
+
+    func testACallBeforeTheSecondRequestOfARefusedAnswerStopsTheRun() async throws {
+        try giveTheOwnerDials()
+        let bad = PersonPortraitWriterTests.good.merging(["line": "P1 worries about her family."]) { _, new in new }
+        let stub = PortraitStubModel([bad, PersonPortraitWriterTests.good])
+        let live = Flag(), spent = Flag()
+        stub.during = { n in
+            spent.dollars += 0.02
+            if n == 1 { live.on = true }
+        }
+        var out = await run(stub, live: live, spent: spent)
+        XCTAssertEqual(stub.personRequests.count, 1, "no second request during a call")
+        XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual([out.requests, out.people, out.refused, out.notSaved, out.failed], [1, 0, 0, 1, 0])
+        XCTAssertNil(persona("id-sam")?.portrait, "nothing is settled on half an answer")
+        XCTAssertEqual(persona("id-sam")?.archetype?.name, "The Auditor")
+        XCTAssertEqual(try XCTUnwrap(ledger).spent(now: now), 0.02, accuracy: 0.000_01, "the request is counted for the cap")
+        XCTAssertNil(ledger?.people["id-sam"], "no failure: the next run asks again")
+
+        live.on = false
+        out = await run(stub, live: live, spent: spent)
+        XCTAssertEqual(out.people, 1)
+        XCTAssertEqual(persona("id-sam")?.archetype?.name, "The Baseline Keeper")
+    }
+
+    func testAPersonWhoIsGoneForGoodLeavesNoLineInThePortraitsLedger() throws {
+        var reads = PersonReadLedger.load(from: paths.coach)
+        var own = PersonPortraitLedger()
+        own.people["id-sam"] = PersonPortraitLedger.Try(date: now, failures: 2, readUpdated: now)
+        own.people["id-lou"] = PersonPortraitLedger.Try(date: now, failures: 1, readUpdated: now)
+        reads.portraits = own
+        reads.people["id-lou"] = PersonReadLedger.Entry(date: now, calls: 6, result: .written)
+        reads.save(to: paths.coach)
+        // Sam has no line of the reads; Lou has both.
+        PersonReadLedger.forget(person: "id-sam", in: paths.coach)
+        XCTAssertNil(ledger?.people["id-sam"])
+        XCTAssertNotNil(ledger?.people["id-lou"])
+        PersonReadLedger.forget(person: "id-lou", in: paths.coach)
+        XCTAssertNil(PersonReadLedger.load(from: paths.coach).people["id-lou"])
+        XCTAssertNil(ledger, "the last line went: no empty part stays in the file")
     }
 }

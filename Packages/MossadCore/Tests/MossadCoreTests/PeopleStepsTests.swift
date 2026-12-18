@@ -235,10 +235,12 @@ final class PeopleStepsTests: XCTestCase {
     func testTheFirstRoundOfTheReadsWaitsForTheYes() async {
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub))
-        XCTAssertEqual(stub.order, [.persona, .smallTalk, .portrait], "no request for a read before the owner's yes")
-        // The owner's dials need no yes: one request, with its own cap. Nobody has a read, so no person gets a portrait.
-        XCTAssertEqual(stub.kinds.filter { $0 == .portrait }.count, 1)
+        XCTAssertEqual(stub.order, [.persona, .smallTalk], "no request for a read before the owner's yes")
+        // Nobody has a read, so no person gets a portrait, and the owner's dials, which show only beside a
+        // person's, are not asked for either: nothing of the owner's calls goes before the yes.
+        XCTAssertFalse(stub.kinds.contains(.portrait))
         XCTAssertEqual(out.portraits?.due, 0)
+        XCTAssertNil(out.portraits?.line)
         guard case .wait(let wait)? = out.reads?.decision else { return XCTFail("\(String(describing: out.reads))") }
         XCTAssertEqual(wait.title, "Read for 1 person")
         XCTAssertNotNil(out.reads?.yesGives)

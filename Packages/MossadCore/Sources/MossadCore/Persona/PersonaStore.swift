@@ -45,12 +45,16 @@ public struct PersonaStore: Sendable {
         return try StoredFile.load(Persona.self, from: url(person), decoder: .coach, recovery: .local)
     }
 
+    /// Whether this build may write the person's file: not a file of a later build. A step asks before a request
+    /// whose answer it could not save.
+    public func canSave(_ person: String) -> Bool {
+        guard let data = try? Data(contentsOf: url(person)), let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int else { return true }
+        return version <= Persona.currentVersion
+    }
+
     /// Writes the file, unless the file on disk is from a later build.
     public func save(_ persona: Persona) throws {
-        if let data = try? Data(contentsOf: url(persona.person)), let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int,
-           version > Persona.currentVersion {
-            throw NewerFile(person: persona.person)
-        }
+        guard canSave(persona.person) else { throw NewerFile(person: persona.person) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var p = persona
         p.version = min(p.version, Persona.currentVersion)

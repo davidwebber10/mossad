@@ -17,13 +17,16 @@ public struct PersonPortraitWriter: Sendable {
         public var proofs: [String]
         /// The point's moments whose line is still the person's, as the record has them now. Never sent.
         public var moments: [PersonaPointer]
+        /// The point's own id in the read (`PersonBrief.pointIDs`), which a saved portrait keeps. Never sent.
+        public var point: String?
 
-        public init(id: String, section: String, text: String, proofs: [String] = [], moments: [PersonaPointer] = []) {
+        public init(id: String, section: String, text: String, proofs: [String] = [], moments: [PersonaPointer] = [], point: String? = nil) {
             self.id = id
             self.section = section
             self.text = text
             self.proofs = proofs
             self.moments = moments
+            self.point = point
         }
     }
 
@@ -208,6 +211,8 @@ public struct PersonPortraitWriter: Sendable {
             for m in ids.flatMap(\.moments) where !out.contains(m) && out.count < PersonaPortrait.maxMoments { out.append(m) }
             return out
         }
+        /// The read's own ids of the points that an item stands on. Nil when the input has none.
+        func own(_ from: [Point]) -> [String]? { from.compactMap(\.point).nonEmpty }
         let first = PersonNames.first(input.name)
         var dropped = 0, droppedChips = 0
 
@@ -217,21 +222,23 @@ public struct PersonPortraitWriter: Sendable {
             let from = d.from.compactMap(point)
             // A place that no point of the read shows is a guess.
             guard !from.isEmpty else { dropped += 1; continue }
-            dials.append(PersonaPortrait.Dial(dimension: d.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), place: place, moments: moments(from)))
+            dials.append(PersonaPortrait.Dial(dimension: d.id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), place: place, moments: moments(from),
+                                             points: own(from)))
         }
         var chips: [PersonaPortrait.Chip] = []
         for c in reply.chips {
             guard let words = PersonaWriter.named(c.words, first: first).nonBlank else { continue }
             guard let from = point(c.from) else { dropped += 1; continue }
             guard problems(in: [words], input: input).isEmpty else { droppedChips += 1; continue }
-            chips.append(PersonaPortrait.Chip(words: words, moments: moments([from])))
+            chips.append(PersonaPortrait.Chip(words: words, moments: moments([from]), points: own([from])))
         }
         // A tile keeps its words with no proof.
         let superpowerFrom = point(reply.superpower_from), kryptoniteFrom = point(reply.kryptonite_from)
         if reply.superpower.nonBlank != nil, superpowerFrom == nil { dropped += 1 }
         if reply.kryptonite.nonBlank != nil, kryptoniteFrom == nil { dropped += 1 }
         let portrait = PersonaPortrait(dials: dials, chips: chips, superpowerMoments: moments([superpowerFrom].compactMap { $0 }),
-                                       kryptoniteMoments: moments([kryptoniteFrom].compactMap { $0 }), calls: input.calls, readUpdated: input.readUpdated, written: now)
+                                       kryptoniteMoments: moments([kryptoniteFrom].compactMap { $0 }), superpowerPoints: own([superpowerFrom].compactMap { $0 }),
+                                       kryptonitePoints: own([kryptoniteFrom].compactMap { $0 }), calls: input.calls, readUpdated: input.readUpdated, written: now)
 
         // The owner's own name stays, and the reply's name is not read.
         let fixed = PersonaArchetypeWriter.fixedName(current)
@@ -272,17 +279,37 @@ public struct PersonPortraitWriter: Sendable {
 
     // MARK: The request and its second try
 
+    /// What to do about an answer whose words were refused.
+    public enum Second: Sendable {
+        /// One more request, with the reasons.
+        case ask
+        /// No more request: what the first answer gives is saved.
+        case settle
+        /// Not now (a call started): nothing is settled.
+        case stop
+    }
+
+    /// The second request did not go, and the first answer is not settled. `requests`: what was sent.
+    public struct Stopped: Error, Sendable {
+        public var requests: Int
+    }
+
     /// The portrait of one person, and what to save of the archetype. An answer whose words are refused is asked
-    /// once more with the reasons, when `retry` allows it. `current`: the person's archetype of now.
+    /// once more with the reasons, when `retry` says so. `current`: the person's archetype of now.
     public func write(_ input: Input, current: PersonaArchetype?, sameRead: Bool, now: Date,
-                      retry: @Sendable () -> Bool = { true }) async throws -> (made: Made, answers: [Output]) {
+                      retry: @Sendable () async -> Second = { .ask }) async throws -> (made: Made, answers: [Output]) {
         var reply = try await ask(input, current: current, reasons: [])
         var answers = [reply]
         var checked = Self.checked(reply, input: input, current: current, now: now)
-        if !checked.problems.isEmpty, retry() {
-            reply = try await ask(input, current: current, reasons: checked.problems.map(\.reason))
-            answers.append(reply)
-            checked = Self.checked(reply, input: input, current: current, now: now)
+        if !checked.problems.isEmpty {
+            switch await retry() {
+            case .ask:
+                reply = try await ask(input, current: current, reasons: checked.problems.map(\.reason))
+                answers.append(reply)
+                checked = Self.checked(reply, input: input, current: current, now: now)
+            case .settle: break
+            case .stop: throw Stopped(requests: answers.count)
+            }
         }
         var made = Self.settled(checked, current: current, sameRead: sameRead, now: now)
         made.requests = answers.count

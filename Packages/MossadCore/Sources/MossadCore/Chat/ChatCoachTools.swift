@@ -122,9 +122,7 @@ extension ChatTools {
     }
 
     /// Whether two live saved people have this name.
-    static func sharedName(_ name: String, in people: [Person]) -> Bool {
-        people.filter { $0.isLive && $0.displayName == name }.count > 1
-    }
+    static func sharedName(_ name: String, in people: [Person]) -> Bool { CoachPeople.sharedName(name, in: people) }
 
     func coachProfileText() -> String {
         let p = shownProfile

@@ -30,12 +30,8 @@ public enum PersonPortraitTrial {
 
     /// The people with a read that shows, as the run reads them: the most calls first.
     static func subjects(context c: PersonReadEvidence.Context, profile: CoachProfile) -> [Subject] {
-        let others = c.saved.others.filter { !c.saved.notProfiled.contains($0.id) }
-        let shared = Set(Dictionary(grouping: others, by: \.name).filter { $0.value.count > 1 }.keys)
-        return others.filter { !shared.contains($0.name) }.compactMap { other in
-            guard let brief = profile.note(on: other.name, people: c.saved)?.value.brief, brief.shows(ofOwner: false) else { return nil }
-            return Subject(id: other.id, name: other.name, brief: brief)
-        }.sorted { ($0.brief.calls, $1.id) > ($1.brief.calls, $0.id) }
+        PersonPortraitRun.shown(saved: c.saved, profile: profile).map { Subject(id: $0.person, name: $0.name, brief: $0.brief) }
+            .sorted { ($0.brief.calls, $1.id) > ($1.brief.calls, $0.id) }
     }
 
     /// One typed person: the subject, or the line that says why there is none.

@@ -122,6 +122,35 @@ final class PersonPortraitWriterTests: XCTestCase {
         XCTAssertEqual(input.points[3].moments.count, 2)
     }
 
+    func testACallThatLeftGivesNoProofAndNoMoment() {
+        let all = samInput()
+        XCTAssertTrue(all.points[1].proofs.contains("What does that compare with?"))
+        XCTAssertTrue(all.points.flatMap(\.moments).contains { $0.callID == "c1" })
+        let input = PersonPortraitWriter.input(person: "id-sam", name: "Sam Carter", brief: world.samRead, context: context(), gone: ["c1"])
+        XCTAssertFalse(input.points.flatMap(\.proofs).contains("What does that compare with?"))
+        XCTAssertFalse(input.points.flatMap(\.moments).contains { $0.callID == "c1" })
+        XCTAssertEqual(input.points.map(\.text), all.points.map(\.text), "the read's own words stay")
+        XCTAssertFalse(PersonPortraitWriter.user(input, current: nil).contains("What does that compare with?"))
+        XCTAssertEqual(PersonPortraitWriter.momentCalls(world.samRead).contains("c1"), true)
+    }
+
+    func testAReadHasPointsWithAHeadlineOrOnePointWithWords() {
+        XCTAssertTrue(PersonPortraitWriter.hasPoints(world.samRead))
+        XCTAssertTrue(PersonPortraitWriter.hasPoints(PersonBrief(headline: "Sam checks first.", sections: [], calls: 6, updated: now)))
+        let blank = PersonBrief(headline: " ", sections: [PersonBrief.Section(title: "T", points: [PersonBrief.Point(text: "", moments: [])])], calls: 6, updated: now)
+        XCTAssertFalse(PersonPortraitWriter.hasPoints(blank))
+        XCTAssertTrue(PersonPortraitWriter.input(person: "id-sam", name: "Sam Carter", brief: blank, context: context()).points.isEmpty)
+    }
+
+    /// The limit of the handles, as a known fact: the read's own helper replaces whole names, and the first names
+    /// of the person and the owner. Another saved person's first name alone, in the read's own words, stays.
+    func testAnotherSavedPersonsLoneFirstNameStaysInTheReadsWords() throws {
+        var brief = world.samRead
+        brief.sections[0].points[0].text = "Sam asks Ana for the baseline, and Ana Ruiz sends it. Avery waits."
+        let user = PersonPortraitWriter.user(samInput(brief), current: nil)
+        XCTAssertTrue(user.contains("R1 | How P1 thinks | P1 asks Ana for the baseline, and Other sends it. Owner waits."), user)
+    }
+
     func testTheRequestSaysWhatTheCardIsForAndThatADialMayBeUnknown() {
         let system = PersonPortraitWriter.system
         XCTAssertTrue(system.contains("from the coach's read of that person"))
@@ -175,6 +204,18 @@ final class PersonPortraitWriterTests: XCTestCase {
         XCTAssertEqual(p.chips[0].moments.first, world.pointer("c1", "compare with"))
         XCTAssertEqual(p.superpowerMoments.first, world.pointer("c1", "compare with"))
         XCTAssertEqual(p.kryptoniteMoments.count, 3)
+
+        // Each item keeps the ids of the read's own points that it stands on.
+        let read = world.samRead
+        func id(_ section: Int, _ point: Int) -> String { PersonPageData.id(of: read.sections[section].points[point]) }
+        XCTAssertEqual(input.points.map(\.point).first, PersonBrief.Point.id(of: read.headline))
+        XCTAssertEqual(Set(input.points.compactMap(\.point)), read.pointIDs)
+        XCTAssertEqual(p.dials[1].points, [input.points[8].point, input.points[1].point].compactMap { $0 })
+        XCTAssertEqual(p.dials[3].points, [id(0, 1)], "risk stands on the second point of the first section")
+        XCTAssertEqual(p.chips[1].points, [id(0, 1)])
+        XCTAssertEqual(p.superpowerPoints, [id(0, 0)])
+        XCTAssertEqual(p.kryptonitePoints, [input.points[8].point].compactMap { $0 })
+        XCTAssertFalse(p.isStale(read: read.pointIDs))
     }
 
     func testAnIDThatIsNoPointDropsItsDialOrChipAndKeepsATilesWords() async throws {
@@ -221,7 +262,7 @@ final class PersonPortraitWriterTests: XCTestCase {
 
         // No second request when the cap has no room for it.
         let capped = PortraitStubModel([bad])
-        _ = try await PersonPortraitWriter(llm: capped).write(samInput(), current: nil, sameRead: false, now: now, retry: { false })
+        _ = try await PersonPortraitWriter(llm: capped).write(samInput(), current: nil, sameRead: false, now: now, retry: { .settle })
         XCTAssertEqual(capped.users.count, 1)
     }
 
@@ -340,7 +381,7 @@ final class PersonPortraitWriterTests: XCTestCase {
         XCTAssertEqual(small.calls + small.left, whole.calls)
         XCTAssertLessThanOrEqual(small.text.count, whole.text.count / 3)
         XCTAssertTrue(whole.text.hasPrefix(small.text), "the newest calls first")
-        XCTAssertEqual(OwnerPortraitWriter.packCharacters, 200_000)
+        XCTAssertEqual(OwnerPortraitWriter.packCharacters, 400_000)
         XCTAssertNil(OwnerPortraitWriter.pack(context: c, gone: Set(world.records.map(\.id))))
     }
 
