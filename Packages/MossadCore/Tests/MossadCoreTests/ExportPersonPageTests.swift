@@ -104,8 +104,17 @@ final class ExportPersonPageTests: XCTestCase {
         XCTAssertEqual(phrases.map(\.count), page.phrases.map(\.count))
         XCTAssertEqual(phrases.map(\.weight), [1, 2, 2, 3, 3, 3])
 
-        // The Pulse has the weeks: the older chart of the same weeks is gone.
-        XCTAssertFalse(group("How you two talk", in: d).contains { if case .charts = $0 { true } else { false } })
+        // The Pulse has the weeks: the older chart of the same weeks is gone. "You and Sam" has the cut-ins and the
+        // questions: the older table keeps the rows that part does not have.
+        let talk = group("How you two talk", in: d)
+        XCTAssertFalse(talk.contains { if case .charts = $0 { true } else { false } })
+        guard case .table(let table)? = talk.first(where: { if case .table = $0 { true } else { false } }) else { return XCTFail("no table") }
+        XCTAssertEqual(table.rows.map { $0.first?.shown() }, ["Speaks first", "Usual reply"])
+        guard case .text(let together, .body)? = talk.first else { return XCTFail("no summary line") }
+        XCTAssertTrue(together.hasPrefix("32 calls together"), together)
+        // The read has the habits with their moments: the older list of them is gone, and what the owner confirmed stays.
+        XCTAssertEqual(group("What you confirmed", in: d), [.list([ExportItem("Sam leads the platform budget")], .bullet)])
+        XCTAssertFalse(d.allText.contains("How they think"))
         for never in ["id-sam", "Speaker ", "Not known", "NOTE"] { XCTAssertFalse(d.allText.contains { $0.contains(never) }, never) }
     }
 

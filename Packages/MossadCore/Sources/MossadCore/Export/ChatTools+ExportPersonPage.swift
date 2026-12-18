@@ -46,7 +46,8 @@ extension ChatTools {
             func tile(_ two: PersonPageData.Two?, _ label: String) -> ExportTile? {
                 two.map { ExportTile("\(PersonPageData.Talk.number($0.you)) · \(PersonPageData.Talk.number($0.them))", label, note: "you · \(page.first)") }
             }
-            extras.tiles = [tile(talk.cutIns, "cut-ins an hour"), tile(talk.questions, "questions a call")].compactMap { $0 }
+            extras.cutIns = tile(talk.cutIns, "cut-ins an hour")
+            extras.questions = tile(talk.questions, "questions a call")
         }
         extras.smallTalk = page.smallTalk.map { ExportItem($0.text, trailing: exportDay($0.date)) }
         extras.phrases = page.phrases.enumerated().map { ExportPhrase($0.element.text, count: $0.element.count, weight: SignaturePhrases.weight(rank: $0.offset)) }

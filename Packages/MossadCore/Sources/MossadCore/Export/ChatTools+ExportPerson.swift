@@ -10,16 +10,18 @@ struct PersonExportExtras: Equatable, Sendable {
     var weeks: ExportWeeks?
     var read: ExportRead?
     var dials: [ExportDial]
-    /// "You and Sam": the sentences, the talk split of the 1:1s, and up to three tiles.
+    /// "You and Sam": the sentences, the talk split of the 1:1s, and the two tiles.
     var pairs: [ExportPair]
     var talk: ExportSplit?
-    var tiles: [ExportTile]
+    var cutIns: ExportTile?
+    var questions: ExportTile?
+    var tiles: [ExportTile] { [cutIns, questions].compactMap { $0 } }
     /// Each line with its day as `trailing`.
     var smallTalk: [ExportItem]
     var phrases: [ExportPhrase]
 
     init(archetype: String? = nil, line: String? = nil, superpower: String? = nil, kryptonite: String? = nil, weeks: ExportWeeks? = nil,
-                read: ExportRead? = nil, dials: [ExportDial] = [], pairs: [ExportPair] = [], talk: ExportSplit? = nil, tiles: [ExportTile] = [],
+                read: ExportRead? = nil, dials: [ExportDial] = [], pairs: [ExportPair] = [], talk: ExportSplit? = nil, cutIns: ExportTile? = nil, questions: ExportTile? = nil,
                 smallTalk: [ExportItem] = [], phrases: [ExportPhrase] = []) {
         self.archetype = archetype
         self.line = line
@@ -30,7 +32,8 @@ struct PersonExportExtras: Equatable, Sendable {
         self.dials = dials
         self.pairs = pairs
         self.talk = talk
-        self.tiles = Array(tiles.prefix(3))
+        self.cutIns = cutIns
+        self.questions = questions
         self.smallTalk = smallTalk
         self.phrases = phrases
     }
@@ -116,12 +119,13 @@ extension ChatTools {
         }
 
         // Style, the two of you, small talk, and the phrases.
+        let tiles = sure ? extras.tiles : []
         if reads, extras.dials.contains(where: { $0.value != nil }) { blocks += [.section("Style"), .dials(extras.dials, name: first)] }
         if sure {
             var both: [ExportBlock] = []
             if reads, !extras.pairs.isEmpty { both.append(.pairs(extras.pairs)) }
             if let talk = extras.talk, !talk.isEmpty { both.append(.split(talk)) }
-            if !extras.tiles.isEmpty { both.append(.tiles(Array(extras.tiles.prefix(3)))) }
+            if !tiles.isEmpty { both.append(.tiles(tiles)) }
             if !both.isEmpty { blocks += [.section("You and \(first)")] + both }
             if !extras.smallTalk.isEmpty {
                 blocks += [.section("Small talk"), .list(extras.smallTalk, .bullet), .text("Only what \(first) said in a call.", .note)]
@@ -170,7 +174,8 @@ extension ChatTools {
             let confirmed = byID.isEmpty && !shared ? coach.learnings(named: name) : byID
             var knowledge: [ExportBlock] = []
             if !confirmed.isEmpty { knowledge += [.section("What you confirmed"), .list(confirmed.map { ExportItem($0.text) }, .bullet)] }
-            if let traits = read?.traits, !traits.isEmpty {
+            // "How Sam thinks" in the coach's read says the same with its moments: the list of habits shows only without it.
+            if coachRead == nil, let traits = read?.traits, !traits.isEmpty {
                 knowledge.append(knowledge.isEmpty ? .section("How they think") : .subsection("How they think"))
                 knowledge.append(.list(traits.map { ExportItem($0.statement, detail: Self.personSentence($0.confidenceLine)) }, .bullet))
             }
@@ -178,7 +183,9 @@ extension ChatTools {
         }
 
         // How you two talk: the Analytics tab.
-        if let r = relation, r.calls > 0 { blocks += personTalk(r, stats: stats, first: first, pulse: pulse != nil) }
+        if let r = relation, r.calls > 0 {
+            blocks += personTalk(r, stats: stats, first: first, pulse: pulse != nil, cutIns: sure && extras.cutIns != nil, questions: sure && extras.questions != nil)
+        }
 
         // The owner's own lists come last: the points for next time, then the tasks.
         if !isOwner, let id = s.id, let book = paths.flatMap({ NextTimeBook.peek(in: $0.nextTime) }) {
@@ -251,19 +258,19 @@ extension ChatTools {
         return tiles
     }
 
-    private func personTalk(_ r: PersonRelation, stats: PersonStats, first: String, pulse: Bool) -> [ExportBlock] {
+    /// `cutIns`, `questions`: "You and Sam" shows that number, so the table does not show it again.
+    private func personTalk(_ r: PersonRelation, stats: PersonStats, first: String, pulse: Bool, cutIns: Bool, questions: Bool) -> [ExportBlock] {
         var blocks: [ExportBlock] = [.section("How you two talk")]
         var together = "\(r.calls) \(r.calls == 1 ? "call" : "calls") together, \(Self.personLength(r.seconds))"
         if let gap = r.averageGapDays { together += String(format: ", about every %.0f days", gap) }
         blocks.append(.text(together, .body))
         func rate(_ v: Double?) -> ExportCell { v.map { .text(String(format: "%.1f", $0)) } ?? .empty }
         func pause(_ v: TimeInterval?) -> ExportCell { v.map { .text(String(format: "%.1f s", $0)) } ?? .empty }
-        let rows: [[ExportCell]] = [
-            [.text("Speaks first"), .text("\(r.ownerFirst)"), .text("\(r.theyFirst)")],
-            [.text("Questions an hour"), rate(r.myQuestionsPerHour), rate(r.theirQuestionsPerHour)],
-            [.text("Cuts in an hour"), rate(r.iInterruptPerHour), rate(r.theyInterruptPerHour)],
-            [.text("Usual reply"), pause(r.myReply), pause(r.theirReply)],
-        ].filter { $0[1] != .empty || $0[2] != .empty }
+        var rows: [[ExportCell]] = [[.text("Speaks first"), .text("\(r.ownerFirst)"), .text("\(r.theyFirst)")]]
+        if !questions { rows.append([.text("Questions an hour"), rate(r.myQuestionsPerHour), rate(r.theirQuestionsPerHour)]) }
+        if !cutIns { rows.append([.text("Cuts in an hour"), rate(r.iInterruptPerHour), rate(r.theyInterruptPerHour)]) }
+        rows.append([.text("Usual reply"), pause(r.myReply), pause(r.theirReply)])
+        rows = rows.filter { $0[1] != .empty || $0[2] != .empty }
         blocks.append(.table(ExportTable(columns: [ExportColumn("", weight: 2), ExportColumn("You", trailing: true), ExportColumn(first, trailing: true)],
                                          rows: rows)))
         let weeks = r.weekly.reduce(0) { $0 + $1.calls }

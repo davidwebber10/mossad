@@ -416,7 +416,7 @@ final class ExportPersonTests: XCTestCase {
                            tip: "Send the numbers the day before, so the time is already used."),
                 ExportPair(differs: false, text: "You both say no plainly.", tip: "A direct objection is safe here.")],
         talk: ExportSplit(left: 0.32, right: 0.59, leftLabel: "You 32%", rightLabel: "Sam 59%", caption: "Of the talk in your 1:1s"),
-        tiles: [ExportTile("4 · 11", "cut-ins an hour", note: "you · Sam"), ExportTile("6 · 14", "questions a call", note: "you · Sam")],
+        cutIns: ExportTile("4 · 11", "cut-ins an hour", note: "you · Sam"), questions: ExportTile("6 · 14", "questions a call", note: "you · Sam"),
         smallTalk: [ExportItem("Goes to Italy in January, two weeks in Puglia", trailing: "Dec 3"),
                     ExportItem("Daughter plays in the cup final on Saturday", trailing: "Dec 10"),
                     ExportItem("Moved to a new house in October", trailing: "Nov 5")],
@@ -447,6 +447,47 @@ final class ExportPersonTests: XCTestCase {
                        [.phrases(e.phrases), .text("The words Sam says much more often than the other people in your meetings.", .note)])
         XCTAssertFalse(sections(d).contains("How to present to Sam"), "the read takes the card's place")
         XCTAssertFalse(d.allText.contains("Open with the answer."))
+    }
+
+    func testTheTalkTableKeepsOnlyTheRowsThatYouAndSamDoesNotShow() throws {
+        try saveRichData()
+        func talk(_ d: ExportDocument) -> [String] {
+            group("How you two talk", in: d).flatMap { block -> [String] in
+                if case .table(let t) = block { return t.rows.compactMap { $0.first?.shown() } }
+                return []
+            }
+        }
+        let all = talk(try document(tools().exportPersonProfile("id-sam", extras: PersonExportExtras())))
+        XCTAssertEqual(all, ["Speaks first", "Questions an hour", "Cuts in an hour", "Usual reply"])
+        // One thing has one number in the file: what "You and Sam" shows is not in the older table again.
+        let both = try document(tools().exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertEqual(talk(both), ["Speaks first", "Usual reply"])
+        XCTAssertTrue(group("How you two talk", in: both).contains(.text("36 calls together, 18 h, about every 3 days", .body)), "the summary line stays")
+        var one = Self.fullExtras
+        one.questions = nil
+        XCTAssertEqual(talk(try document(tools().exportPersonProfile("id-sam", extras: one))), ["Speaks first", "Questions an hour", "Usual reply"])
+        one.questions = Self.fullExtras.questions
+        one.cutIns = nil
+        XCTAssertEqual(talk(try document(tools().exportPersonProfile("id-sam", extras: one))), ["Speaks first", "Cuts in an hour", "Usual reply"])
+        // Two people of one name: "You and Sam" does not show, so the table is whole.
+        let two = people + [person("id-sam2", "Sam Carter", email: "sam2@example.com")]
+        XCTAssertEqual(talk(try document(tools(people: two).exportPersonProfile("Sam Carter", extras: Self.fullExtras))), all)
+    }
+
+    func testTheReadOfNowTakesThePlaceOfTheHabitList() throws {
+        try saveRichData()
+        // "How Sam thinks" in the read says the same with its moments: the older list under it is a weaker second version.
+        let with = try document(tools().exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertEqual(group("What you confirmed", in: with), [.list([ExportItem("Sam leads the platform budget")], .bullet)])
+        XCTAssertFalse(with.allText.contains("How they think"))
+        XCTAssertFalse(with.allText.contains("Sam asks for the answer first."))
+        var e = Self.fullExtras
+        e.read = nil
+        let without = try document(tools().exportPersonProfile("id-sam", extras: e))
+        XCTAssertTrue(group("What you confirmed", in: without).contains(.subsection("How they think")), "with no read the list shows as before")
+        // With the reads off no read shows, and the list was never there.
+        let off = try document(tools(personas: false).exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertFalse(off.allText.contains("How they think"))
     }
 
     func testThePulseTakesThePlaceOfTheCallsAWeekChart() throws {
@@ -508,7 +549,8 @@ final class ExportPersonTests: XCTestCase {
         e.talk = Self.fullExtras.talk
         XCTAssertEqual(group("You and Sam", in: try document(tools().exportPersonProfile("id-sam", extras: e))), [.split(try XCTUnwrap(e.talk))])
         e.talk = ExportSplit(left: 0, right: 0, leftLabel: "You", rightLabel: "Sam")
-        e.tiles = Self.fullExtras.tiles
+        e.cutIns = Self.fullExtras.cutIns
+        e.questions = Self.fullExtras.questions
         XCTAssertEqual(group("You and Sam", in: try document(tools().exportPersonProfile("id-sam", extras: e))), [.tiles(e.tiles)])
         // A line and two sentences with no archetype mean nothing alone.
         let h = try hero(try document(tools().exportPersonProfile("id-sam", extras: PersonExportExtras(line: "A line", superpower: "A", kryptonite: "B"))))
