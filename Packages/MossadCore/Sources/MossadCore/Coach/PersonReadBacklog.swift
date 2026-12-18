@@ -1,0 +1,266 @@
+import Foundation
+
+/// What this Mac remembers of the reads: when each person's read was last tried and with how many read calls, and
+/// the owner's yes to the first round. Ids, counts, and dates only. In the coach's folder, never synced.
+public struct PersonReadLedger: Codable, Equatable, Sendable {
+    static let fileName = "person-reads.json"
+
+    public enum Result: String, Codable, Sendable {
+        case written
+        /// Fewer than 2 sections passed, or the pack could not hold a pattern: asked again after 3 more calls.
+        case tooFew
+        /// The request failed: tried again after a day.
+        case failed
+    }
+
+    public struct Entry: Codable, Equatable, Sendable {
+        public var date: Date
+        public var calls: Int
+        public var result: Result
+    }
+
+    public struct Approval: Codable, Equatable, Sendable {
+        public var date: Date
+        public var model: String
+        /// Dollars for the first round, with a known price.
+        public var cap: Double?
+        /// People left, with an unknown price.
+        public var people: Int?
+    }
+
+    public var people: [String: Entry] = [:]
+    public var approval: Approval?
+    /// The dollars of the first round so far, against the approval's cap.
+    public var spent = 0.0
+    /// The first round ended: every person who was over the bar then was tried. From then on a read is written
+    /// and written again with no question.
+    public var firstRoundDone = false
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey { case people, approval, spent, firstRoundDone }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        people = (try? c.decodeIfPresent([String: Entry].self, forKey: .people)) ?? [:]
+        approval = try? c.decodeIfPresent(Approval.self, forKey: .approval)
+        spent = (try? c.decodeIfPresent(Double.self, forKey: .spent)) ?? 0
+        firstRoundDone = (try? c.decodeIfPresent(Bool.self, forKey: .firstRoundDone)) ?? false
+    }
+
+    public static func load(from dir: URL) -> PersonReadLedger {
+        (try? Data(contentsOf: dir.appendingPathComponent(fileName))).flatMap { try? JSONDecoder.coach.decode(PersonReadLedger.self, from: $0) } ?? PersonReadLedger()
+    }
+
+    public func save(to dir: URL) {
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try JSONEncoder.coach.encode(self).write(to: dir.appendingPathComponent(Self.fileName), options: .atomic)
+        } catch {
+            Log.error("The ledger of the reads could not be saved: \(error)")
+        }
+    }
+}
+
+/// Who is due for a read, what the first round costs, and the owner's yes to it. Pure but for `estimate(paths:)`
+/// and `approve(paths:)`, which read the profile and send nothing.
+public enum PersonReadBacklog {
+    public static let moreCalls = 3
+    public static let laterDays = 14.0
+    public static let laterCalls = 1
+    public static let retryHours = 20.0
+    public static let perRun = 3
+    /// The yes holds this long for its model.
+    public static let approvalDays = 30.0
+    /// The reply of each request, with the thinking of a model at high effort, for the estimate.
+    static let writerOutputTokens = 9_000
+    static let judgeOutputTokens = 3_500
+    /// A draft of about 14 points with 4 moments each.
+    static let judgePoints = 14
+    static let judgeMoments = 4
+
+    public enum Due: Equatable, Sendable {
+        /// No read in the style of now yet.
+        case first
+        case again
+    }
+
+    /// Whether a person's read is due. `brief`: the person's read of now, in any style.
+    public static func due(bar: PersonReadBar, brief: PersonBrief?, entry: PersonReadLedger.Entry?, now: Date) -> Due? {
+        guard bar.isMet else { return nil }
+        let current = brief.flatMap { ($0.style ?? 1) >= PersonBrief.currentStyle && $0.shows(ofOwner: false) ? $0 : nil }
+        // The last try counts when it is newer than the read: a try that gave no read waits for more calls too.
+        let tried = entry.flatMap { e in current.map { e.date > $0.updated } ?? true ? e : nil }
+        if let tried {
+            switch tried.result {
+            case .failed:
+                guard now.timeIntervalSince(tried.date) >= retryHours * 3600 else { return nil }
+                return current == nil ? .first : .again
+            case .tooFew, .written:
+                // A written try with no read of now: the read was taken away (a merge, a sync). Write it again.
+                if tried.result == .written, current == nil { return .first }
+                return bar.calls >= tried.calls + moreCalls ? (current == nil ? .first : .again) : nil
+            }
+        }
+        guard let current else { return .first }
+        let more = bar.calls - current.calls
+        if more >= moreCalls { return .again }
+        if more >= laterCalls, now.timeIntervalSince(current.updated) >= laterDays * 86_400 { return .again }
+        return nil
+    }
+
+    public struct Candidate: Sendable, Equatable {
+        public var person: String
+        public var name: String
+        public var bar: PersonReadBar
+        public var due: Due
+    }
+
+    /// The people whose read is due: a first read before a new one, and the person with the most calls first.
+    public static func due(context: PersonReadEvidence.Context, profile: CoachProfile, ledger: PersonReadLedger, now: Date) -> [Candidate] {
+        let saved = context.saved
+        return context.people.compactMap { id -> Candidate? in
+            guard let name = saved.name(of: id) else { return nil }
+            let bar = context.bar(of: id)
+            guard let due = due(bar: bar, brief: profile.note(on: name, people: saved)?.value.brief, entry: ledger.people[id], now: now) else { return nil }
+            return Candidate(person: id, name: name, bar: bar, due: due)
+        }.sorted { a, b in
+            (a.due == .first ? 0 : 1, -a.bar.calls, a.person) < (b.due == .first ? 0 : 1, -b.bar.calls, b.person)
+        }
+    }
+
+    // MARK: The estimate
+
+    public struct Estimate: Sendable, Equatable {
+        /// The people of the first round.
+        public var people: Int
+        public var inputTokens: Int
+        public var outputTokens: Int
+        public var dollars: Double
+        /// False for a cloud model with no list price.
+        public var priceKnown: Bool
+        /// A model on this Mac or on the owner's own server.
+        public var free: Bool
+        public var model: String
+    }
+
+    /// The dollars of a request's tokens for the coach's model, and whether the price is known.
+    public static func price(service: UsageEvent.Service, model: String) -> (known: Bool, cost: @Sendable (Int, Int) -> Double) {
+        let cost: @Sendable (Int, Int) -> Double = { input, output in
+            Pricing.cost(UsageEvent(date: Date(), callID: nil, service: service, purpose: .coach, model: model, inputTokens: input, outputTokens: output))
+        }
+        return (service == .local || cost(1_000_000, 0) > 0, cost)
+    }
+
+    /// The tokens of one person's two requests, from the real pack: the writer's by its characters, the judge's by
+    /// the size of this pack's moments.
+    static func tokens(_ e: PersonReadEvidence) -> (input: Int, output: Int) {
+        let writer = (PersonReadPrompt.writerSystem.count + PersonReadPrompt.writerUser(e).count) / 4
+        let all = e.moments + e.lines
+        let moment = all.isEmpty ? 0 : all.reduce(0) { $0 + PersonReadPrompt.momentText($1).count } / all.count
+        let judge = (PersonReadPrompt.judgeSystem.count + judgePoints * (200 + judgeMoments * moment)) / 4
+        return (writer + judge, writerOutputTokens + judgeOutputTokens)
+    }
+
+    /// What the first round would cost, from the packs as they are. No request.
+    public static func estimate(candidates: [Candidate], context: PersonReadEvidence.Context, profile: CoachProfile, model: String, service: UsageEvent.Service,
+                                now: Date) -> Estimate {
+        let price = price(service: service, model: model)
+        var input = 0, output = 0, people = 0
+        for c in candidates where c.due == .first {
+            guard let e = PersonReadEvidence.build(person: c.person, context: context, profile: profile, now: now), e.canStand else { continue }
+            let t = tokens(e)
+            input += t.input
+            output += t.output
+            people += 1
+        }
+        return Estimate(people: people, inputTokens: input, outputTokens: output, dollars: price.cost(input, output), priceKnown: price.known, free: service == .local,
+                        model: model)
+    }
+
+    // MARK: The owner's yes
+
+    public enum Wait: Equatable, Sendable {
+        case needsYes(people: Int, dollars: Double, model: String)
+        case free(people: Int, model: String)
+        case unknownPrice(people: Int, model: String)
+        case capReached(people: Int, spent: Double, cap: Double)
+
+        /// The line for Settings > Coach.
+        public var text: String {
+            switch self {
+            case .needsYes(let people, let dollars, let model):
+                String(format: "Mossad can write a read of how %@ think%@, from the calls it already read. Once, with %@, that costs about $%.2f.",
+                       people == 1 ? "1 person" : "\(people) people", people == 1 ? "s" : "", model, dollars)
+            case .free(let people, let model):
+                "Mossad can write a read of how \(people == 1 ? "1 person thinks" : "\(people) people think"), from the calls it already read, with \(model)."
+            case .unknownPrice(let people, let model):
+                "Mossad can write a read of how \(people == 1 ? "1 person thinks" : "\(people) people think"). It does not know the price of \(model)."
+            case .capReached(let people, let spent, let cap):
+                String(format: "%@ still wait%@ for a read: $%.2f of the $%.2f you agreed to is spent.", people == 1 ? "1 person" : "\(people) people",
+                       people == 1 ? "s" : "", spent, cap)
+            }
+        }
+    }
+
+    public enum Decision: Equatable, Sendable {
+        /// Nobody waits for a first read.
+        case done
+        /// Write: within these dollars (nil: no dollar limit) and for this many people at most (nil: no count).
+        case write(dollars: Double?, people: Int?)
+        case wait(Wait)
+    }
+
+    /// What one yes gives: the estimate and a quarter, 25 cents at least.
+    public static func yesGives(estimate: Double) -> Double { max(0.25, (estimate * 1.25 * 100).rounded(.up) / 100) }
+
+    /// What to do about the first round. It never starts by itself: also a free model waits for the yes, since
+    /// the read changes what the person's page shows.
+    public static func decide(ledger: PersonReadLedger, estimate: Estimate, now: Date) -> Decision {
+        if ledger.firstRoundDone { return .write(dollars: nil, people: nil) }
+        guard estimate.people > 0 else { return .done }
+        let yes = ledger.approval.flatMap { $0.model == estimate.model && now.timeIntervalSince($0.date) < approvalDays * 86_400 ? $0 : nil }
+        guard let yes else {
+            if estimate.free { return .wait(.free(people: estimate.people, model: estimate.model)) }
+            if !estimate.priceKnown { return .wait(.unknownPrice(people: estimate.people, model: estimate.model)) }
+            return .wait(.needsYes(people: estimate.people, dollars: estimate.dollars, model: estimate.model))
+        }
+        if estimate.free { return .write(dollars: nil, people: nil) }
+        if let people = yes.people {
+            return people > 0 ? .write(dollars: nil, people: people) : .wait(.unknownPrice(people: estimate.people, model: estimate.model))
+        }
+        let cap = yes.cap ?? 0
+        let left = ((cap - ledger.spent) * 10_000).rounded(.down) / 10_000
+        guard left > 0 else { return .wait(.capReached(people: estimate.people, spent: ledger.spent, cap: cap)) }
+        return .write(dollars: left, people: nil)
+    }
+
+    /// The owner's yes, as the ledger keeps it.
+    public static func approved(_ ledger: PersonReadLedger, estimate: Estimate, now: Date) -> PersonReadLedger {
+        var out = ledger
+        out.approval = estimate.priceKnown || estimate.free
+            ? PersonReadLedger.Approval(date: now, model: estimate.model, cap: out.spent + yesGives(estimate: estimate.dollars), people: nil)
+            : PersonReadLedger.Approval(date: now, model: estimate.model, cap: nil, people: estimate.people)
+        return out
+    }
+
+    // MARK: From the profile's files
+
+    /// The estimate of the first round and what the run would do now, for the row in Settings > Coach. It reads the
+    /// profile and sends nothing.
+    public static func state(paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]? = nil,
+                             now: Date = Date()) -> (estimate: Estimate, decision: Decision) {
+        let context = PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: facts ?? [])
+        let profile = CoachProfile.peek(in: paths.coach)
+        let ledger = PersonReadLedger.load(from: paths.coach)
+        let estimate = estimate(candidates: due(context: context, profile: profile, ledger: ledger, now: now), context: context, profile: profile, model: model,
+                                service: service, now: now)
+        return (estimate, decide(ledger: ledger, estimate: estimate, now: now))
+    }
+
+    /// The owner's yes in Settings > Coach: for this model, with the cap of its estimate.
+    public static func approve(paths: Paths, owner: String, model: String, service: UsageEvent.Service, now: Date = Date()) {
+        let estimate = state(paths: paths, owner: owner, model: model, service: service, now: now).estimate
+        approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)
+    }
+}

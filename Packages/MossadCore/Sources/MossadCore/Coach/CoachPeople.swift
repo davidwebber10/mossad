@@ -16,6 +16,8 @@ public struct CoachPeople: Sendable {
     private let resolver: PersonResolver
     private let all: [PersonID: Person]
     private let byName: [String: [Person]]
+    /// Each name of the owner, as a key: the note of the coach's memory under one of them is the owner's own.
+    private let ownerKeys: Set<String>
 
     public init(people: [Person]) {
         // A name that a person had before can be another person's name now (a voice named wrongly, then
@@ -27,12 +29,22 @@ public struct CoachPeople: Sendable {
         })
         all = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         byName = Dictionary(grouping: people.filter(\.isLive), by: \.displayName)
+        // A name that another saved person has now is that person's, as in `OwnerIdentity.read`.
+        let others = Set(people.filter { $0.isLive && !$0.isOwner }.map { PersonNames.key($0.displayName) })
+        ownerKeys = Set(people.filter { $0.isLive && $0.isOwner }.flatMap { [$0.displayName] + $0.forms.map(\.text) }.map(PersonNames.key))
+            .subtracting(others).subtracting([""])
     }
 
     /// The people on disk. It only reads: with no file, or a file that does not decode, there are no people.
     public static func read(paths: Paths) -> CoachPeople { CoachPeople(people: PeopleStore.peek(in: paths.people) ?? []) }
 
     public var isEmpty: Bool { all.isEmpty }
+
+    /// Whether the store has the owner as a person: without them, a name cannot be said to be another person's.
+    public var knowsOwner: Bool { !ownerKeys.isEmpty }
+
+    /// Whether a name is one of the owner's names.
+    public func isOwner(name: String) -> Bool { ownerKeys.contains(PersonNames.key(name)) }
 
     /// An id of a person in this store, also one that another record took in. An id from before the store started
     /// again points to nobody.
@@ -303,16 +315,36 @@ extension CoachProfile {
     /// questions about them, and the answers to cards about them. A view, never a write: the memory on the Mac keeps
     /// it all, and turning the switch on shows it again. The one rule for the copy that leaves the Mac, every
     /// tool's answer, and the app's pages.
-    public func withoutCoachData(on saved: CoachPeople) -> CoachProfile {
+    ///
+    /// Also without a read of another person in an older style (`PersonBrief.shows`): it retold the calls, and no
+    /// longer shows anywhere or leaves the Mac. `owner` is the name in Settings; the store's owner counts too.
+    public func withoutCoachData(on saved: CoachPeople, owner: String? = nil) -> CoachProfile {
         let off = saved.notProfiled
-        guard !off.isEmpty else { return self }
+        var p = withoutOlderReads(of: saved, owner: owner)
+        guard !off.isEmpty else { return p }
         func isOff(_ id: String?) -> Bool { id.map { off.contains(saved.canonical($0)) } ?? false }
-        var p = self
         p.people = people.filter { key, v in !isOff(v.person) && !isOff(saved.id(of: key)) }
         p.facts.removeAll { isOff($0.person) }
         p.guidance.removeAll { isOff($0.person) }
         p.questions.removeAll { isOff($0.person) }
         p.answers.removeAll { isOff($0.person) }
+        return p
+    }
+
+    /// The memory without each read of another person that is not in the style of now. The note and its calls stay.
+    /// A note is another person's when it has a person id, or when the owner is known and the name is not theirs.
+    /// With no owner known, a note with no id may be the owner's: it stays (unknown is not false).
+    public func withoutOlderReads(of saved: CoachPeople, owner: String? = nil) -> CoachProfile {
+        let ownerKey = owner.map(PersonNames.key).flatMap { $0.isEmpty ? nil : $0 }
+        func isOwner(_ name: String) -> Bool { saved.isOwner(name: name) || PersonNames.key(name) == ownerKey }
+        let known = saved.knowsOwner || ownerKey != nil
+        var p = self
+        for (name, note) in people {
+            guard let brief = note.brief else { continue }
+            let mine = isOwner(name) && saved.id(of: name) == nil
+            let other = !mine && (note.person != nil || saved.id(of: name) != nil || known)
+            if other, !brief.shows(ofOwner: false) { p.people[name]?.brief = nil }
+        }
         return p
     }
 }

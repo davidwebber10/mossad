@@ -81,9 +81,10 @@ final class CoachPrivacySyncTests: XCTestCase {
         var r = CallRecord(id: "a", platform: .meet, bundleID: "b", start: now, end: now.addingTimeInterval(600), status: .written)
         r.speakerNames = ["me:A": "Avery Webb", "them:A": "Sam Carter", "them:B": "Dana Lee"]
         let records = (0..<3).map { i -> CallRecord in var x = r; x.id = "c\(i)"; return x }
+        // The older writer is the owner's only. A person's read is `PersonReadRun`'s, which leaves out a person who
+        // keeps no read (`PersonReadRunTests`).
         let due = PersonBriefWriter.due(profile: CoachProfile(), records: records, owner: "Avery Webb", now: now, saved: CoachPeople(people: people))
-        XCTAssertTrue(due.contains("Sam Carter"))
-        XCTAssertFalse(due.contains("Dana Lee"))
+        XCTAssertEqual(due, ["Avery Webb"])
     }
 
     func testTheMirrorSendsEveryKindAndKeepsTheMainSyncsNotes() async throws {
