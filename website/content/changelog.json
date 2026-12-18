@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.33.1",
+      "date": "2026-12-18",
+      "notes": [
+        "The top of a person's page now shows for every person who has a read. The short name for how they work, their superpower, their kryptonite, the three habits under it, and the six style dials now come from the coach's read of your calls with them, and your own dials come from your own conversations. Before, they waited for a count that real calls almost never reached, so the card was missing. They arrive a few minutes after the update, with no question. \"Not right\" on a point of the read also takes away what the card took from it. The first round of reads now writes 3 people at the same time, so it takes about a third of the time. Before your yes in Settings > Coach, a person's page now says that the read waits for it."
+      ]
+    },
+    {
       "version": "2.33.0",
       "date": "2026-12-18",
       "notes": [
