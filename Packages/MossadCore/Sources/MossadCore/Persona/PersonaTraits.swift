@@ -236,11 +236,7 @@ public enum PersonaTraits {
         let s = byDay.values.reduce(0.0) { $0 + ($1.contains { $0.strength == .clear } ? 1 : 0.5) }
         // C: each day against, weighed by how much older it is than the newest support.
         let newest = support.map(\.date).max() ?? .distantPast
-        let c = Dictionary(grouping: counted, by: \.day).values.reduce(0.0) { sum, ms in
-            let date = ms.map(\.date).max() ?? newest
-            let age = max(0, newest.timeIntervalSince(date) / 86_400)
-            return sum + pow(0.5, age / PersonaConfidence.halfLifeDays) * (ms.contains { $0.strength == .clear } ? 1 : 0.5)
-        }
+        let c = weightedDays(counted, newest: newest)
         var number = PersonaConfidence.base(support: s, counter: c)
         let rating = text?.rating ?? .medium
         if rating == .high { number += PersonaConfidence.highRating }
@@ -278,6 +274,16 @@ public enum PersonaTraits {
         }
         return PersonaTrait(id: id, person: person, dimension: dimension, value: value, condition: condition, support: support, counter: counter,
                             supportDays: s, counterDays: (c * 1000).rounded() / 1000, text: text, answer: answer?.verdict, confidence: number, state: state)
+    }
+
+    /// Days of moments, each weighed by how much older it is than `newest` and as one half when it has weak moments
+    /// only. The weight of counter-evidence in the confidence, and of each side of a Style dial (`PersonaDials`).
+    static func weightedDays(_ moments: [PersonaEvidence], newest: Date) -> Double {
+        Dictionary(grouping: moments, by: \.day).values.reduce(0.0) { sum, ms in
+            let date = ms.map(\.date).max() ?? newest
+            let age = max(0, newest.timeIntervalSince(date) / 86_400)
+            return sum + pow(0.5, age / PersonaConfidence.halfLifeDays) * (ms.contains { $0.strength == .clear } ? 1 : 0.5)
+        }
     }
 
     /// Two topics or two settings: not all support from one series or one topic tag, or support in both settings.
