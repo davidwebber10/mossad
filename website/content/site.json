@@ -326,37 +326,27 @@
           "sources": ["Packages/MossadCore/Sources/MossadCore/People/OrgChart.swift", "App/OrgImportSheet.swift", "App/OrgChartView.swift"]
         },
         {
-          "id": "personas",
-          "title": "How to present to them",
-          "body": "After a few calls, a card says how a person likes to hear things, with each point tied to what they said.",
-          "details": [
-            "Shown only after three calls, or two with strong signs",
-            "Built from your own calls, not from a personality test",
-            "Turn it off for any person"
-          ],
-          "icon": "person.crop.rectangle",
-          "comingSoon": false,
-          "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaExtractor.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaCard.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaTraits.swift", "SharedUI/PersonaCardView.swift"]
-        },
-        {
           "id": "person-read",
           "title": "Know how each person thinks",
-          "body": "A person's page tells you how they think and how to work with them, with the proof from your own meetings one click away.",
+          "body": "A person's page tells you how they think and how to work with them, in plain words, with the proof from your own meetings one click away.",
           "details": [
+            "The coach's read: how they decide, what a short yes from them means, and words to try in your next meeting",
             "A short name for how they work, with what they do best and what gets in their way",
             "How they like to hear things beside how you say them, and what to change",
             "The phrases they say often, and the small talk to pick up next time",
             "How often you meet, and when it went quiet",
+            "Built from your own calls, not from a personality test",
+            "Say that a point is not right, and it does not come back",
             "Turn small talk off in Settings, or the reads off for any person"
           ],
           "icon": "brain.head.profile",
           "comingSoon": false,
-          "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaArchetype.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaDials.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaPairs.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SignaturePhrases.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SmallTalkRunner.swift", "Packages/MossadCore/Sources/MossadCore/People/PersonPulse.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadRun.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PeopleSteps.swift"]
+          "sources": ["Packages/MossadCore/Sources/MossadCore/Persona/PersonaArchetype.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaDials.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PersonaPairs.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SignaturePhrases.swift", "Packages/MossadCore/Sources/MossadCore/Persona/SmallTalkRunner.swift", "Packages/MossadCore/Sources/MossadCore/People/PersonPulse.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadRun.swift", "Packages/MossadCore/Sources/MossadCore/Persona/PeopleSteps.swift", "Packages/MossadCore/Sources/MossadCore/Coach/PersonReadWriter.swift", "App/PersonReadView.swift"]
         },
         {
           "id": "person-pdf",
           "title": "A profile you can print",
-          "body": "Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks.",
+          "body": "Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how they think, and the open tasks.",
           "details": [
             "From the More menu at the top right of the page",
             "The PDF does not name the app",
@@ -1009,6 +999,19 @@
           "icon": "cpu",
           "comingSoon": false,
           "sources": ["Packages/MossadCore/Sources/MossadCore/AI/Providers.swift", "Packages/MossadCore/Sources/MossadCore/AI/LocalServerModel.swift", "Packages/MossadCore/Sources/MossadCore/AI/AppleModel.swift", "App/LocalAISetup.swift"]
+        },
+        {
+          "id": "model-per-job",
+          "title": "A model for each kind of work",
+          "body": "Put your smartest model where insight matters and a fast one where it does not, so you get the best reads of people without paying top price for every summary.",
+          "details": [
+            "Notes, Coach, People, Chat, and small jobs each have their own choice",
+            "Each choice says what the work is, how often it runs, and which level fits it",
+            "Leave a choice alone and it follows a sensible default"
+          ],
+          "icon": "slider.horizontal.3",
+          "comingSoon": false,
+          "sources": ["Packages/MossadCore/Sources/MossadCore/AI/ModelJob.swift", "Packages/MossadCore/Sources/MossadCore/AI/ModelJobWords.swift", "Packages/MossadCore/Sources/MossadCore/Worker/ServiceSettings+Models.swift", "App/ModelRows.swift"]
         },
         {
           "id": "all-local",
