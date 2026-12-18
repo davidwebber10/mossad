@@ -54,7 +54,7 @@ final class PersonPageLeavesTests: XCTestCase {
         for sent in [SharedPayload.profile(memory, people: world.people), .profile(memory, people: world.people, owner: PersonPageWorld.owner)] {
             XCTAssertFalse(words(sent).contains("OLDER READ"))
             XCTAssertTrue(words(sent).contains("Avery works best from a short written plan."), "the owner's own read stays what it is")
-            XCTAssertTrue(words(sent).contains("Sam trusts a claim only after seeing"), "the read of now goes as before")
+            XCTAssertTrue(words(sent).contains("Sam trusts a claim only after she sees"), "the read of now goes as before")
         }
     }
 
@@ -74,7 +74,7 @@ final class PersonPageLeavesTests: XCTestCase {
                      "headlineMoments", "restsOn", "readNeeds", "dials", "pulse", "longestGap"]
         never += page.pairs.flatMap { [$0.text, $0.tip] }
         // The read of now is in neither: it goes only inside the coach's memory, as the read did before.
-        never += ["Sam trusts a claim only after seeing", "Do you want the detail?"]
+        never += ["Sam trusts a claim only after she sees", "Do you want the detail?"]
         for text in never { XCTAssertFalse(sent.localizedCaseInsensitiveContains(text), text) }
     }
 

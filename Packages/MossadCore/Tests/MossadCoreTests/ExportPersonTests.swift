@@ -361,7 +361,7 @@ final class ExportPersonTests: XCTestCase {
     /// Everything the person page can add, for a made-up person.
     static let fullExtras = PersonExportExtras(
         archetype: "The Auditor",
-        line: "Sam checks the numbers before the story. Sam looks at what can go wrong first, and seldom decides in the room.",
+        line: "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
         superpower: "Finds the weak number in a plan before it costs money.",
         kryptonite: "A number that you cannot source. Sam stops listening there.",
         weeks: ExportWeeks(counts: [1, 1, 2, 1, 0, 1, 1, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2, 1, 2],
@@ -371,36 +371,36 @@ final class ExportPersonTests: XCTestCase {
                            facts: [ExportFact("your usual rhythm", "Each week"), ExportFact("longest gap, in September", "3 weeks"),
                                    ExportFact("first met", "Mar 2025")]),
         read: ExportRead(
-            headline: "Sam trusts a claim only after seeing what it was measured against, and decides once the downside has a number.",
+            headline: "Sam trusts a claim only after she sees what it was measured against. She decides once the downside has a number.",
             sections: [
                 ExportRead.Section("How Sam thinks", points: [
-                    ExportRead.Point("Sam tests a new idea by asking what it compares with. Until there is a baseline, Sam treats the idea as a guess and holds back a view.",
+                    ExportRead.Point("Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess.",
                                      proofs: ["Dec 3 · “what does that compare with?”", "Nov 12 · “against which quarter?”", "Oct 8 · “so what was it before?”"]),
-                    ExportRead.Point("Sam looks for what can go wrong before what can go right. A plan with no named risk reads to Sam as a plan that nobody has checked.",
+                    ExportRead.Point("Sam looks for what can go wrong before what can go right. To her, a plan with no named risk is a plan that nobody checked.",
                                      proofs: ["Dec 10 · “and if that slips a month?”", "Nov 19 · “what breaks first?”"]),
-                    ExportRead.Point("Sam changes position when shown a number that was not there before, and almost never because the same point comes again with more force.",
+                    ExportRead.Point("Sam changes her mind for a number that she did not have before. She does not change it when the same point comes back louder.",
                                      proofs: ["Nov 5 · “okay, that I did not have. Then yes.”", "Sep 24 · “you said that already”"]),
                 ]),
                 ExportRead.Section("How Sam engages", points: [
-                    ExportRead.Point("A short “yep” from Sam means that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words.",
+                    ExportRead.Point("A short “yep” from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words.",
                                      proofs: ["Dec 10 · “yep. yep. go on.”", "Nov 26 · “so we hold the date and cut the scope, right?”"]),
-                    ExportRead.Point("When Sam goes quiet after a number, Sam is checking it. The next question shows what did not add up.",
+                    ExportRead.Point("When Sam goes quiet after a number, she is checking it. Her next question shows what did not add up.",
                                      proofs: ["Nov 12 · “hang on, is that net?”", "Oct 22 · “that is before the refund, I think”"]),
                 ]),
                 ExportRead.Section("How to engage Sam", points: [
-                    ExportRead.Point("Give the answer and its baseline in one sentence, then stop. Sam asks for the path when Sam wants it.",
+                    ExportRead.Point("Give Sam the answer and its baseline in one sentence, then stop. She asks for the path when she wants it.",
                                      say: "We are 4 points over plan, against 2 last quarter. Do you want the detail?",
                                      proofs: ["Dec 3 · “good, that is all I needed”"]),
-                    ExportRead.Point("Name the main risk before Sam does. It shows that the plan was checked, and Sam moves to the decision sooner.",
+                    ExportRead.Point("Name the main risk before Sam does. It shows her that the plan was checked, and she decides sooner.",
                                      say: "The one thing that can break this is the vendor date.",
                                      proofs: ["Nov 19 · “thanks for saying that first”"]),
                 ]),
                 ExportRead.Section("What Sam expects", points: [
-                    ExportRead.Point("Every number comes with its source and its date. Sam holds a quick update to this standard as much as a board paper.",
+                    ExportRead.Point("Sam wants the source and the date with every number. She holds a quick update to this standard as much as a board paper.",
                                      proofs: ["Dec 10 · “as of when?”", "Oct 8 · “who pulled this?”", "Sep 24 · “is that the closed month?”"]),
                 ]),
                 ExportRead.Section("Watch out for", points: [
-                    ExportRead.Point("“Let me think about it” is not a soft no. Sam comes back with a decision, most often in two days, and expects the open points to be closed by then.",
+                    ExportRead.Point("“Let me think about it” from Sam is not a soft no. She comes back with a decision, most often in two days.",
                                      proofs: ["Nov 26 · “I thought about it. Let us do it.”", "Oct 22 · “I will come back to you on Thursday”"]),
                 ]),
             ]),
