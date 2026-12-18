@@ -218,10 +218,10 @@ final class ProfileWorkerTests: XCTestCase {
         let quiet = try worker(coach: true, llm: FakeModel(output: [:]))
         _ = await quiet.start()
         let free = await quiet.pass([.queue])
-        XCTAssertTrue(free.ran.isSuperset(of: [.personas, .nextTime]), "\(free.ran)")
+        XCTAssertTrue(free.ran.isSuperset(of: [.personas, .smallTalk, .reads, .nextTime]), "\(free.ran)")
         let busy = try worker(calling: true, coach: true, llm: FakeModel(output: [:]))
         _ = await busy.start()
         let during = await busy.pass([.queue])
-        XCTAssertFalse(during.ran.contains(.personas)); XCTAssertFalse(during.ran.contains(.nextTime))
+        XCTAssertTrue(during.ran.isDisjoint(with: [.personas, .smallTalk, .reads, .nextTime]), "\(during.ran)")
     }
 }

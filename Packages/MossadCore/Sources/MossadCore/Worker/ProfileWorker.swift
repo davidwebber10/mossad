@@ -108,6 +108,8 @@ public actor ProfileWorker {
     private let moveIntake: MoveIntake
     /// The start dates this worker set, once each, so a later pass does not move them.
     private var personaSince: Double?
+    /// The rows of history for the reads, read again only for a record that changed.
+    private let readFacts = MeetingFactsCache()
     private var commitmentsSince: Double?
 
     public init(_ setup: Setup, services given: Services? = nil) {
@@ -389,25 +391,26 @@ public actor ProfileWorker {
                                      titles: { OrgChart.titleLines(for: $0, paths: paths, library: library) })
             _ = await runner.run()
         }
-        if runs(.personas), settings.coachEnabled, settings.personaEnabled, !calling,
-           let made = PersonaExtractor.model(provider: settings.aiProvider, chosen: settings.aiModel, key: settings.aiProvider.key.flatMap(setup.key),
-                                             usage: usage, serverURL: settings.localServerBase) {
-            pass.ran.insert(.personas)
+        if settings.coachEnabled, settings.personaEnabled, !calling {
+            let models = PeopleSteps.Setup.models(provider: settings.aiProvider, chosen: settings.aiModel, key: settings.aiProvider.key.flatMap(setup.key),
+                                                  usage: usage, serverURL: settings.localServerBase)
             // Set once, as the app's `personaSince`: the settings value is from the start, so the actor keeps it.
             var since = personaSince ?? settings.personaSince
-            if since == 0 {
+            if since == 0, runs(.personas), models.persona != nil {
                 since = setup.now().timeIntervalSince1970
                 setup.remember("personaSince", since)
             }
-            personaSince = since
-            let usage = usage, callRecords = setup.callRecords
-            let out = await PersonaBacklog.run(runner: PersonaRunner(paths: paths, llm: made.llm, owner: settings.ownerName), paths: paths,
-                                               owner: settings.ownerName, model: made.name, service: made.service,
-                                               since: Date(timeIntervalSince1970: since), referencesReady: referencesReady, callsPerRound: 10,
-                                               spent: { from in usage.all().filter { $0.purpose == .persona && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                                               isLive: { callRecords() })
-            let calls = out.newCalls.calls + out.olderCalls.calls
-            if calls > 0 { Log.info("Worker: persona step read \(calls) calls") }
+            if since != 0 { personaSince = since }
+            let madeUp = setup.madeUpRegistry, callRecords = setup.callRecords, facts = readFacts, owner = settings.ownerName
+            // The switch is this profile's own, and its window is not open while its worker runs: the value from
+            // the start is the value of now.
+            let smallTalk = settings.rememberSmallTalk
+            let out = await PeopleSteps.run(PeopleSteps.Setup(
+                paths: paths, owner: owner, runs: { RunMode.worker.runs($0, madeUpRegistry: madeUp) }, on: true, persona: models.persona, coach: models.coach,
+                usage: usage, personaSince: Date(timeIntervalSince1970: since), referencesReady: referencesReady, smallTalkOn: { smallTalk },
+                isLive: { callRecords() }, facts: { facts.facts(for: PersonaRunner.records(paths: paths, owner: owner), owner: owner) }))
+            pass.ran.formUnion(out.ran)
+            for line in out.lines { Log.info("Worker: \(line)") }
         }
         if runs(.commitments), let llm {
             pass.ran.insert(.commitments)
