@@ -1,19 +1,33 @@
 import XCTest
 @testable import MossadCore
 
-/// A model that answers each request with the next made-up answer, and keeps what it was asked.
+/// A model that answers each portrait request with the next made-up answer (the last one again when no more are
+/// left), and the owner's request with dials made from the ids of the request. It keeps what it was asked.
 final class PortraitStubModel: LanguageModel, @unchecked Sendable {
     private var answers: [[String: Any]]
     private(set) var users: [String] = []
     private(set) var systems: [String] = []
     private(set) var purposes: [UsageEvent.Purpose] = []
-    /// Runs while a request is out.
+    /// Runs while a request is out, with the request's number from 1.
     var during: ((Int) -> Void)?
     /// The requests, counted from 1, that fail.
     var failsAt: Set<Int> = []
     var fails = false
+    /// The owner's dials from the ids of the owner's lines in the request, call by call.
+    var ownerDials: ([[String]]) -> [[String: Any]] = { calls in
+        guard calls.count >= 2 else { return [] }
+        return [["id": "order", "place": "leansRight", "from": [calls[0][0], calls[1][0]]], ["id": "pace", "place": "right", "from": [calls[0][0], calls[1][0]]],
+                ["id": "risk", "place": "left", "from": [calls[0][0]]], ["id": "detail", "place": "unknown", "from": []]]
+    }
+
+    /// What a real model does with its usage log: one row for each request.
+    var log: UsageLog?
+    var tokens: (input: Int, output: Int, model: String)?
 
     init(_ answers: [[String: Any]]) { self.answers = answers }
+
+    var ownerRequests: [String] { users.filter { !$0.contains("The coach's read of P1") } }
+    var personRequests: [String] { users.filter { $0.contains("The coach's read of P1") } }
 
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
         users.append(user)
@@ -21,12 +35,23 @@ final class PortraitStubModel: LanguageModel, @unchecked Sendable {
         purposes.append(purpose)
         during?(users.count)
         if fails || failsAt.contains(users.count) { throw SummaryError.malformed }
-        // The owner's request has the dials alone.
-        let ownerOnly = (schema["properties"] as? [String: Any])?["name"] == nil
-        guard let index = answers.firstIndex(where: { ($0["name"] == nil) == ownerOnly }) else { throw SummaryError.malformed }
-        let next = answers[index]
-        if answers.filter({ ($0["name"] == nil) == ownerOnly }).count > 1 { answers.remove(at: index) }
-        return try JSONDecoder().decode(Output.self, from: JSONSerialization.data(withJSONObject: next))
+        if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }
+        let answer: [String: Any]
+        if user.contains("The coach's read of P1") {
+            guard let next = answers.first else { throw SummaryError.malformed }
+            if answers.count > 1 { answers.removeFirst() }
+            answer = next
+        } else {
+            var calls: [String: [String]] = [:], order: [String] = []
+            let regex = try NSRegularExpression(pattern: #"Owner \[(C\d+)(L\d+)\]"#)
+            for m in regex.matches(in: user, range: NSRange(user.startIndex..., in: user)) {
+                let call = String(user[Range(m.range(at: 1), in: user)!]), line = String(user[Range(m.range(at: 2), in: user)!])
+                if calls[call] == nil { order.append(call) }
+                calls[call, default: []].append(call + line)
+            }
+            answer = ["dials": ownerDials(order.map { calls[$0] ?? [] })]
+        }
+        return try JSONDecoder().decode(Output.self, from: JSONSerialization.data(withJSONObject: answer))
     }
 
     func runTools(system: String, history: [ChatMessage], question: String, tools: [ToolSpec], purpose: UsageEvent.Purpose,

@@ -54,10 +54,12 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
     public var firstPeople = 0
     /// The reads outside the first round of the last `PersonReadBacklog.rewriteDays`, for their cap.
     public var rewrites: [Rewrite] = []
+    /// The portrait step's own lines (`PersonPortraitRun`). Additive: nil in a file of before it.
+    public var portraits: PersonPortraitLedger?
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case people, approval, spent, firstRoundDone, firstPeople, rewrites }
+    enum CodingKeys: String, CodingKey { case people, approval, spent, firstRoundDone, firstPeople, rewrites, portraits }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -67,6 +69,7 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
         firstRoundDone = (try? c.decodeIfPresent(Bool.self, forKey: .firstRoundDone)) ?? false
         firstPeople = (try? c.decodeIfPresent(Int.self, forKey: .firstPeople)) ?? 0
         rewrites = (try? c.decodeIfPresent([Rewrite].self, forKey: .rewrites)) ?? []
+        portraits = try? c.decodeIfPresent(PersonPortraitLedger.self, forKey: .portraits)
     }
 
     /// Counts one read outside the first round and lets go of what is older than the cap's days.
