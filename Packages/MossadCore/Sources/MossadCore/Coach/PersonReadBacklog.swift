@@ -28,6 +28,17 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
         public var people: Int?
     }
 
+    /// One read that was written outside the first round, with what its requests cost.
+    public struct Rewrite: Codable, Equatable, Sendable {
+        public var date: Date
+        public var dollars: Double
+
+        public init(date: Date, dollars: Double) {
+            self.date = date
+            self.dollars = dollars
+        }
+    }
+
     public var people: [String: Entry] = [:]
     public var approval: Approval?
     /// The dollars of the first round so far, against the approval's cap.
@@ -35,10 +46,14 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
     /// The first round ended: every person who was over the bar then was tried. From then on a read is written
     /// and written again with no question.
     public var firstRoundDone = false
+    /// The people whose requests went in the first round.
+    public var firstPeople = 0
+    /// The reads outside the first round of the last `PersonReadBacklog.rewriteDays`, for their cap.
+    public var rewrites: [Rewrite] = []
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case people, approval, spent, firstRoundDone }
+    enum CodingKeys: String, CodingKey { case people, approval, spent, firstRoundDone, firstPeople, rewrites }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -46,6 +61,14 @@ public struct PersonReadLedger: Codable, Equatable, Sendable {
         approval = try? c.decodeIfPresent(Approval.self, forKey: .approval)
         spent = (try? c.decodeIfPresent(Double.self, forKey: .spent)) ?? 0
         firstRoundDone = (try? c.decodeIfPresent(Bool.self, forKey: .firstRoundDone)) ?? false
+        firstPeople = (try? c.decodeIfPresent(Int.self, forKey: .firstPeople)) ?? 0
+        rewrites = (try? c.decodeIfPresent([Rewrite].self, forKey: .rewrites)) ?? []
+    }
+
+    /// Counts one read outside the first round and lets go of what is older than the cap's days.
+    public mutating func note(rewrite dollars: Double, at now: Date) {
+        rewrites.removeAll { now.timeIntervalSince($0.date) >= PersonReadBacklog.rewriteDays * 86_400 }
+        rewrites.append(Rewrite(date: now, dollars: dollars))
     }
 
     public static func load(from dir: URL) -> PersonReadLedger {
@@ -242,6 +265,41 @@ public enum PersonReadBacklog {
             ? PersonReadLedger.Approval(date: now, model: estimate.model, cap: out.spent + yesGives(estimate: estimate.dollars), people: nil)
             : PersonReadLedger.Approval(date: now, model: estimate.model, cap: nil, people: estimate.people)
         return out
+    }
+
+    // MARK: The cap of the rewrites
+
+    /// What the reads outside the first round may still spend. They have no yes of their own.
+    public enum Room: Equatable, Sendable {
+        case unlimited
+        case dollars(Double)
+        case people(Int)
+
+        /// Whether one more read of this estimated cost fits.
+        func holds(_ cost: Double) -> Bool {
+            switch self {
+            case .unlimited: true
+            case .dollars(let left): cost <= left
+            case .people(let left): left > 0
+            }
+        }
+    }
+
+    /// The dollars that the rewrites of a profile may spend in any `rewriteDays`, at least: the cap of the first
+    /// round's yes counts when it is larger.
+    public static let rewriteFloor = 2.0
+    public static let rewriteDays = 30.0
+
+    /// The room of the reads outside the first round, in any 30 days: the larger of `rewriteFloor` and the cap of
+    /// the first round's yes; with an unknown price, as many people as the first round had (one run of people at
+    /// least); a model on this Mac has no limit.
+    public static func rewriteRoom(ledger: PersonReadLedger, priceKnown: Bool, free: Bool, now: Date) -> Room {
+        if free { return .unlimited }
+        let recent = ledger.rewrites.filter { now.timeIntervalSince($0.date) < rewriteDays * 86_400 }
+        guard priceKnown else { return .people(max(0, max(perRun, ledger.firstPeople) - recent.count)) }
+        let cap = max(rewriteFloor, ledger.approval?.cap ?? 0)
+        let left = cap - recent.reduce(0) { $0 + $1.dollars }
+        return .dollars(max(0, (left * 10_000).rounded() / 10_000))
     }
 
     // MARK: From the profile's files

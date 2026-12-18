@@ -24,10 +24,29 @@ public enum PersonReadStatus: Equatable, Sendable {
     }
 }
 
+/// A sentence of a person's read that the owner called not right. It is kept apart from the coach's questions,
+/// so only the read's own writer and checks find it: a sentence about one person has no place in the review of a call.
+public struct ReadRejection: Codable, Equatable, Sendable, Hashable {
+    public var text: String
+    /// The person's id in the people store, on a sure match only, and the name at that time.
+    public var person: String?
+    public var name: String
+    public var date: Date
+
+    public init(text: String, person: String?, name: String, date: Date) {
+        self.text = text
+        self.person = person
+        self.name = name
+        self.date = date
+    }
+
+    var key: String { "\(person ?? PersonNames.key(name))|\(PersonBrief.Point.id(of: text))" }
+}
+
 extension CoachProfile {
     /// The owner's "Not right" on a point of a person's read: the point goes, with each advice point that rests
-    /// on it, and its words are kept where "Not true" lives (a rejected question about the person), so the next
-    /// read is told never to write it again and code drops it if it comes back. False when the read has no such point.
+    /// on it, and its words go to `readRejections`, so the next read is told never to write it again and code drops
+    /// it if it comes back. False when the read has no such point.
     @discardableResult
     public mutating func notRight(point id: String, of name: String, people saved: CoachPeople = .none, now: Date = Date()) -> Bool {
         guard let note = note(on: name, people: saved), var brief = note.value.brief else { return false }
@@ -52,15 +71,23 @@ extension CoachProfile {
         brief.sections.removeAll { $0.points.isEmpty }
         people[note.key]?.brief = brief
         let person = saved.id(of: name) ?? note.value.person
-        for text in gone {
-            var q = CoachQuestion(statement: text, kind: .preference, evidence: "", callID: nil, at: nil, asked: now)
-            q.status = .rejected
-            q.person = person
-            q.personName = name
-            q.about = name
-            if !questions.contains(where: { $0.key == q.key && $0.status == .rejected }) { questions.append(q) }
-        }
+        let new = gone.map { ReadRejection(text: $0, person: person, name: name, date: now) }
+        readRejections = Self.mergedRejections(readRejections, new)
         return true
+    }
+
+    /// What the owner called not right in the read of one person: by the id of now, or by the name where the
+    /// rejection has no id.
+    public func readRejections(of person: String, name: String, people saved: CoachPeople) -> [String] {
+        (readRejections ?? []).filter { r in
+            r.person.map { saved.canonical($0) == person } ?? (PersonNames.key(r.name) == PersonNames.key(name))
+        }.map(\.text)
+    }
+
+    /// Both lists, each sentence of a person once, the oldest first.
+    static func mergedRejections(_ a: [ReadRejection]?, _ b: [ReadRejection]?) -> [ReadRejection]? {
+        var seen: Set<String> = []
+        return ((a ?? []) + (b ?? [])).sorted { $0.date < $1.date }.filter { seen.insert($0.key).inserted }.nonEmpty
     }
 }
 
@@ -78,6 +105,16 @@ public enum PersonReadRun {
         public var note: String?
         public var yesGives: Double?
         public var stopped: String?
+    }
+
+    /// The one log line when the rewrites stop at their cap: counts only.
+    static func capLine(due: Int, room: PersonReadBacklog.Room) -> String {
+        let left = switch room {
+        case .unlimited: "no limit"
+        case .dollars(let d): String(format: "$%.2f left", d)
+        case .people(let n): "\(n) \(n == 1 ? "person" : "people") left"
+        }
+        return "Person read: the rewrites are at their cap for \(Int(PersonReadBacklog.rewriteDays)) days, \(due) due, \(left)"
     }
 
     /// `spent(since)`: the coach's dollars in the usage log from a time on. `save`: how the app saves a read through
@@ -108,19 +145,32 @@ public enum PersonReadRun {
         let phase = PersonaBudget.second(now())
         var left = firsts ?? 0, firstTried = 0
 
-        for candidate in candidates where out.tried < perRun {
+        for (index, candidate) in candidates.enumerated() where out.tried < perRun {
             let isFirst = candidate.due == .first && !ledger.firstRoundDone
             if isFirst, left <= 0 { continue }
             if await isLive() { out.stopped = "a call"; break }
             guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: profile, now: now()) else { continue }
             var entry = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls, result: .tooFew)
             let base = spent(phase)
+            var sent = false
             if evidence.canStand {
+                let t = PersonReadBacklog.tokens(evidence)
+                let cost = price.cost(t.input, t.output)
                 if isFirst, let dollars {
-                    let t = PersonReadBacklog.tokens(evidence)
-                    guard base + price.cost(t.input, t.output) <= dollars else { out.stopped = "the cap"; break }
+                    guard base + cost <= dollars else { out.stopped = "the cap"; break }
+                }
+                if !isFirst {
+                    // A read outside the first round has no yes of its own: the 30 days have their cap. The people stay due.
+                    let room = PersonReadBacklog.rewriteRoom(ledger: ledger, priceKnown: price.known, free: service == .local, now: now())
+                    guard room.holds(cost) else {
+                        let due = candidates[index...].filter { !($0.due == .first && !ledger.firstRoundDone) }.count
+                        Log.info(capLine(due: due, room: room))
+                        out.stopped = "the cap of the rewrites"
+                        break
+                    }
                 }
                 out.tried += 1
+                sent = true
                 do {
                     let result = try await writer.read(evidence, now: now())
                     out.requests += result.requests
@@ -155,6 +205,9 @@ public enum PersonReadRun {
             if isFirst {
                 ledger.spent += max(0, spent(phase) - base)
                 if let people = ledger.approval?.people { ledger.approval?.people = max(0, people - 1) }
+                if sent { ledger.firstPeople += 1 }
+            } else if sent {
+                ledger.note(rewrite: max(0, spent(phase) - base), at: now())
             }
             ledger.save(to: paths.coach)
             if out.stopped != nil { break }
@@ -178,4 +231,9 @@ public enum PersonReadRun {
         }
         return out
     }
+}
+
+extension Array {
+    /// Nil for an empty list: an optional list of the memory is written only when it holds something.
+    var nonEmpty: [Element]? { isEmpty ? nil : self }
 }

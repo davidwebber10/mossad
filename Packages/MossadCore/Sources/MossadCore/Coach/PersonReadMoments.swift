@@ -234,6 +234,7 @@ extension PersonReadEvidence {
         yes += profile.answers.filter { $0.traitID != nil && $0.verdict == .yes && $0.person.map(c.saved.canonical) == person }.map(\.text)
         var no = PersonaRunner.rejected(person, profile: profile, first: first)
         no += profile.questions.filter { $0.status == .rejected && $0.person.map(c.saved.canonical) == person }.map(\.statement)
+        no += profile.readRejections(of: person, name: name, people: c.saved)
         func unique(_ texts: [String]) -> [String] {
             var seen: Set<String> = []
             return texts.compactMap(\.nonBlank).map(renames.plain).filter { seen.insert($0.lowercased()).inserted }

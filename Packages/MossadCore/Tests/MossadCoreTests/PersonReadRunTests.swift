@@ -272,17 +272,18 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(after.sections.map(\.title), ["How Sam thinks"], "the advice that rested on it went, and its section with it")
         XCTAssertEqual(after.sections[0].points.map(\.text), ["Sam asks who has done it before."])
         XCTAssertEqual(after.headline, brief.headline)
-        let q = try XCTUnwrap(profile.questions.last)
-        XCTAssertEqual(q.status, .rejected)
-        XCTAssertEqual(q.statement, "A short yes from Sam means Sam is listening.")
-        XCTAssertEqual(q.person, f.samID)
+        let no = try XCTUnwrap(profile.readRejections?.last)
+        XCTAssertEqual(no.text, "A short yes from Sam means Sam is listening.")
+        XCTAssertEqual(no.person, f.samID)
+        XCTAssertEqual(no.date, now)
+        XCTAssertTrue(profile.questions.isEmpty, "it is no question of the coach's: it has its own list")
         // The next pack names it, and code drops it if the writer brings it back.
         let e = try XCTUnwrap(f.evidence(profile: profile))
         XCTAssertEqual(e.notTrue, ["A short yes from P1 means P1 is listening."])
         let back = PersonReadDraft.Point(id: "T1", section: .thinks, text: "A short yes from P1 means that P1 is listening.", cites: ["M1", "M2", "M3"])
         XCTAssertEqual(PersonReadRules.check(back, in: PersonReadDraft(points: [back]), evidence: e, table: e.table)?.reason, .notRight)
         XCTAssertFalse(profile.notRight(point: id, of: "Sam Carter", people: f.saved, now: now), "it is gone")
-        XCTAssertEqual(profile.questions.count, 1)
+        XCTAssertEqual(profile.readRejections?.count, 1)
         XCTAssertFalse(profile.notRight(point: "r0000000000", of: "Lee Park", people: f.saved, now: now))
     }
 
@@ -293,7 +294,197 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(after.headline, "A short yes from Sam means Sam is listening.")
         XCTAssertEqual(after.sections[0].points.map(\.text), ["Sam asks who has done it before."])
         XCTAssertEqual(after.sections[1].points[0].restsOn, PersonBrief.Point.id(of: after.headline), "the advice still names its insight")
-        XCTAssertEqual(profile.questions.last?.statement, "Sam decides after the earlier case.")
+        XCTAssertEqual(profile.readRejections?.map(\.text), ["Sam decides after the earlier case."])
+    }
+
+    func testNotRightReachesTheReadsOwnPromptAndNoOtherPrompt() throws {
+        var (profile, brief, f) = profileWithRead()
+        // A conclusion of the coach's that the owner called not true stays where it was, in both prompts.
+        var q = CoachQuestion(statement: "Sam reports to you.", kind: .relationship, evidence: "", callID: nil, at: nil, asked: now)
+        q.status = .rejected
+        q.person = f.samID
+        profile.questions = [q]
+        XCTAssertTrue(profile.notRight(point: try XCTUnwrap(brief.sections[0].points[0].id), of: "Sam Carter", people: f.saved, now: now))
+
+        // The review of any call: the call with Sam, and a call that Sam was not in.
+        for record in [f.records[0], f.usual("x1", daysAgo: 1, with: "Lee Park")] {
+            let review = CoachPrompt.user(record: record, owner: ReadFixture.owner, profile: profile, saved: f.saved)
+            XCTAssertFalse(review.contains("A short yes"), review)
+            XCTAssertTrue(review.contains("Not true:\n- Sam reports to you."))
+        }
+        XCTAssertEqual(CoachPrompt.questionsText(profile, now: now), "Not true:\n- Sam reports to you.")
+        XCTAssertFalse(CoachPrompt.system(owner: ReadFixture.owner).contains("A short yes"))
+
+        // The read's own writer gets both, for this person only.
+        let writer = PersonReadPrompt.writerUser(try XCTUnwrap(f.evidence(profile: profile)))
+        XCTAssertTrue(writer.contains("- A short yes from P1 means P1 is listening."), writer)
+        XCTAssertTrue(writer.contains("- P1 reports to you."))
+        var other = f
+        for i in 0..<6 { other.keep(other.usual("l\(i)", daysAgo: Double(10 + i * 7), with: "Lee Park", title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: other.lee) }
+        let lee = try XCTUnwrap(PersonReadEvidence.build(person: other.lee.id.rawValue, context: other.context(), profile: profile, now: now))
+        XCTAssertEqual(lee.notTrue, [], "a sentence about one person is not for another person's read")
+    }
+
+    func testARejectionWithNoPersonIDIsFoundByTheName() throws {
+        let (_, brief, f) = profileWithRead()
+        // A note from before person ids, on a Mac whose people store does not read.
+        var profile = CoachProfile()
+        profile.setBrief(brief, for: "Sam Carter")
+        XCTAssertTrue(profile.notRight(point: try XCTUnwrap(brief.sections[0].points[1].id), of: "Sam Carter", people: .none, now: now))
+        XCTAssertNil(profile.readRejections?.first?.person)
+        XCTAssertEqual(profile.readRejections?.first?.name, "Sam Carter")
+        XCTAssertEqual(try XCTUnwrap(f.evidence(profile: profile)).notTrue, ["P1 asks who has done it before."])
+    }
+
+    func testTheRejectionsAreAdditiveAndComeThroughAnOlderBuildAndTheSync() throws {
+        var (profile, brief, f) = profileWithRead()
+        let empty = try JSONEncoder.coach.encode(profile)
+        XCTAssertFalse(String(decoding: empty, as: UTF8.self).contains("readRejections"), "with none, the file is written as before")
+        XCTAssertTrue(profile.notRight(point: try XCTUnwrap(brief.sections[0].points[0].id), of: "Sam Carter", people: f.saved, now: now))
+        let data = try JSONEncoder.coach.encode(profile)
+        XCTAssertEqual(try JSONDecoder.coach.decode(CoachProfile.self, from: data), profile)
+
+        // An older build reads the file and saves it again without the list. Each merge brings it back.
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(json.removeValue(forKey: "readRejections"))
+        let old = try JSONDecoder.coach.decode(CoachProfile.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(old.readRejections)
+        XCTAssertEqual(old.merged(with: profile).readRejections, profile.readRejections)
+        XCTAssertEqual(profile.merged(with: old).readRejections, profile.readRejections)
+        XCTAssertEqual(profile.merged(with: old, takeCoaching: true).readRejections, profile.readRejections)
+        XCTAssertEqual(profile.merged(with: profile).readRejections?.count, 1, "never twice")
+
+        // An entry of a later build in another shape is left out; the others stay.
+        json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json["readRejections"] = (json["readRejections"] as? [Any] ?? []) + [["shape": "new"]]
+        XCTAssertEqual(try JSONDecoder.coach.decode(CoachProfile.self, from: JSONSerialization.data(withJSONObject: json)).readRejections, profile.readRejections)
+    }
+
+    func testARejectionGoesWithItsPersonAndNeverLeavesForAPersonWhoKeepsNoRead() throws {
+        var (profile, brief, f) = profileWithRead()
+        XCTAssertTrue(profile.notRight(point: try XCTUnwrap(brief.sections[0].points[0].id), of: "Sam Carter", people: f.saved, now: now))
+        var off = f
+        off.sam.doNotProfile = true
+        XCTAssertNil(profile.withoutCoachData(on: off.saved).readRejections)
+        XCTAssertEqual(profile.withoutCoachData(on: f.saved).readRejections?.count, 1)
+        // A person whom a moved meeting alone made: nothing about them stays, and a merge brings nothing back.
+        let before = profile
+        profile.forget(person: f.samID, name: "Sam Carter")
+        XCTAssertNil(profile.readRejections)
+        XCTAssertNil(profile.merged(with: before).readRejections)
+    }
+
+    // MARK: The cap of the rewrites
+
+    private func ledger(cap: Double? = nil, people: Int? = nil, first: Int = 0, rewrites: [(daysAgo: Double, dollars: Double)] = []) -> PersonReadLedger {
+        var l = PersonReadLedger()
+        l.firstRoundDone = true
+        if cap != nil || people != nil { l.approval = PersonReadLedger.Approval(date: now.addingTimeInterval(-90 * 86_400), model: "m1", cap: cap, people: people) }
+        l.firstPeople = first
+        l.rewrites = rewrites.map { PersonReadLedger.Rewrite(date: now.addingTimeInterval(-$0.daysAgo * 86_400), dollars: $0.dollars) }
+        return l
+    }
+
+    func testTheRewritesOfThirtyDaysHaveTheLargerOfTwoDollarsAndTheFirstRoundsCap() {
+        XCTAssertEqual(PersonReadBacklog.rewriteFloor, 2.0)
+        XCTAssertEqual(PersonReadBacklog.rewriteDays, 30.0)
+        func room(_ l: PersonReadLedger, known: Bool = true, free: Bool = false) -> PersonReadBacklog.Room {
+            PersonReadBacklog.rewriteRoom(ledger: l, priceKnown: known, free: free, now: now)
+        }
+        XCTAssertEqual(room(ledger(cap: 4.0)), .dollars(4.0))
+        XCTAssertEqual(room(ledger(cap: 0.8)), .dollars(2.0), "2 dollars at least")
+        XCTAssertEqual(room(ledger()), .dollars(2.0), "with no yes on record, 2 dollars")
+        XCTAssertEqual(room(ledger(cap: 4.0, rewrites: [(1, 1.5), (29, 2.0)])), .dollars(0.5))
+        XCTAssertEqual(room(ledger(cap: 4.0, rewrites: [(1, 1.5), (31, 2.0)])), .dollars(2.5), "any 30 days: an older read counts no more")
+        XCTAssertEqual(room(ledger(cap: 4.0, rewrites: [(1, 3.0), (2, 2.0)])), .dollars(0))
+        XCTAssertEqual(room(ledger(cap: 4.0, rewrites: [(1, 9)]), free: true), .unlimited, "a model on this Mac costs nothing")
+        // An unknown price: as many people as the first round had, and one run of people at least.
+        XCTAssertEqual(room(ledger(first: 7), known: false), .people(7))
+        XCTAssertEqual(room(ledger(first: 7, rewrites: [(1, 0), (2, 0), (40, 0)]), known: false), .people(5))
+        XCTAssertEqual(room(ledger(first: 1), known: false), .people(PersonReadBacklog.perRun))
+        XCTAssertEqual(room(ledger(first: 1, rewrites: [(1, 0), (2, 0), (3, 0), (4, 0)]), known: false), .people(0))
+    }
+
+    func testTheLedgerOfAnOlderBuildReadsAndTheListKeepsThirtyDays() throws {
+        let old = #"{"people": {}, "spent": 1.5, "firstRoundDone": true}"#
+        let l = try JSONDecoder.coach.decode(PersonReadLedger.self, from: Data(old.utf8))
+        XCTAssertEqual(l.rewrites, [])
+        XCTAssertEqual(l.firstPeople, 0)
+        var full = ledger(cap: 4, rewrites: [(1, 1), (45, 2)])
+        full.note(rewrite: 0.25, at: now)
+        XCTAssertEqual(full.rewrites.map(\.dollars), [1, 0.25], "what is older than the 30 days goes")
+        XCTAssertEqual(try JSONDecoder.coach.decode(PersonReadLedger.self, from: JSONEncoder.coach.encode(full)), full)
+    }
+
+    func testARewriteStopsAtTheCapWithThePeopleStillDue() async throws {
+        var f = ReadFixture.samOverTheBar()
+        try write(f)
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        var out = await run(model)
+        XCTAssertEqual(out.written, 1)
+        var l = PersonReadLedger.load(from: paths.coach)
+        XCTAssertTrue(l.firstRoundDone)
+        XCTAssertEqual(l.firstPeople, 1)
+        XCTAssertEqual(l.rewrites, [], "the first round is no rewrite")
+        for i in 0..<3 { f.keep(f.usual("n\(i)", daysAgo: Double(i) + 0.5, title: "Hiring sync", subject: "later \(i)")) }
+        try write(f)
+        func due() -> [PersonReadBacklog.Due] {
+            PersonReadBacklog.due(context: .load(paths: paths, owner: ReadFixture.owner), profile: .peek(in: paths.coach), ledger: .load(from: paths.coach), now: now).map(\.due)
+        }
+        XCTAssertEqual(due(), [.again])
+
+        // The 30 days are used up: nothing is sent, and Sam stays due.
+        let entry = l.people[f.samID]
+        l.rewrites = [PersonReadLedger.Rewrite(date: now.addingTimeInterval(-5 * 86_400), dollars: 2.0)]
+        l.save(to: paths.coach)
+        out = await run(model)
+        XCTAssertEqual(out.stopped, "the cap of the rewrites")
+        XCTAssertEqual(out.tried, 0)
+        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people[f.samID], entry)
+        XCTAssertEqual(due(), [.again])
+        XCTAssertEqual(PersonReadRun.capLine(due: 1, room: .dollars(0)), "Person read: the rewrites are at their cap for 30 days, 1 due, $0.00 left")
+
+        // That spend is older than 30 days now: the read is written again, and its dollars are counted.
+        l.rewrites = [PersonReadLedger.Rewrite(date: now.addingTimeInterval(-31 * 86_400), dollars: 2.0)]
+        l.save(to: paths.coach)
+        final class Spend: @unchecked Sendable { var calls = 0 }
+        let spend = Spend()
+        out = await run(model, spent: { _ in spend.calls += 1; return spend.calls == 1 ? 1.0 : 1.4 })
+        XCTAssertNil(out.stopped)
+        XCTAssertEqual(out.tried, 1)
+        XCTAssertEqual(model.requests.count, 4)
+        l = PersonReadLedger.load(from: paths.coach)
+        XCTAssertEqual(l.rewrites.count, 1)
+        XCTAssertEqual(l.rewrites[0].dollars, 0.4, accuracy: 0.000_1)
+        XCTAssertEqual(l.rewrites[0].date, now)
+        XCTAssertEqual(l.firstPeople, 1)
+        XCTAssertEqual(l.spent, PersonReadLedger.load(from: paths.coach).spent)
+    }
+
+    func testARewriteWithAnUnknownPriceIsCountedByPeople() async throws {
+        var f = ReadFixture.samOverTheBar()
+        for i in 0..<3 { f.keep(f.usual("n\(i)", daysAgo: Double(i) + 0.5, title: "Hiring sync", subject: "later \(i)")) }
+        try write(f)
+        var profile = CoachProfile()
+        profile.setBrief(read(calls: 6, daysAgo: 20), for: "Sam Carter", people: f.saved)
+        try profile.save(to: paths.coach)
+        var l = ledger(first: 1, rewrites: [(1, 0), (2, 0), (3, 0)])
+        l.save(to: paths.coach)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        func go() async -> PersonReadRun.Outcome {
+            await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "some-new-model", service: .openrouter, now: { ReadFixture.now },
+                                    spent: { _ in 0 }, isLive: { false })
+        }
+        var out = await go()
+        XCTAssertEqual(out.stopped, "the cap of the rewrites")
+        XCTAssertTrue(model.requests.isEmpty)
+        l.rewrites.removeLast()
+        l.save(to: paths.coach)
+        out = await go()
+        XCTAssertEqual(out.tried, 1)
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).rewrites.count, 3)
     }
 
     // MARK: The page
