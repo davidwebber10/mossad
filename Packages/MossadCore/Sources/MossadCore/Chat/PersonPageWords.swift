@@ -43,6 +43,14 @@ public enum PersonPageWords {
         return weeks.map { most > 0 ? Double(max(0, $0)) / Double(most) : 0 }
     }
 
+    /// The month labels under the bars that have room: a label less than `least` bars before the next one gives
+    /// way to it (the last days of a month at the left edge), so two never run into each other.
+    public static func axis(_ labels: [(index: Int, text: String)], least: Int = 2) -> [(index: Int, text: String)] {
+        labels.enumerated().filter { i, label in
+            i + 1 == labels.count || labels[i + 1].index - label.index >= least
+        }.map(\.element)
+    }
+
     // MARK: A phrase
 
     /// "net-net, said 41 times"
@@ -129,5 +137,25 @@ public enum PersonPageWords {
     /// A row of "You and <first>" as one sentence for VoiceOver.
     public static func pair(_ pair: PersonaPair) -> String {
         "\(pair.kind == .differs ? "You differ." : "You match.") \(pair.text) \(pair.tip)"
+    }
+
+    // MARK: In place of a read
+
+    /// The one line a page shows where a person has no read yet, and whether it points to Settings > Coach. Under
+    /// the bar: how far the person is. Over it: the coach reads, or, when the first reads wait for the owner in
+    /// Settings, that none is written yet. Nil for a person with a read and where reads do not show.
+    public static func readLine(_ page: PersonPageData, waitsInSettings: Bool) -> (text: String, settings: Bool)? {
+        guard page.read == nil else { return nil }
+        if let needs = page.readNeeds?.nonBlank { return (needs.hasSuffix(".") ? needs : needs + ".", false) }
+        guard let coming = page.readComing?.nonBlank else { return nil }
+        return waitsInSettings ? ("The coach has not written a read of \(page.first) yet.", true) : (coming, false)
+    }
+}
+
+extension PersonPageData {
+    /// Whether the page holds something that is covered while the owner shares the screen or records a call with
+    /// the person: the coach's read in each of its forms, and the small talk. The numbers are never covered.
+    public var hasCovered: Bool {
+        archetype != nil || read != nil || !dials.isEmpty || !pairs.isEmpty || !smallTalk.isEmpty || !askAbout.isEmpty
     }
 }

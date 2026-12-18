@@ -68,6 +68,14 @@ final class PersonPageWordsTests: XCTestCase {
         XCTAssertEqual(PersonPageWords.barHeights([]), [])
     }
 
+    func testAMonthLabelRightBeforeTheNextGivesWay() {
+        let labels: [(index: Int, text: String)] = [(0, "Jul"), (1, "Aug"), (5, "Sep"), (9, "Oct")]
+        XCTAssertEqual(PersonPageWords.axis(labels).map(\.text), ["Aug", "Sep", "Oct"])
+        XCTAssertEqual(PersonPageWords.axis([(0, "Jul"), (2, "Aug")]).map(\.index), [0, 2])
+        XCTAssertEqual(PersonPageWords.axis([(3, "Jul")]).map(\.text), ["Jul"])
+        XCTAssertTrue(PersonPageWords.axis([]).isEmpty)
+    }
+
     // MARK: A phrase
 
     func testAPhraseSaysItsWordsAndItsCount() {
@@ -154,5 +162,46 @@ final class PersonPageWordsTests: XCTestCase {
         XCTAssertEqual(PersonPageWords.readSource(brief, now: now, calendar: calendar), "From 30 calls · updated Jan 14")
         XCTAssertEqual(PersonPageWords.readSource(PersonBrief(headline: "h", sections: [], calls: 1, updated: now), now: now, calendar: calendar), "From 1 call · updated today")
         XCTAssertEqual(PersonPageWords.readSource(PersonBrief(headline: "h", sections: [], calls: 0, updated: now), now: now, calendar: calendar), "Updated today")
+    }
+
+    // MARK: In place of a read
+
+    func testTheLineInPlaceOfARead() {
+        var page = PersonPageData(person: "id-sam", name: "Sam Carter", first: "Sam", showsRead: true)
+        XCTAssertNil(PersonPageWords.readLine(page, waitsInSettings: true), "a page with no line says nothing")
+        page.readNeeds = "Mossad needs more calls with Sam for a read: 3 of 5"
+        XCTAssertEqual(PersonPageWords.readLine(page, waitsInSettings: false)?.text, "Mossad needs more calls with Sam for a read: 3 of 5.")
+        XCTAssertEqual(PersonPageWords.readLine(page, waitsInSettings: true)?.settings, false, "under the bar, Settings cannot help")
+        page.readNeeds = nil
+        page.readComing = "The coach is reading your calls with Sam."
+        let reading = PersonPageWords.readLine(page, waitsInSettings: false)
+        XCTAssertEqual(reading?.text, "The coach is reading your calls with Sam.")
+        XCTAssertEqual(reading?.settings, false)
+        let waits = PersonPageWords.readLine(page, waitsInSettings: true)
+        XCTAssertEqual(waits?.text, "The coach has not written a read of Sam yet.")
+        XCTAssertEqual(waits?.settings, true)
+        page.read = PersonBrief(headline: "h", sections: [], calls: 6, updated: now)
+        XCTAssertNil(PersonPageWords.readLine(page, waitsInSettings: true), "a read is there")
+    }
+
+    func testWhatTheCoverHides() throws {
+        var page = PersonPageData(person: "id-sam", name: "Sam Carter", first: "Sam", showsRead: true)
+        page.pulse = pulse([Int](repeating: 1, count: 26))
+        page.phrases = [SignaturePhrase(text: "net-net", count: 41, meetings: 9, ratio: 8)]
+        page.talk = PersonPageData.Talk(share: PersonPageData.Two(you: 0.3, them: 0.6))
+        page.readNeeds = "Mossad needs more calls with Sam for a read: 3 of 5"
+        XCTAssertFalse(page.hasCovered, "the numbers, the phrases, and the line about the bar are never covered")
+        var withDials = page
+        withDials.dials = [dial(person: 0.2, owner: nil, leans: .left)]
+        XCTAssertTrue(withDials.hasCovered)
+        var withRead = page
+        withRead.read = PersonBrief(headline: "h", sections: [], calls: 6, updated: now)
+        XCTAssertTrue(withRead.hasCovered)
+        let world = try PersonPageWorld(root: tempDirectory())
+        let sam = try XCTUnwrap(world.tools().personPage("id-sam", calendar: calendar))
+        var smallTalkOnly = page
+        smallTalkOnly.smallTalk = sam.smallTalk
+        XCTAssertTrue(smallTalkOnly.hasCovered)
+        XCTAssertTrue(sam.hasCovered)
     }
 }

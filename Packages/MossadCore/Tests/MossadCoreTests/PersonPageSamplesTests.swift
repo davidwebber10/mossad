@@ -103,6 +103,16 @@ final class PersonPageSamplesTests: XCTestCase {
         }
     }
 
+    func testTheMadeUpDataFolderHasThePersonOfTheSamples() throws {
+        let voices = try XCTUnwrap(VoiceLibrary.peek(in: Self.folder.appendingPathComponent("root/Voices")), "voices.json does not read")
+        XCTAssertEqual(voices.filter(\.isOwner).map(\.name), [PersonPageWorld.owner])
+        XCTAssertTrue(voices.allSatisfy(\.embeddings.isEmpty), "no fingerprint in a made-up folder")
+        for name in ["full", "thin", "under-the-bar", "one-tile"] {
+            let page = try committed(name)
+            XCTAssertTrue(voices.contains { $0.name == page.name && !$0.isOwner }, "the preview opens the page by this name")
+        }
+    }
+
     // MARK: The file form
 
     func testASampleReadOnItsOwnDayIsThePage() throws {
