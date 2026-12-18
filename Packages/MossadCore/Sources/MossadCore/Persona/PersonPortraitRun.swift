@@ -277,9 +277,6 @@ public enum PersonPortraitRun {
                 out.people += 1
                 if made.refused.isEmpty, savedArchetype { out.archetypes += 1 }
                 if !made.refused.isEmpty { out.refused += 1 }
-                // Kinds and counts only.
-                Log.info("Person portrait for one person: \(made.portrait.dials.count) dials, \(made.portrait.chips.count) chips, \(made.dropped) with no point, "
-                    + (made.refused.isEmpty ? "the archetype \(savedArchetype ? "written" : "left to the owner's change")" : "the archetype refused (\(made.refused.joined(separator: ", ")))"))
                 note { $0.people[candidate.person] = nil; $0.note(dollars: max(0, spent(start) - before), at: now()) }
             } catch {
                 Log.error("A person's portrait waits: \(error)")
