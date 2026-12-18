@@ -8,7 +8,7 @@
         "risk|downside_first"
       ],
       "kryptonite" : "",
-      "line" : "Sam checks the numbers before the story. Sam looks at what can go wrong first, and seldom decides in the room.",
+      "line" : "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
       "name" : "The Auditor",
       "ownerNamed" : false,
       "refusals" : 0,
@@ -262,7 +262,7 @@
     },
     "read" : {
       "calls" : 30,
-      "headline" : "Sam trusts a claim only after seeing what it was measured against, and decides once the downside has a number.",
+      "headline" : "Sam trusts a claim only after she sees what it was measured against. She decides once the downside has a number.",
       "headlineMoments" : [
         {
           "at" : 2040.2727272727275,
@@ -276,7 +276,7 @@
             {
               "callID" : "c1",
               "calls" : 9,
-              "id" : "rf41bc1d26b",
+              "id" : "r0d18e94e7d",
               "moments" : [
                 {
                   "at" : 2040.2727272727275,
@@ -294,12 +294,12 @@
                   "line" : "b5981a6c6d5d"
                 }
               ],
-              "text" : "Sam tests a new idea by asking what it compares with. Until there is a baseline, Sam treats the idea as a guess and holds back a view."
+              "text" : "Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess."
             },
             {
               "callID" : "c0",
               "calls" : 6,
-              "id" : "rb43454a12b",
+              "id" : "r0fdc8d7fb7",
               "moments" : [
                 {
                   "at" : 1388.5714285714282,
@@ -312,12 +312,12 @@
                   "line" : "5c28abc8a95b"
                 }
               ],
-              "text" : "Sam looks for what can go wrong before what can go right. A plan with no named risk reads to Sam as a plan that nobody has checked."
+              "text" : "Sam looks for what can go wrong before what can go right. To her, a plan with no named risk is a plan that nobody checked."
             },
             {
               "callID" : "c5",
               "calls" : 4,
-              "id" : "r23a78a8604",
+              "id" : "rfecc1d6351",
               "moments" : [
                 {
                   "at" : 2352,
@@ -335,7 +335,7 @@
                   "line" : "000000000000"
                 }
               ],
-              "text" : "Sam changes position when shown a number that was not there before, and almost never because the same point comes again with more force."
+              "text" : "Sam changes her mind for a number that she did not have before. She does not change it when the same point comes back louder."
             }
           ],
           "title" : "How Sam thinks"
@@ -345,7 +345,7 @@
             {
               "callID" : "c0",
               "calls" : 7,
-              "id" : "rc2751aeac6",
+              "id" : "rb6c547cede",
               "moments" : [
                 {
                   "at" : 1310.428571428571,
@@ -358,12 +358,12 @@
                   "line" : "f971b62be339"
                 }
               ],
-              "text" : "A short “yep” from Sam means that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words."
+              "text" : "A short “yep” from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words."
             },
             {
               "callID" : "c4",
               "calls" : 5,
-              "id" : "rbd26ff00bd",
+              "id" : "r9fdc8dd380",
               "moments" : [
                 {
                   "at" : 1530,
@@ -376,7 +376,7 @@
                   "line" : "57b394144b33"
                 }
               ],
-              "text" : "When Sam goes quiet after a number, Sam is checking it. The next question shows what did not add up."
+              "text" : "When Sam goes quiet after a number, she is checking it. Her next question shows what did not add up."
             }
           ],
           "title" : "How Sam engages"
@@ -386,7 +386,7 @@
             {
               "callID" : "c1",
               "calls" : 3,
-              "id" : "r62a238ea85",
+              "id" : "rdb56e4d7ca",
               "moments" : [
                 {
                   "at" : 2181.1818181818185,
@@ -394,14 +394,14 @@
                   "line" : "a4a978d6a765"
                 }
               ],
-              "restsOn" : "rf41bc1d26b",
+              "restsOn" : "r0d18e94e7d",
               "say" : "We are 4 points over plan, against 2 last quarter. Do you want the detail?",
-              "text" : "Give the answer and its baseline in one sentence, then stop. Sam asks for the path when Sam wants it."
+              "text" : "Give Sam the answer and its baseline in one sentence, then stop. She asks for the path when she wants it."
             },
             {
               "callID" : "c3",
               "calls" : 3,
-              "id" : "r5db8e58aa3",
+              "id" : "r8ef68bcc23",
               "moments" : [
                 {
                   "at" : 3131,
@@ -409,9 +409,9 @@
                   "line" : "c16ddbc97a18"
                 }
               ],
-              "restsOn" : "rb43454a12b",
+              "restsOn" : "r0fdc8d7fb7",
               "say" : "The one thing that can break this is the vendor date.",
-              "text" : "Name the main risk before Sam does. It shows that the plan was checked, and Sam moves to the decision sooner."
+              "text" : "Name the main risk before Sam does. It shows her that the plan was checked, and she decides sooner."
             }
           ],
           "title" : "How to engage Sam"
@@ -421,7 +421,7 @@
             {
               "callID" : "c0",
               "calls" : 8,
-              "id" : "reae414e261",
+              "id" : "r8965a312b5",
               "moments" : [
                 {
                   "at" : 1466.7142857142853,
@@ -439,7 +439,7 @@
                   "line" : "53ed28006244"
                 }
               ],
-              "text" : "Every number comes with its source and its date. Sam holds a quick update to this standard as much as a board paper."
+              "text" : "Sam wants the source and the date with every number. She holds a quick update to this standard as much as a board paper."
             }
           ],
           "title" : "What Sam expects"
@@ -449,7 +449,7 @@
             {
               "callID" : "c2",
               "calls" : 4,
-              "id" : "re278d0a98c",
+              "id" : "rb694d2f78c",
               "moments" : [
                 {
                   "at" : 1279.4545454545453,
@@ -462,7 +462,7 @@
                   "line" : "6592f57f2287"
                 }
               ],
-              "text" : "“Let me think about it” is not a soft no. Sam comes back with a decision, most often in two days, and expects the open points to be closed by then."
+              "text" : "“Let me think about it” from Sam is not a soft no. She comes back with a decision, most often in two days."
             }
           ],
           "title" : "Watch out for"
@@ -472,58 +472,37 @@
       "updated" : "2027-01-15T08:00:00Z"
     },
     "readPoints" : {
-      "r23a78a8604" : {
-        "count" : "in 4 of 30 calls",
-        "id" : "r23a78a8604",
+      "r0d18e94e7d" : {
+        "count" : "in 9 of 30 calls",
+        "id" : "r0d18e94e7d",
         "moments" : 3,
         "proofs" : [
           {
-            "at" : 2352,
-            "callID" : "c5",
-            "day" : "2026-12-24T08:00:00Z",
-            "link" : "mossad:\/\/call\/c5?t=2352",
-            "words" : "Okay, that I did not have. Then yes."
-          },
-          {
-            "at" : 2423.076923076924,
-            "callID" : "c12",
-            "day" : "2026-11-17T08:00:00Z",
-            "link" : "mossad:\/\/call\/c12?t=2423",
-            "words" : "You said that already."
-          }
-        ]
-      },
-      "r5db8e58aa3" : {
-        "count" : "in 3 of 30 calls",
-        "id" : "r5db8e58aa3",
-        "moments" : 1,
-        "proofs" : [
-          {
-            "at" : 3131,
-            "callID" : "c3",
-            "day" : "2026-12-31T08:00:00Z",
-            "link" : "mossad:\/\/call\/c3?t=3131",
-            "words" : "Thanks for saying that first."
-          }
-        ]
-      },
-      "r62a238ea85" : {
-        "count" : "in 3 of 30 calls",
-        "id" : "r62a238ea85",
-        "moments" : 1,
-        "proofs" : [
-          {
-            "at" : 2181.1818181818185,
+            "at" : 2040.2727272727275,
             "callID" : "c1",
             "day" : "2027-01-12T08:00:00Z",
-            "link" : "mossad:\/\/call\/c1?t=2181",
-            "words" : "Good, that is all I needed."
+            "link" : "mossad:\/\/call\/c1?t=2040",
+            "words" : "What does that compare with?"
+          },
+          {
+            "at" : 1439,
+            "callID" : "c4",
+            "day" : "2026-12-29T08:00:00Z",
+            "link" : "mossad:\/\/call\/c4?t=1439",
+            "words" : "Against which quarter?"
+          },
+          {
+            "at" : 1197,
+            "callID" : "c9",
+            "day" : "2026-12-03T08:00:00Z",
+            "link" : "mossad:\/\/call\/c9?t=1197",
+            "words" : "So what was it before?"
           }
         ]
       },
-      "rb43454a12b" : {
+      "r0fdc8d7fb7" : {
         "count" : "in 6 of 30 calls",
-        "id" : "rb43454a12b",
+        "id" : "r0fdc8d7fb7",
         "moments" : 2,
         "proofs" : [
           {
@@ -542,50 +521,8 @@
           }
         ]
       },
-      "rbd26ff00bd" : {
-        "count" : "in 5 of 30 calls",
-        "id" : "rbd26ff00bd",
-        "moments" : 2,
-        "proofs" : [
-          {
-            "at" : 1530,
-            "callID" : "c4",
-            "day" : "2026-12-29T08:00:00Z",
-            "link" : "mossad:\/\/call\/c4?t=1530",
-            "words" : "Hang on, is that net?"
-          },
-          {
-            "at" : 1508.2000000000003,
-            "callID" : "c7",
-            "day" : "2026-12-10T08:00:00Z",
-            "link" : "mossad:\/\/call\/c7?t=1508",
-            "words" : "That is before the refund, I think."
-          }
-        ]
-      },
-      "rc2751aeac6" : {
-        "count" : "in 7 of 30 calls",
-        "id" : "rc2751aeac6",
-        "moments" : 2,
-        "proofs" : [
-          {
-            "at" : 1310.428571428571,
-            "callID" : "c0",
-            "day" : "2027-01-14T08:00:00Z",
-            "link" : "mossad:\/\/call\/c0?t=1310",
-            "words" : "Yep. Yep. Go on."
-          },
-          {
-            "at" : 1193.9090909090908,
-            "callID" : "c2",
-            "day" : "2027-01-07T08:00:00Z",
-            "link" : "mossad:\/\/call\/c2?t=1193",
-            "words" : "So we hold the date and cut the scope, right?"
-          }
-        ]
-      },
-      "rdbf84234c2" : {
-        "id" : "rdbf84234c2",
+      "r6e78659ad7" : {
+        "id" : "r6e78659ad7",
         "moments" : 1,
         "proofs" : [
           {
@@ -597,30 +534,9 @@
           }
         ]
       },
-      "re278d0a98c" : {
-        "count" : "in 4 of 30 calls",
-        "id" : "re278d0a98c",
-        "moments" : 2,
-        "proofs" : [
-          {
-            "at" : 1279.4545454545453,
-            "callID" : "c2",
-            "day" : "2027-01-07T08:00:00Z",
-            "link" : "mossad:\/\/call\/c2?t=1279",
-            "words" : "I thought about it. Let us do it."
-          },
-          {
-            "at" : 1577.6000000000004,
-            "callID" : "c7",
-            "day" : "2026-12-10T08:00:00Z",
-            "link" : "mossad:\/\/call\/c7?t=1577",
-            "words" : "I will come back to you on Thursday."
-          }
-        ]
-      },
-      "reae414e261" : {
+      "r8965a312b5" : {
         "count" : "in 8 of 30 calls",
-        "id" : "reae414e261",
+        "id" : "r8965a312b5",
         "moments" : 3,
         "proofs" : [
           {
@@ -646,31 +562,115 @@
           }
         ]
       },
-      "rf41bc1d26b" : {
-        "count" : "in 9 of 30 calls",
-        "id" : "rf41bc1d26b",
+      "r8ef68bcc23" : {
+        "count" : "in 3 of 30 calls",
+        "id" : "r8ef68bcc23",
+        "moments" : 1,
+        "proofs" : [
+          {
+            "at" : 3131,
+            "callID" : "c3",
+            "day" : "2026-12-31T08:00:00Z",
+            "link" : "mossad:\/\/call\/c3?t=3131",
+            "words" : "Thanks for saying that first."
+          }
+        ]
+      },
+      "r9fdc8dd380" : {
+        "count" : "in 5 of 30 calls",
+        "id" : "r9fdc8dd380",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1530,
+            "callID" : "c4",
+            "day" : "2026-12-29T08:00:00Z",
+            "link" : "mossad:\/\/call\/c4?t=1530",
+            "words" : "Hang on, is that net?"
+          },
+          {
+            "at" : 1508.2000000000003,
+            "callID" : "c7",
+            "day" : "2026-12-10T08:00:00Z",
+            "link" : "mossad:\/\/call\/c7?t=1508",
+            "words" : "That is before the refund, I think."
+          }
+        ]
+      },
+      "rb694d2f78c" : {
+        "count" : "in 4 of 30 calls",
+        "id" : "rb694d2f78c",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1279.4545454545453,
+            "callID" : "c2",
+            "day" : "2027-01-07T08:00:00Z",
+            "link" : "mossad:\/\/call\/c2?t=1279",
+            "words" : "I thought about it. Let us do it."
+          },
+          {
+            "at" : 1577.6000000000004,
+            "callID" : "c7",
+            "day" : "2026-12-10T08:00:00Z",
+            "link" : "mossad:\/\/call\/c7?t=1577",
+            "words" : "I will come back to you on Thursday."
+          }
+        ]
+      },
+      "rb6c547cede" : {
+        "count" : "in 7 of 30 calls",
+        "id" : "rb6c547cede",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1310.428571428571,
+            "callID" : "c0",
+            "day" : "2027-01-14T08:00:00Z",
+            "link" : "mossad:\/\/call\/c0?t=1310",
+            "words" : "Yep. Yep. Go on."
+          },
+          {
+            "at" : 1193.9090909090908,
+            "callID" : "c2",
+            "day" : "2027-01-07T08:00:00Z",
+            "link" : "mossad:\/\/call\/c2?t=1193",
+            "words" : "So we hold the date and cut the scope, right?"
+          }
+        ]
+      },
+      "rdb56e4d7ca" : {
+        "count" : "in 3 of 30 calls",
+        "id" : "rdb56e4d7ca",
+        "moments" : 1,
+        "proofs" : [
+          {
+            "at" : 2181.1818181818185,
+            "callID" : "c1",
+            "day" : "2027-01-12T08:00:00Z",
+            "link" : "mossad:\/\/call\/c1?t=2181",
+            "words" : "Good, that is all I needed."
+          }
+        ]
+      },
+      "rfecc1d6351" : {
+        "count" : "in 4 of 30 calls",
+        "id" : "rfecc1d6351",
         "moments" : 3,
         "proofs" : [
           {
-            "at" : 2040.2727272727275,
-            "callID" : "c1",
-            "day" : "2027-01-12T08:00:00Z",
-            "link" : "mossad:\/\/call\/c1?t=2040",
-            "words" : "What does that compare with?"
+            "at" : 2352,
+            "callID" : "c5",
+            "day" : "2026-12-24T08:00:00Z",
+            "link" : "mossad:\/\/call\/c5?t=2352",
+            "words" : "Okay, that I did not have. Then yes."
           },
           {
-            "at" : 1439,
-            "callID" : "c4",
-            "day" : "2026-12-29T08:00:00Z",
-            "link" : "mossad:\/\/call\/c4?t=1439",
-            "words" : "Against which quarter?"
-          },
-          {
-            "at" : 1197,
-            "callID" : "c9",
-            "day" : "2026-12-03T08:00:00Z",
-            "link" : "mossad:\/\/call\/c9?t=1197",
-            "words" : "So what was it before?"
+            "at" : 2423.076923076924,
+            "callID" : "c12",
+            "day" : "2026-11-17T08:00:00Z",
+            "link" : "mossad:\/\/call\/c12?t=2423",
+            "words" : "You said that already."
           }
         ]
       }
