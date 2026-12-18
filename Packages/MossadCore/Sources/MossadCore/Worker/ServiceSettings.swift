@@ -30,7 +30,12 @@ public struct ServiceSettings: Equatable, Sendable {
     public var transcriptionProvider: TranscriptionProvider
     public var transcriptionModel: String
     public var aiProvider: AIProvider
+    /// The model of each job (`ModelJob`): "" is the default of its row. `aiModel` is the Notes model.
     public var aiModel: String
+    public var aiModelCoach: String
+    public var aiModelPeople: String
+    public var aiModelChat: String
+    public var aiModelSmall: String
     public var localServerURL: String
     public var syncWith: SyncChoice
     public var serverAddress: String
@@ -67,7 +72,11 @@ public struct ServiceSettings: Equatable, Sendable {
             transcriptionProvider: d.string(forKey: "transcriptionProvider").flatMap(TranscriptionProvider.init(rawValue:)) ?? .assemblyai,
             transcriptionModel: string("transcriptionModel", ""),
             aiProvider: d.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .anthropic,
-            aiModel: string("aiModel", ""),
+            aiModel: string(ModelJob.notes.key, ""),
+            aiModelCoach: string(ModelJob.coach.key, ""),
+            aiModelPeople: string(ModelJob.people.key, ""),
+            aiModelChat: string(ModelJob.chat.key, ""),
+            aiModelSmall: string(ModelJob.small.key, ""),
             localServerURL: string("localServerURL", LocalServer.ollama.absoluteString),
             syncWith: syncWith,
             serverAddress: string("serverAddress", ""),
@@ -103,11 +112,9 @@ public struct ServiceSettings: Equatable, Sendable {
         return provider.transcriber(model: transcriptionModel, apiKey: "", usage: usage)
     }
 
-    /// The chosen AI model, or nil without its key (or without a picked OpenRouter or local server model).
+    /// The Notes model, or nil without its key (or without a picked OpenRouter or local server model).
     public func languageModel(key: (APIKey) -> String?, usage: UsageLog?) -> (any LanguageModel)? {
-        let apiKey = aiProvider.key.flatMap { key($0) }
-        guard apiKey != nil || !aiProvider.requiresKey, !(aiModel.isEmpty && aiProvider.defaultModel.isEmpty) else { return nil }
-        return aiProvider.model(aiModel, apiKey: apiKey, usage: usage, serverURL: localServerBase)
+        languageModel(for: .notes, key: key, usage: usage)
     }
 
     public func summarizer(key: (APIKey) -> String?, usage: UsageLog?) -> Summarizing? {

@@ -853,3 +853,45 @@ final class ArchetypeStubModel: LanguageModel, @unchecked Sendable {
     func runTools(system: String, history: [ChatMessage], question: String, tools: [ToolSpec], purpose: UsageEvent.Purpose,
                   execute: @escaping @Sendable (String, [String: Any]) -> String) async throws -> String { "" }
 }
+
+/// The archetype is the People job's: with a model of its own, the runner asks that model and prices it apart.
+extension PersonaArchetypeTests {
+    func testTheArchetypeIsAskedOfItsOwnModelWhenTheRunnerHasOne() async throws {
+        try writePeople([avery, sam])
+        try PersonaStore(paths: paths).save(persona(three, id: sam.id.rawValue))
+        let small = ArchetypeStubModel(archetypes: [good]), people = ArchetypeStubModel(archetypes: [good])
+        let now = PersonaTraitsTests.t0.addingTimeInterval(40 * 86_400)
+        func runner() -> PersonaRunner {
+            PersonaRunner(paths: paths, llm: small, owner: "Avery Webb", archetype: (people, { _, _ in 0.50 }), now: { now })
+        }
+        // The cap reads the price of the archetype's own model, not the small one's.
+        let capped = await runner().run(since: nil, only: [], isLive: { false }, canSpend: { $0 < 0.10 }, price: { _, _ in 0.01 })
+        XCTAssertEqual(capped.stopped, "the cap")
+        XCTAssertTrue(people.users.isEmpty)
+        let report = await runner().run(since: nil, only: [], isLive: { false }, canSpend: { $0 <= 0.50 }, price: { _, _ in 0.01 })
+        XCTAssertEqual(report.archetypes, 1)
+        XCTAssertEqual(people.kinds, ["archetype"])
+        XCTAssertTrue(small.kinds.isEmpty, "the small model gets no archetype")
+        XCTAssertEqual(try PersonaStore(paths: paths).load(sam.id.rawValue)?.archetype?.name, "The Auditor")
+    }
+
+    func testTheEstimatePricesTheArchetypesWithTheirOwnModel() throws {
+        try writePeople([avery, sam])
+        for (n, id) in ["c1", "c2", "c3"].enumerated() {
+            let start = t0.addingTimeInterval(Double(n + 1) * 86_400)
+            var r = CallRecord(id: id, platform: .zoom, bundleID: "", start: start, end: start.addingTimeInterval(1800), status: .written)
+            r.speakerNames = ["me:A": "Avery Webb", "them:A": "Sam Carter"]
+            let filler = "We went through the lanes and the carriers and the schedule for the next quarter in some detail today."
+            r.utterances = [Utterance(track: .me, speakerLabel: "A", start: 0, end: 5, text: "I propose we move the launch."),
+                            Utterance(track: .them, speakerLabel: "A", start: 6, end: 30, text: "Compared with what? " + Array(repeating: filler, count: 4).joined(separator: " "))]
+            try FileManager.default.createDirectory(at: paths.callDirectory(id), withIntermediateDirectories: true)
+            try r.save(to: paths.callDirectory(id))
+        }
+        let one = PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { Double($0 + $1) })
+        let two = PersonaRunner.estimate(paths: paths, owner: "Avery Webb", since: nil, price: { Double($0 + $1) }, archetypePrice: { Double($0 + $1) * 10 })
+        XCTAssertEqual(two.requests, one.requests)
+        XCTAssertEqual(two.input, one.input)
+        let archetype = Double(PersonaRunner.archetypeInputTokens + PersonaRunner.archetypeOutputTokens)
+        XCTAssertEqual(two.dollars - one.dollars, archetype * 9, accuracy: 0.001, "one archetype, at its own price")
+    }
+}
