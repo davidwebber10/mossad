@@ -82,10 +82,12 @@ struct PersonProfileView: View {
             if shown != .knowledge { knowledgeFocus = nil }
         }
         .onAppear {
+            controller.personPageAppeared()
             // Development hook for screenshots: MOSSAD_PERSON_TAB=overview|meetings|tasks|analytics|knowledge|voice.
             if CommandLine.arguments.contains("--ui-preview"),
                let t = ProcessInfo.processInfo.environment["MOSSAD_PERSON_TAB"].flatMap({ Tab(rawValue: $0.capitalized) }) { previewTab = t }
         }
+        .onDisappear { controller.personPageGone() }
     }
 
     @ViewBuilder

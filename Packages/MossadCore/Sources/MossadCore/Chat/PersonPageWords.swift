@@ -154,8 +154,14 @@ public enum PersonPageWords {
 
 extension PersonPageData {
     /// Whether the page holds something that is covered while the owner shares the screen or records a call with
-    /// the person: the coach's read in each of its forms, and the small talk. The numbers are never covered.
-    public var hasCovered: Bool {
-        archetype != nil || read != nil || !dials.isEmpty || !pairs.isEmpty || !smallTalk.isEmpty || !askAbout.isEmpty
+    /// the person: the coach's read in each of its forms, the small talk, and the signature phrases, which are the
+    /// person's own words. The pulse and the numbers are never covered.
+    public var hasCovered: Bool { coverLabel != nil }
+
+    /// What the closed row names: the coach's read when the page has a part of the coach's, else the phrases alone.
+    /// Nil when nothing of the page is covered.
+    public var coverLabel: String? {
+        if archetype != nil || read != nil || !dials.isEmpty || !pairs.isEmpty || !smallTalk.isEmpty || !askAbout.isEmpty { return "The coach’s read" }
+        return phrases.isEmpty ? nil : "Signature phrases"
     }
 }

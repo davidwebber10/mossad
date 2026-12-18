@@ -651,6 +651,10 @@ final class AppController: ObservableObject {
     /// The reads were made one time since launch: before that, an empty list is not "nobody".
     var personaReadsMade = false
     var coverWasRecording = false
+    /// Whether the share watch runs in this copy, and how many pages of a person show: a person's page has its
+    /// phrases to cover during a share, also with the reads off.
+    var shareWatchOn = false
+    var personPagesShown = 0
     @AppStorage("commitmentsSince") var commitmentsSince: Double = 0
     @AppStorage("coachEmailEnabled") var coachEmailEnabled = false
     @AppStorage("coachMonthlyEmail") var coachMonthlyEmail = false

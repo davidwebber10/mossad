@@ -37,8 +37,11 @@ three new reads: an archetype that a model invents from the shown habits, the ow
 
 - Nothing here may show for a person with "Keep a read" off (`doNotProfile`), except the Pulse, which is a count
   of meetings. No request about such a person is sent.
-- Every new part is under the cover of now (`PersonaCoverRow`, `AppController.uncover`): a person in the call that
-  records, and any person while the owner shares the screen, stay covered as the coach's read does.
+- The coach's read in each of its forms (the archetype, the read, the dials, the sentences of "You and <first>"),
+  the small talk with its "Ask about" prompts, and the signature phrases (the person's own words) are under the
+  cover of now (`PersonaCoverRow`, `AppController.uncover`): for a person in the call that records, and for any
+  person while the owner shares the screen. The Pulse and the numbers (the talk split and its tiles) are counts:
+  they stay visible.
 - An archetype, a superpower, or a kryptonite must be words the person could read without hurt. The profile PDF
   may be handed to the person.
 - Small talk never holds health, religion, politics, money, sex or orientation, origin, age, legal trouble, or a

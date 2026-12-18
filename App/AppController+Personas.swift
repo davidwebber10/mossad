@@ -313,15 +313,25 @@ extension AppController {
     /// Reads the call apps' share bars every few seconds, off the main thread. A click that opened a card holds only
     /// for the share or the call it was made in.
     func startShareWatch() {
+        shareWatchOn = true
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
             // Only while there are reads to cover.
-            // Also while the quick panel shows, which covers its chat during a share.
-            guard let self, self.personasOn || self.askPanel?.isVisible == true else { return }
+            // Also while the quick panel shows, which covers its chat during a share, and while a person's page
+            // shows, which covers the person's phrases.
+            guard let self, self.personasOn || self.askPanel?.isVisible == true || self.personPagesShown > 0 else { return }
             self.readShare()
             }
         }
     }
+
+    /// A person's page shows. With the reads off the watch did not run, so the last value is old: read it now.
+    func personPageAppeared() {
+        personPagesShown += 1
+        if shareWatchOn, !personasOn { readShare() }
+    }
+
+    func personPageGone() { personPagesShown = max(0, personPagesShown - 1) }
 
     /// An open of the quick panel. When the watch did not run while the panel was hidden, the last value is old:
     /// the panel stays covered until a read made now answers.

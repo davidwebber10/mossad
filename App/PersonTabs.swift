@@ -102,13 +102,14 @@ struct PersonOverviewTab: View {
         }
     }
 
-    /// The parts after "Next time I see". The cover takes the coach's read in each of its forms and the small
-    /// talk; the numbers, the phrases, and the pulse stay.
+    /// The parts after "Next time I see". The cover takes the coach's read in each of its forms, the small talk,
+    /// and the signature phrases (the person's own words, on a screen that the person may see); the pulse and the
+    /// numbers stay.
     @ViewBuilder
     private func parts(_ page: PersonPageData) -> some View {
         if covered {
-            if page.hasCovered {
-                LabelColumn(label: "The coach’s read") { PersonaCoverRow { controller.uncover(personID) } }
+            if let label = page.coverLabel {
+                LabelColumn(label: label) { PersonaCoverRow(what: label) { controller.uncover(personID) } }
                     .scrollMark(.read)
             }
         } else {
@@ -141,7 +142,7 @@ struct PersonOverviewTab: View {
             }
             .scrollMark(.smallTalk)
         }
-        if !page.phrases.isEmpty {
+        if !covered, !page.phrases.isEmpty {
             LabelColumn(label: "Signature phrases", labelTopPadding: Space.xs + Self.ledeOffset) {
                 PersonPhrasesView(phrases: page.phrases, name: page.name, first: first)
             }
