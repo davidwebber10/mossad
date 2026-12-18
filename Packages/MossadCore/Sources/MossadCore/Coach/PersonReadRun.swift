@@ -113,7 +113,7 @@ public enum PersonReadRun {
         public var progress: PersonReadBacklog.Progress?
     }
 
-    /// Two requests in a row that fail end the run: the provider does not answer, and the people left stay due.
+    /// Two people in a row whose request fails end the run: the provider does not answer, and the people left stay due.
     static let failuresInARow = 2
 
     /// The one log line when the rewrites stop at their cap: counts only.
@@ -168,7 +168,7 @@ public enum PersonReadRun {
             if !isFirst, rewrites >= perRun { continue }
             if await isLive() { out.stopped = "a call"; break }
             guard await isOn() else { out.stopped = "the coach is off"; break }
-            guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: profile, now: now()) else { continue }
+            guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: profile) else { continue }
             var entry = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls, result: .tooFew)
             let base = spent(phase)
             var sent = false
@@ -205,7 +205,7 @@ public enum PersonReadRun {
                             fresh.setBrief(brief, for: candidate.name, people: context.saved)
                             try fresh.save(to: paths.coach)
                         }
-                        // The next person's check against other people's points reads this read too.
+                        // The count of who still waits for a first read, at the end of the run, reads this copy.
                         profile.setBrief(brief, for: candidate.name, people: context.saved)
                         entry.result = .written
                         out.written += 1

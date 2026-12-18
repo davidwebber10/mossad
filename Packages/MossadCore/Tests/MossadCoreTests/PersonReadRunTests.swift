@@ -106,9 +106,12 @@ final class PersonReadRunTests: XCTestCase {
         let due = PersonReadBacklog.due(context: c, profile: CoachProfile(), ledger: PersonReadLedger(), now: now)
         let e = PersonReadBacklog.estimate(candidates: due, context: c, profile: CoachProfile(), model: "claude-sonnet-4-5", service: .claude, now: now)
         XCTAssertEqual(e.people, 1, "Ana is under the bar")
-        let pack = PersonReadPrompt.writerUser(f.evidence()!)
-        XCTAssertGreaterThan(e.inputTokens, (PersonReadPrompt.writerSystem.count + pack.count) / 4, "the writer's request and the judge's")
-        XCTAssertEqual(e.outputTokens, PersonReadBacklog.writerOutputTokens + PersonReadBacklog.judgeOutputTokens)
+        // From the real pack, as an upper bound: measured requests had about 2.7 characters for a token, and the
+        // reply of a person's request stays under 16,000 tokens.
+        let request = PersonReadPrompt.writerSystem.count + PersonReadPrompt.writerUser(f.evidence()!).count
+        XCTAssertEqual(e.inputTokens, Int((Double(request) / 2.6).rounded(.up)))
+        XCTAssertEqual(e.outputTokens, 16_000)
+        XCTAssertEqual([PersonReadBacklog.charactersPerToken, Double(PersonReadBacklog.outputTokens)], [2.6, 16_000])
         XCTAssertTrue(e.priceKnown)
         XCTAssertGreaterThan(e.dollars, 0)
         XCTAssertEqual(e.dollars, PersonReadBacklog.price(service: .claude, model: "claude-sonnet-4-5").cost(e.inputTokens, e.outputTokens), accuracy: 0.000_001)
@@ -155,7 +158,7 @@ final class PersonReadRunTests: XCTestCase {
         out = await run(model)
         XCTAssertEqual(out.tried, 1)
         XCTAssertEqual(out.written, 1)
-        XCTAssertEqual(out.requests, 2)
+        XCTAssertEqual(out.requests, 1)
         XCTAssertEqual(out.decision, .done)
         XCTAssertNil(out.note)
         let profile = try CoachProfile.load(from: paths.coach)
@@ -167,7 +170,7 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(ledger.people.values.map(\.result), [.written])
         // Nothing is due now, and nothing is sent.
         out = await run(model)
-        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertEqual(model.requests.count, 1)
         XCTAssertEqual(out.tried, 0)
     }
 
@@ -192,7 +195,6 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(state.progress, PersonReadBacklog.Progress(done: 0, of: 13))
 
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
-        model.writers = PersonReadWriterTests.drafts(13)
         final class Seen: @unchecked Sendable { var all: [PersonReadBacklog.Progress] = [] }
         let seen = Seen()
         var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
@@ -200,8 +202,7 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 13)
         XCTAssertEqual(out.written, 13)
-        XCTAssertEqual(model.requests.count, 26, "a writer's request and a judge's for each person, in one run")
-        XCTAssertEqual(model.requests.map(\.isJudge), (0..<13).flatMap { _ in [false, true] }, "one person after the other")
+        XCTAssertEqual(model.requests.count, 13, "one request for each person, in one run")
         XCTAssertEqual(seen.all.map(\.done), Array(0...13))
         XCTAssertEqual(Set(seen.all.map(\.of)), [13])
         XCTAssertEqual(out.progress, PersonReadBacklog.Progress(done: 13, of: 13))
@@ -213,7 +214,7 @@ final class PersonReadRunTests: XCTestCase {
 
         // A second run after the round sends nothing.
         out = await run(model)
-        XCTAssertEqual(model.requests.count, 26)
+        XCTAssertEqual(model.requests.count, 13)
         XCTAssertEqual(out.tried, 0)
         XCTAssertNil(out.progress)
         XCTAssertNil(PersonReadBacklog.state(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now).progress)
@@ -224,7 +225,6 @@ final class PersonReadRunTests: XCTestCase {
         try write(people(12))
         PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
-        model.writers = PersonReadWriterTests.drafts(13)
         var out = await run(model, live: true)
         XCTAssertEqual(out.stopped, "a call")
         XCTAssertTrue(model.requests.isEmpty)
@@ -236,7 +236,7 @@ final class PersonReadRunTests: XCTestCase {
                                       spent: { _ in 0 }, isLive: { checks.count += 1; return checks.count > 5 })
         XCTAssertEqual(out.stopped, "a call")
         XCTAssertEqual(out.tried, 4)
-        XCTAssertEqual(model.requests.count, 8)
+        XCTAssertEqual(model.requests.count, 4)
         XCTAssertEqual(out.progress, PersonReadBacklog.Progress(done: 4, of: 13))
         let first = PersonReadLedger.load(from: paths.coach)
         XCTAssertFalse(first.firstRoundDone)
@@ -248,7 +248,7 @@ final class PersonReadRunTests: XCTestCase {
         out = await run(model)
         XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 9)
-        XCTAssertEqual(model.requests.count, 26)
+        XCTAssertEqual(model.requests.count, 13)
         let after = PersonReadLedger.load(from: paths.coach)
         XCTAssertTrue(after.firstRoundDone)
         XCTAssertEqual(after.people.count, 13)
@@ -259,7 +259,6 @@ final class PersonReadRunTests: XCTestCase {
         try write(people(3))
         PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
-        model.writers = PersonReadWriterTests.drafts(4)
         final class Checks: @unchecked Sendable { var count = 0 }
         let checks = Checks()
         var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
@@ -289,7 +288,7 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertFalse(ledger.firstRoundDone, "two people were not tried")
     }
 
-    func testThreeRewritesForARunAndWordsForAnybodyAreDropped() async throws {
+    func testThreeRewritesForARun() async throws {
         let f = people(4)
         try write(f)
         // Everybody has a read from the first round, and 3 calls more since it.
@@ -304,24 +303,20 @@ final class PersonReadRunTests: XCTestCase {
         var out = await run(model)
         XCTAssertEqual(out.tried, PersonReadBacklog.perRun)
         XCTAssertNil(out.progress, "no round runs")
-        // The stub writes the same words for everybody. Two people may have them; for the third they are words for
-        // anybody, so code drops them, the judge is not asked, and the read of before stays.
-        XCTAssertEqual(out.written, 2)
-        XCTAssertEqual(model.requests.count, 5)
+        XCTAssertEqual(out.written, 3)
+        XCTAssertEqual(model.requests.count, 3)
         XCTAssertEqual(PersonReadLedger.load(from: paths.coach).rewrites.count, 3)
         out = await run(model)
         XCTAssertEqual(out.tried, 2)
-        XCTAssertEqual(model.requests.count, 7)
-        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people.values.filter { $0.result == .tooFew }.count, 3)
+        XCTAssertEqual(model.requests.count, 5)
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people.values.filter { $0.result == .written }.count, 5)
     }
 
-    func testADraftWithTooFewSectionsSavesNothingAndWaitsForThreeMoreCalls() async throws {
+    func testAnAnswerWithNoPointToShowSavesNothingAndWaitsForThreeMoreCalls() async throws {
         try write(ReadFixture.samOverTheBar())
         PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
-        var draft = PersonReadWriterTests.draft()
-        draft["engages"] = []
-        draft["to_engage"] = []
-        let model = ReadStubModel(writer: draft)
+        // The writer found no pattern yet, and one point has lines of one call only.
+        let model = ReadStubModel(writer: ["headline": ReadStubModel.insight("", []), "thinks": [ReadStubModel.insight(PersonReadWriterTests.good, ["C1L1", "C1L2"])]])
         var out = await run(model)
         XCTAssertEqual(out.tried, 1)
         XCTAssertEqual(out.written, 0)
@@ -394,8 +389,8 @@ final class PersonReadRunTests: XCTestCase {
         // The next pack names it, and code drops it if the writer brings it back.
         let e = try XCTUnwrap(f.evidence(profile: profile))
         XCTAssertEqual(e.notTrue, ["A short yes from P1 means P1 is listening."])
-        let back = PersonReadDraft.Point(id: "T1", section: .thinks, text: "A short yes from P1 means that P1 is listening.", cites: ["M1", "M2", "M3"])
-        XCTAssertEqual(PersonReadRules.check(back, in: PersonReadDraft(points: [back]), evidence: e, table: e.table)?.reason, .notRight)
+        let back = PersonReadDraft.Point(id: "T1", section: .thinks, text: "A short yes from P1 means that P1 is listening.", cites: ["C1L1", "C2L1", "C3L1"])
+        XCTAssertEqual(PersonReadRules.verify(PersonReadDraft(points: [back]), evidence: e).dropped.map(\.reason), [.notRight])
         XCTAssertFalse(profile.notRight(point: id, of: "Sam Carter", people: f.saved, now: now), "it is gone")
         XCTAssertEqual(profile.readRejections?.count, 1)
         XCTAssertFalse(profile.notRight(point: "r0000000000", of: "Lee Park", people: f.saved, now: now))
@@ -435,7 +430,7 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertTrue(writer.contains("- P1 reports to you."))
         var other = f
         for i in 0..<6 { other.keep(other.usual("l\(i)", daysAgo: Double(10 + i * 7), with: "Lee Park", title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: other.lee) }
-        let lee = try XCTUnwrap(PersonReadEvidence.build(person: other.lee.id.rawValue, context: other.context(), profile: profile, now: now))
+        let lee = try XCTUnwrap(PersonReadEvidence.build(person: other.lee.id.rawValue, context: other.context(), profile: profile))
         XCTAssertEqual(lee.notTrue, [], "a sentence about one person is not for another person's read")
     }
 
@@ -555,7 +550,7 @@ final class PersonReadRunTests: XCTestCase {
         out = await run(model)
         XCTAssertEqual(out.stopped, "the cap of the rewrites")
         XCTAssertEqual(out.tried, 0)
-        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertEqual(model.requests.count, 1)
         XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people[f.samID], entry)
         XCTAssertEqual(due(), [.again])
         XCTAssertEqual(PersonReadRun.capLine(due: 1, room: .dollars(0)), "Person read: the rewrites are at their cap for 30 days, 1 due, $0.00 left")
@@ -568,7 +563,7 @@ final class PersonReadRunTests: XCTestCase {
         out = await run(model, spent: { _ in spend.calls += 1; return spend.calls == 1 ? 1.0 : 1.4 })
         XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 1)
-        XCTAssertEqual(model.requests.count, 4)
+        XCTAssertEqual(model.requests.count, 2)
         l = PersonReadLedger.load(from: paths.coach)
         XCTAssertEqual(l.rewrites.count, 1)
         XCTAssertEqual(l.rewrites[0].dollars, 0.4, accuracy: 0.000_1)

@@ -106,7 +106,8 @@ struct MossadEntry {
             }
             dispatchMain()
         }
-        // `--read-trial "<person>" | --all [--limit N]`, in a debug build only: the trial of a person's read. It only reads.
+        // `--read-trial "<person>" | --people "<a>,<b>" | --all [--limit N]`, with `--model <id or alias>`, in a debug build only: the trial of
+        // a person's read. It only reads.
         #if DEBUG
         if CommandLine.arguments.contains("--read-trial") { ReadTrialCommand.run(CommandLine.arguments) }
         #endif

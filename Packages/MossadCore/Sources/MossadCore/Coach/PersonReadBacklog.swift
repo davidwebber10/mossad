@@ -95,12 +95,11 @@ public enum PersonReadBacklog {
     public static let perRun = 3
     /// The yes holds this long for its model.
     public static let approvalDays = 30.0
-    /// The reply of each request, with the thinking of a model at high effort, for the estimate.
-    static let writerOutputTokens = 9_000
-    static let judgeOutputTokens = 3_500
-    /// A draft of about 14 points with 4 moments each.
-    static let judgePoints = 14
-    static let judgeMoments = 4
+    /// For the estimate, the reply of a person's request with the thinking of a model at high effort: an upper
+    /// bound, so the owner's yes is not for less than the round costs. Measured replies were 6,000 to 15,000 tokens.
+    public static let outputTokens = 16_000
+    /// For the estimate, the characters of a request for one token: measured requests had about 2.7.
+    public static let charactersPerToken = 2.6
 
     public enum Due: Equatable, Sendable {
         /// No read in the style of now yet.
@@ -175,14 +174,10 @@ public enum PersonReadBacklog {
         return (service == .local || cost(1_000_000, 0) > 0, cost)
     }
 
-    /// The tokens of one person's two requests, from the real pack: the writer's by its characters, the judge's by
-    /// the size of this pack's moments.
+    /// The tokens of one person's request, from the pack as it would be sent.
     static func tokens(_ e: PersonReadEvidence) -> (input: Int, output: Int) {
-        let writer = (PersonReadPrompt.writerSystem.count + PersonReadPrompt.writerUser(e).count) / 4
-        let all = e.moments + e.lines
-        let moment = all.isEmpty ? 0 : all.reduce(0) { $0 + PersonReadPrompt.momentText($1).count } / all.count
-        let judge = (PersonReadPrompt.judgeSystem.count + judgePoints * (200 + judgeMoments * moment)) / 4
-        return (writer + judge, writerOutputTokens + judgeOutputTokens)
+        let request = PersonReadPrompt.writerSystem.count + PersonReadPrompt.writerUser(e.fitted(to: PersonReadEvidence.packCharacters)).count
+        return (Int((Double(request) / charactersPerToken).rounded(.up)), outputTokens)
     }
 
     /// What the first round would cost, from the packs as they are. No request.
@@ -191,7 +186,7 @@ public enum PersonReadBacklog {
         let price = price(service: service, model: model)
         var input = 0, output = 0, people = 0
         for c in candidates where c.due == .first {
-            guard let e = PersonReadEvidence.build(person: c.person, context: context, profile: profile, now: now), e.canStand else { continue }
+            guard let e = PersonReadEvidence.build(person: c.person, context: context, profile: profile), e.canStand else { continue }
             let t = tokens(e)
             input += t.input
             output += t.output

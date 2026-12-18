@@ -85,7 +85,7 @@ struct ReadFixture {
     }
 
     func evidence(of person: Person? = nil, profile: CoachProfile = CoachProfile()) -> PersonReadEvidence? {
-        PersonReadEvidence.build(person: (person ?? sam).id.rawValue, context: context(), profile: profile, now: Self.now)
+        PersonReadEvidence.build(person: (person ?? sam).id.rawValue, context: context(), profile: profile)
     }
 
     /// Sam over the bar: 6 calls on 6 days in two series, each with a kept moment of one habit.
@@ -130,7 +130,7 @@ final class PersonReadEvidenceTests: XCTestCase {
         XCTAssertEqual(bar.talkSeconds, 808, accuracy: 0.1, "two long lines and two short ones")
         XCTAssertEqual(c.bar(of: f.ana.id.rawValue).calls, 1)
         XCTAssertEqual(c.bar(of: "nobody"), PersonReadBar(calls: 0, days: 0, talkSeconds: 0))
-        XCTAssertNil(PersonReadEvidence.build(person: "nobody", context: c, profile: CoachProfile(), now: ReadFixture.now))
+        XCTAssertNil(PersonReadEvidence.build(person: "nobody", context: c, profile: CoachProfile()))
     }
 
     func testTheOwnerAndAPersonWhoKeepsNoReadGetNoPack() {
@@ -139,87 +139,191 @@ final class PersonReadEvidenceTests: XCTestCase {
         for i in 0..<6 { f.call("g\(i)", daysAgo: Double(i + 1), lines: [(ReadFixture.owner, ReadFixture.long), ("Lee Park", ReadFixture.long), ("Sam Carter", ReadFixture.long)]) }
         let c = f.context()
         XCTAssertEqual(c.people, [f.samID])
-        XCTAssertNil(PersonReadEvidence.build(person: f.avery.id.rawValue, context: c, profile: CoachProfile(), now: ReadFixture.now))
-        XCTAssertNil(PersonReadEvidence.build(person: f.lee.id.rawValue, context: c, profile: CoachProfile(), now: ReadFixture.now))
+        XCTAssertNil(PersonReadEvidence.build(person: f.avery.id.rawValue, context: c, profile: CoachProfile()))
+        XCTAssertNil(PersonReadEvidence.build(person: f.lee.id.rawValue, context: c, profile: CoachProfile()))
     }
 
-    // MARK: The moments
+    // MARK: The conversations
 
-    func testEachKeptMomentHasItsIdItsPointerItsCallAndTheLinesAroundIt() throws {
+    func testAOneToOneIsTheWholeCallAndEachLineOfThePersonHasItsId() throws {
         let f = ReadFixture.samOverTheBar()
         let e = try XCTUnwrap(f.evidence())
         XCTAssertTrue(e.bar.isMet)
-        XCTAssertEqual(e.moments.map(\.id), ["M1", "M2", "M3", "M4", "M5", "M6"])
-        let first = e.moments[0]
-        XCTAssertEqual(first.pointer.callID, "s5", "the oldest call first inside a habit")
-        XCTAssertEqual(first.call.handle, "C1")
-        XCTAssertEqual(first.call.day, Int((ReadFixture.now.timeIntervalSince1970 - 45 * 86_400) / 86_400))
-        XCTAssertEqual(first.text, ReadFixture.long)
-        XCTAssertEqual(first.before, PersonReadEvidence.Line(who: "Owner", text: "I propose that we go ahead with subject 5 next month."))
-        XCTAssertEqual(first.after?.who, "Owner")
-        XCTAssertEqual(first.habits, [PersonReadEvidence.Counted(dimension: "evidence", value: "earlier_case", strength: .clear)])
-        XCTAssertEqual(first.role, .decides)
-        XCTAssertEqual(e.table["M1"]?.pointer, first.pointer)
+        XCTAssertEqual(e.conversations.map(\.call.id), ["s0", "s1", "s2", "s3", "s4", "s5"], "the newest call first")
+        XCTAssertEqual(e.conversations.map(\.call.handle), ["C6", "C5", "C4", "C3", "C2", "C1"], "C1 is the oldest read call")
+        let newest = e.conversations[0]
+        XCTAssertEqual(newest.call.setting, .oneOnOne)
+        XCTAssertEqual(newest.call.people, 2)
+        XCTAssertEqual(newest.lines, [
+            PersonReadEvidence.Line(who: "Owner", text: "I propose that we go ahead with subject 0 next month.", id: nil),
+            PersonReadEvidence.Line(who: "P1", text: ReadFixture.long, id: "C6L1"),
+            PersonReadEvidence.Line(who: "Owner", text: "That is fair, I can bring it.", id: nil),
+            PersonReadEvidence.Line(who: "P1", text: "Yep.", id: "C6L2"),
+        ])
+        XCTAssertEqual(e.table.count, 12, "every line of the person, a short one too")
+        XCTAssertEqual(e.table["C6L2"]?.call.handle, "C6")
+        XCTAssertEqual(e.table["C1L1"]?.call.day, Int((ReadFixture.now.timeIntervalSince1970 - 45 * 86_400) / 86_400))
         XCTAssertEqual(Set(e.calls.map(\.seriesHandle)), ["S1", "S2"])
-        XCTAssertEqual(e.seriesCount, 2)
+        XCTAssertEqual(e.left, 0)
         XCTAssertTrue(e.canStand)
         // The pointer finds the line again in the record: the page's proof.
         let record = try XCTUnwrap(f.records.first { $0.id == "s5" })
-        XCTAssertEqual(first.pointer.utterance(in: record, person: f.samID, saved: f.saved)?.text, ReadFixture.long)
+        XCTAssertEqual(e.table["C1L1"]?.pointer.utterance(in: record, person: f.samID, saved: f.saved)?.text, ReadFixture.long)
+        let text = PersonReadPrompt.writerUser(e)
+        XCTAssertTrue(text.contains("### C6 | \(PersonReadEvidence.dayText(newest.call.day)) | S1 | 1:1 with the Owner, the whole call\nOwner: I propose that we go ahead with subject 0 next month.\nP1 [C6L1]: I would rather see"), String(text.prefix(1500)))
+        XCTAssertTrue(text.contains("\nP1 [C6L2]: Yep.\n\n### C5 | "))
+        XCTAssertTrue(text.contains("Below are all 6 calls in which P1 speaks."))
+        XCTAssertEqual(newest.characters, PersonReadPrompt.conversationText(newest).count + 2)
+    }
+
+    func testOfAGroupCallThePartsAroundThePersonsLinesWithWhatWasSaidBeforeAndAfter() throws {
+        var f = ReadFixture.samOverTheBar()
+        var lines: [(String, String)] = []
+        for i in 0..<40 {
+            if i == 10 || i == 30 {
+                lines.append(("Sam Carter", ReadFixture.long + " Line \(i)."))
+            } else {
+                lines.append(([ReadFixture.owner, "Ana Ruiz", "Lee Park"][i % 3], i == 9 ? "Thanks, Lee. Sam, Ana Ruiz and Kit Moss want it. Line 9." : "Line \(i) of the talk."))
+            }
+        }
+        f.more = [ReadFixture.person("Kit Moss")]
+        f.call("g", daysAgo: 1, title: "Staff", lines: lines)
+        let e = try XCTUnwrap(f.evidence())
+        let group = try XCTUnwrap(e.conversations.first)
+        XCTAssertEqual(group.call.id, "g")
+        XCTAssertEqual(group.call.setting, .group)
+        XCTAssertEqual(group.call.people, 4)
+        let shown = group.lines.map { $0?.text.components(separatedBy: " Line ").last ?? $0?.text }
+        XCTAssertEqual(group.lines.count, 21, "6 lines before and 3 after each line of the person, and one gap")
+        XCTAssertEqual(group.lines.first??.text, "Line 4 of the talk.")
+        XCTAssertNil(group.lines[10], "a gap: \(shown)")
+        XCTAssertEqual(group.lines[11]?.text, "Line 24 of the talk.")
+        XCTAssertEqual(group.lines.last??.text, "Line 33 of the talk.")
+        XCTAssertEqual(group.lines.compactMap { $0?.id }, ["C7L1", "C7L2"])
+        // The other people of a group have a handle each, by who speaks first, in the words of a line too. A person
+        // who is named and not in the call is a bare "Other".
+        XCTAssertEqual(group.lines[0], PersonReadEvidence.Line(who: "Other 1", text: "Line 4 of the talk.", id: nil))
+        XCTAssertEqual(group.lines[1]?.who, "Other 2")
+        XCTAssertEqual(group.lines[2]?.who, "Owner")
+        XCTAssertEqual(group.lines[5]?.text, "Thanks, Other 2. P1, Other 1 and Other want it. Line 9.")
+        let text = PersonReadPrompt.writerUser(e)
+        XCTAssertTrue(text.contains(" | S3 | group of 4, the parts in which P1 takes part\nOther 1: Line 4 of the talk."), String(text.prefix(1200)))
+        XCTAssertTrue(text.contains("Line 13 of the talk.\n...\nOwner: Line 24 of the talk."))
+        for word in ["Lee", "Ana", "Kit", "Moss", "Staff", "Carter"] { XCTAssertFalse(text.contains(word), word) }
+    }
+
+    func testALongLineOfAnotherPersonKeepsItsStartAndItsEndAndThePersonsLineIsWhole() throws {
+        let long = String(repeating: "a", count: 600) + String(repeating: "b", count: 1_000) + String(repeating: "c", count: 1_000)
+        let cut = PersonReadEvidence.shortened(long)
+        XCTAssertEqual(cut, String(repeating: "a", count: 500) + " [...] " + String(repeating: "c", count: 1_000))
+        XCTAssertEqual(PersonReadEvidence.shortened("Short."), "Short.")
+        var f = ReadFixture.samOverTheBar()
+        f.call("x", daysAgo: 1, lines: [(ReadFixture.owner, long), ("Sam Carter", ReadFixture.long + " " + long)])
+        let e = try XCTUnwrap(f.evidence())
+        XCTAssertEqual(e.conversations[0].lines[0]?.text, cut)
+        XCTAssertEqual(e.conversations[0].lines[1]?.text, ReadFixture.long + " " + long, "the person's own words are never cut")
     }
 
     func testTheProviderSeesHandlesAndNoNameNoTitleNoSummary() throws {
         var f = ReadFixture()
         for i in 0..<6 {
-            let r = f.call("s\(i)", daysAgo: Double(10 + i * 7), title: "Zephyr rollout", lines: [
+            f.call("s\(i)", daysAgo: Double(10 + i * 7), title: "Zephyr rollout", lines: [
                 (ReadFixture.owner, "Sam, I propose that we go ahead with it, and Lee Park agrees."),
                 ("Sam Carter", "Avery, " + ReadFixture.long + " Ask Ana Ruiz and Lee Park as well."),
                 ("Ana Ruiz", "Sam Carter is right about that, Avery."),
                 ("Sam Carter", "Yep."),
             ])
-            f.keep(r)
         }
         var profile = CoachProfile()
         profile.facts = [CoachFact(kind: .relationship, text: "Sam reports to Avery Webb.", date: ReadFixture.now, person: f.samID)]
         let e = try XCTUnwrap(f.evidence(profile: profile))
         let text = PersonReadPrompt.writerUser(e) + PersonReadPrompt.writerSystem
-        for word in ["Sam", "Carter", "Avery", "Webb", "Ana", "Ruiz", "Lee", "Park", "Zephyr", "rollout", "SUMMARY"] {
+        for word in ["Carter", "Avery", "Webb", "Ana", "Ruiz", "Lee", "Park", "Zephyr", "rollout", "SUMMARY"] {
             XCTAssertFalse(text.contains(word), word)
         }
-        XCTAssertTrue(text.contains("Other: P1 is right about that, Owner."))
-        XCTAssertTrue(text.contains("P1: Owner, I would rather see"))
+        // The person's first name is on one line, so that a point can say "he" or "she"; every other line says P1.
+        XCTAssertEqual(text.components(separatedBy: "Sam").count, 2)
+        XCTAssertTrue(text.contains("\nP1's first name: Sam. It is here only so that you can write \"he\" or \"she\" for P1. Write \"P1\" in your sentences.\n"))
+        XCTAssertTrue(text.contains("Owner: P1, I propose that we go ahead with it, and Other agrees."))
+        XCTAssertTrue(text.contains("Other: P1 is right about that, Owner."), "one other voice needs no number")
+        XCTAssertTrue(text.contains("P1 [C1L1]: Owner, I would rather see"))
         XCTAssertTrue(text.contains("- P1 reports to Owner."))
-        XCTAssertTrue(text.contains("M1 | C1 | "))
-        XCTAssertTrue(text.contains("| S1 | group | P1 decides"))
+        XCTAssertTrue(text.contains(" | S1 | group of 3, the parts in which P1 takes part"))
         XCTAssertEqual(e.name, "Sam Carter", "the name stays in code")
+        XCTAssertTrue(e.names.contains("Ana Ruiz"))
+        XCTAssertFalse(e.names.contains("Sam Carter"))
     }
 
-    func testOneHundredAndFiftyMomentsAtMostSpreadOverTheCalls() throws {
-        var f = ReadFixture()
-        for i in 0..<40 {
-            let r = f.call("s\(i)", daysAgo: Double(i + 1), lines: [(ReadFixture.owner, "Shall we go ahead?")] + (0..<5).map { ("Sam Carter", ReadFixture.long + " Part \($0).") })
-            for line in 1...5 { f.keep(r, line: line, "evidence", line.isMultiple(of: 2) ? "numbers" : "earlier_case", strength: line == 5 ? .clear : .weak) }
+    func testTheNamesOfACallAreReplacedInOnePassAsThePersonaStepReplacesThem() {
+        let names = [("Sam Carter", "P1"), ("Sam", "P1"), ("Ana Ruiz", "Other 1"), ("Ana", "Other 1"), ("Will", "Other 2"), ("Lee Park (ops)", "Other")]
+        let replacer = PersonReadEvidence.Replacer(names)
+        for text in ["SAM CARTER and Sam and sam, Ana Ruiz's plan, Ana.", "I will ask Will. Samuel and Anastasia stay.", "lee park (ops) said no.", "Nothing here.", ""] {
+            XCTAssertEqual(replacer.apply(text), PersonaExtractor.replaceNames(text, names.sorted { ($0.0.count, $0.0) > ($1.0.count, $1.0) }), text)
         }
-        let e = try XCTUnwrap(f.evidence())
-        XCTAssertEqual(e.moments.count, PersonReadEvidence.maxMoments)
-        let byCall = Dictionary(grouping: e.moments, by: \.call.id).mapValues(\.count)
-        XCTAssertEqual(byCall.count, 40, "every call has moments")
-        XCTAssertEqual(Set(byCall.values), [3, 4])
-        XCTAssertTrue(byCall.keys.allSatisfy { id in e.moments.contains { $0.call.id == id && $0.habits.first?.strength == .clear } }, "the clear moment of a call first")
-        XCTAssertEqual(Set(e.moments.map(\.id)).count, 150)
+        XCTAssertEqual(replacer.apply("SAM CARTER and Sam and sam, Ana Ruiz's plan."), "P1 and P1 and sam, Other 1's plan.")
+        XCTAssertEqual(replacer.apply("I will ask Will."), "I will ask Other 2.")
+        XCTAssertEqual(PersonReadEvidence.Replacer([]).apply("Sam stays."), "Sam stays.")
     }
 
-    func testALineKeptForTwoHabitsIsOneMomentPrintedOnce() throws {
+    // MARK: The budget
+
+    func testTheBudgetTakesTheNewestCallsWholeAndSaysHowManyOlderOnesAreNotInIt() throws {
+        let f = ReadFixture.samOverTheBar()
+        let e = try XCTUnwrap(f.evidence())
+        XCTAssertEqual(PersonReadEvidence.packCharacters, 600_000)
+        XCTAssertEqual(e.fitted(to: PersonReadEvidence.packCharacters), e, "all of it fits")
+        let one = e.conversations[0].characters
+        XCTAssertEqual(e.characters, e.conversations.map(\.characters).reduce(0, +))
+        let four = e.fitted(to: e.conversations.prefix(4).map(\.characters).reduce(0, +) + one - 1)
+        XCTAssertEqual(four.conversations.map(\.call.id), ["s0", "s1", "s2", "s3"], "a call that does not fit whole is not in it")
+        XCTAssertEqual(four.left, 2)
+        XCTAssertEqual(Set(four.table.keys), ["C6L1", "C6L2", "C5L1", "C5L2", "C4L1", "C4L2", "C3L1", "C3L2"], "a line of a call that is not in the pack cannot be cited")
+        XCTAssertEqual(four.calls.count, 6, "the person still has 6 read calls")
+        XCTAssertTrue(four.canStand)
+        let text = PersonReadPrompt.writerUser(four)
+        XCTAssertTrue(text.contains("P1 and the Owner: 6 calls read, on 6 days"))
+        XCTAssertTrue(text.contains("Below are the newest 4 of these calls. The 2 older calls are not here."))
+        XCTAssertFalse(text.contains("### C2 | "))
+        XCTAssertLessThanOrEqual(four.characters, 5 * one)
+        // Under 3 calls no pattern can stand.
+        XCTAssertFalse(e.fitted(to: 2 * one + 10).canStand)
+        XCTAssertEqual(e.fitted(to: 0).conversations.count, 0)
+        XCTAssertEqual(four.fitted(to: 2 * one + 10).left, 4, "a second fit counts from the first")
+        // The builder with a budget makes the same pack, and does not make the calls that are left out.
+        let built = PersonReadEvidence.build(person: f.samID, context: f.context(), profile: CoachProfile(), budget: four.characters)
+        XCTAssertEqual(built, four)
+    }
+
+    // MARK: The index
+
+    func testTheIndexComesAfterTheConversationsAndNamesTheLinesCountedForAHabit() throws {
         var f = ReadFixture.samOverTheBar()
         for r in f.records.prefix(3) { f.keep(r, "decision", "asks_for_time") }
         let e = try XCTUnwrap(f.evidence())
-        XCTAssertEqual(e.moments.count, 6)
         XCTAssertEqual(e.habits.map(\.key), ["evidence|earlier_case", "decision|asks_for_time"])
-        XCTAssertEqual(e.moments.filter { $0.habits.count == 2 }.count, 3)
+        XCTAssertEqual(e.habits[0].lines, ["C6L1", "C5L1", "C4L1", "C3L1", "C2L1", "C1L1"], "the newest first")
+        XCTAssertEqual(e.habits[1].lines, ["C6L1", "C5L1", "C4L1"], "a line can be counted for two habits")
         let text = PersonReadPrompt.writerUser(e)
-        XCTAssertEqual(text.components(separatedBy: "M4 | ").count, 2, "printed once")
-        XCTAssertTrue(text.contains("### How they decide: asks for time"))
-        XCTAssertTrue(text.contains("Also counted here: M4, M5, M6."))
+        let parts = text.components(separatedBy: "\n## ").map { $0.components(separatedBy: "\n")[0] }
+        XCTAssertEqual(parts, [
+            "## Who and when", "The conversations, the newest call first", "Index: how P1 talks, in numbers", "Index: the habits that the earlier pass counted",
+            "Your answer",
+        ])
+        XCTAssertTrue(text.contains("### How they decide: asks for time\nP1: 3 of 6 calls"))
+        XCTAssertTrue(text.contains("\nCounted in: C6L1, C5L1, C4L1, C3L1, C2L1, C1L1."))
+        // A line of a call that the budget left out is not named.
+        let four = e.fitted(to: e.conversations.prefix(4).map(\.characters).reduce(0, +))
+        XCTAssertTrue(PersonReadPrompt.writerUser(four).contains("\nCounted in: C6L1, C5L1, C4L1, C3L1."))
+        XCTAssertTrue(text.hasSuffix("Cite only ids of P1's lines that are in the conversations above."))
+    }
+
+    func testTwelveLinesAtMostAreNamedForAHabit() throws {
+        var f = ReadFixture()
+        for i in 0..<20 { f.keep(f.usual("s\(i)", daysAgo: Double(i + 1))) }
+        let e = try XCTUnwrap(f.evidence())
+        XCTAssertEqual(e.habits.first?.calls, 20)
+        XCTAssertEqual(e.habits.first?.lines.count, 12)
+        XCTAssertEqual(e.habits.first?.lines.first, "C20L1")
     }
 
     func testAHabitTheOwnerRefusedIsNotInThePack() throws {
@@ -230,81 +334,7 @@ final class PersonReadEvidenceTests: XCTestCase {
         f.answers = [FindingAnswer(card, verdict: .never, date: ReadFixture.now)]
         let e = try XCTUnwrap(f.evidence())
         XCTAssertEqual(e.habits.map(\.key), ["evidence|earlier_case"])
-        XCTAssertEqual(e.moments.count, 6)
         XCTAssertFalse(PersonReadPrompt.writerUser(e).contains("short turns"))
-    }
-
-    // MARK: The exchanges
-
-    func testTheExchangesAreLongTurnsWithTwoLinesAroundFromTheLastTwelveMonths() throws {
-        var f = ReadFixture()
-        let reasoning = "No, because if we do that then the second team waits, and I think the cost of the wait is larger than "
-            + "the cost of doing it twice, unless somebody can show me that it is not."
-        for i in 0..<5 {
-            f.call("s\(i)", daysAgo: Double(20 + i), lines: [
-                (ReadFixture.owner, "Line one."), ("Ana Ruiz", "Line two."), (ReadFixture.owner, "Line three, should we do it now?"),
-                ("Sam Carter", reasoning), ("Ana Ruiz", "Line five."), ("Sam Carter", "Hmm."), (ReadFixture.owner, "Line seven."),
-                (ReadFixture.owner, "Line eight."), ("Sam Carter", ReadFixture.long), ("Ana Ruiz", "Line ten."),
-            ])
-        }
-        f.usual("old", daysAgo: 400)
-        let e = try XCTUnwrap(f.evidence())
-        XCTAssertEqual(e.bar.calls, 6)
-        XCTAssertEqual(e.exchanges.count, 5, "not the call of more than 12 months ago")
-        let x = try XCTUnwrap(e.exchanges.first)
-        XCTAssertEqual(x.lines.compactMap { $0 }.map(\.who), ["Other", "Owner", "P1", "Other", "P1", "Owner", "Owner", "P1", "Other"],
-                       "two lines before the first long turn, not three")
-        XCTAssertEqual(x.lines.count, 9, "the two windows meet: no gap")
-        // Each line of the person in an exchange can be cited, the short answer too.
-        XCTAssertEqual(x.lines.compactMap { $0?.moment }.count, 3)
-        XCTAssertTrue(e.moments.isEmpty)
-        XCTAssertEqual(e.lines.count, 15)
-        XCTAssertEqual(e.table[e.lines[1].id]?.text, "Hmm.")
-        XCTAssertEqual(e.lines[1].before?.text, "Line five.")
-        XCTAssertTrue(e.canStand)
-        let text = PersonReadPrompt.writerUser(e)
-        XCTAssertTrue(text.contains("P1 [M2]: Hmm."))
-        XCTAssertTrue(text.contains("## The exchanges where P1 reasons"))
-    }
-
-    func testAKeptMomentInAnExchangeKeepsItsOneId() throws {
-        let f = ReadFixture.samOverTheBar()
-        let e = try XCTUnwrap(f.evidence())
-        let inExchanges = e.exchanges.flatMap { $0.lines.compactMap { $0?.moment } }
-        XCTAssertTrue(Set(e.moments.map(\.id)).isSubset(of: Set(inExchanges)), "the long line is both a kept moment and a turn")
-        XCTAssertEqual(e.lines.count, 6, "only the short answers are new lines")
-        XCTAssertEqual(Set((e.moments + e.lines).map(\.id)).count, 12)
-        XCTAssertEqual(e.lines.map(\.id).first, "M7")
-    }
-
-    func testTheExchangesComeFromTheTenCallsWhereThePersonSpokeMostWithinTheirLimit() throws {
-        var f = ReadFixture()
-        for i in 0..<14 {
-            let lines = (0..<(i < 4 ? 1 : 3)).flatMap { n in [(ReadFixture.owner, "Question \(n)?"), ("Sam Carter", ReadFixture.long + " Part \(n).")] }
-            f.call("s\(i)", daysAgo: Double(i + 1), lines: lines)
-        }
-        let e = try XCTUnwrap(f.evidence())
-        XCTAssertEqual(e.exchanges.count, PersonReadEvidence.exchangeCalls)
-        XCTAssertFalse(e.exchanges.contains { ["s0", "s1", "s2", "s3"].contains($0.call.id) }, "the calls where Sam said least")
-        // A pack of very long calls stops at its limit.
-        var big = ReadFixture()
-        for i in 0..<10 {
-            big.call("b\(i)", daysAgo: Double(i + 1), lines: (0..<40).flatMap { n in [(ReadFixture.owner, String(repeating: "word ", count: 60) + "\(n)?"),
-                                                                                   ("Sam Carter", ReadFixture.long + ReadFixture.long + " Part \(n).")] })
-        }
-        let large = try XCTUnwrap(big.evidence())
-        let size = large.exchanges.flatMap { $0.lines.compactMap { $0?.text.count } }.reduce(0, +)
-        XCTAssertLessThanOrEqual(size, PersonReadEvidence.exchangeCharacters)
-        XCTAssertGreaterThan(size, 20_000)
-        XCTAssertEqual(large.exchanges.count, 10, "the calls take turns")
-    }
-
-    func testReasoningAndAnAnswerToAQuestionRankATurnOverALongReport() {
-        let report = String(repeating: "and then the next lane went out on time ", count: 12)
-        let question = Utterance(track: .me, speakerLabel: "A", start: 0, end: 2, text: "Should we do it?")
-        let plain = PersonReadEvidence.reasoning(report, after: nil, isOwn: false)
-        let reasoned = PersonReadEvidence.reasoning("No, because the cost depends on the second team, and I think we should wait unless it changes.", after: question, isOwn: false)
-        XCTAssertGreaterThan(reasoned, plain)
     }
 
     // MARK: The numbers
@@ -369,7 +399,7 @@ final class PersonReadEvidenceTests: XCTestCase {
         XCTAssertNotNil(share.others)
         XCTAssertNil(e.talk.first { $0.metric == .talkShare && $0.oneOnOne == false }, "no group call")
         XCTAssertTrue(PersonReadPrompt.writerUser(e).contains("- P1's share of the talk in a 1:1: 98% (the median of 6 calls). Other people: 98% (the median of 4 people)."),
-                      PersonReadPrompt.writerUser(e).components(separatedBy: "## The counted")[0])
+                      PersonReadPrompt.writerUser(e).components(separatedBy: "## Index")[1])
         // Fewer than three people to compare with: the person's number stands alone.
         let alone = try XCTUnwrap(ReadFixture.samOverTheBar().evidence())
         XCTAssertNil(alone.talk.first?.others)
@@ -401,10 +431,11 @@ final class PersonReadEvidenceTests: XCTestCase {
         profile.people["Avery Webb"] = CoachPerson(note: "", calls: 0, lastSeen: ReadFixture.now)
         profile.people["Avery Webb"]!.brief = PersonBrief(headline: "Avery likes detail.", sections: [], calls: 9, updated: ReadFixture.now, style: 2)
         e = try XCTUnwrap(f.evidence(profile: profile))
-        XCTAssertEqual(e.earlier, "- P1 asks for the earlier case first.")
-        XCTAssertEqual(e.otherReads, [["P1 decides in the room."]], "not the person's own read and not the owner's")
+        XCTAssertEqual(e.earlier, "- P1 decides late.\n- P1 asks for the earlier case first.", "the person's own read only")
         let text = PersonReadPrompt.writerUser(e)
+        XCTAssertTrue(text.contains("## What the Owner confirmed about P1 (true: build on it)\n- P1 decides alone on spend."))
         XCTAssertTrue(text.contains("## What the Owner said is not true or not right"))
         XCTAssertTrue(text.contains("## The earlier read (hypotheses only"))
+        XCTAssertFalse(text.contains("decides in the room"), "another person's read is no part of this pack")
     }
 }
