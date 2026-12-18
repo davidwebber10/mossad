@@ -590,6 +590,7 @@ public actor ProfileWorker {
             if coach != before { try? coach.save(to: paths.coach) }
         }
         _ = PersonaStore(paths: paths).forget(callID: record.id)
+        SmallTalkStore(paths: paths).forget(callID: record.id)
     }
 
     /// The commitments get the ids of their people, as the window app gives them.
