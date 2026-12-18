@@ -228,6 +228,10 @@ public struct CoachProfile: Codable, Equatable, Sendable {
     /// The owner's answers to the cards of the findings deck: see `CoachTraining`.
     public var answers: [FindingAnswer] = []
 
+    /// The sentences of people's reads that the owner called not right. Only the read's own writer and checks read
+    /// them: no other prompt carries them. Nil when there are none, and then the file is written as before.
+    public var readRejections: [ReadRejection]?
+
     /// Calls that left this profile: nothing of them is kept, and a merge with an older copy does not bring it back.
     /// Nil when there are none, and then the file is written as before.
     public var movedCalls: [String]?
@@ -258,6 +262,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         case answers
         case movedCalls
         case movedPeople
+        case readRejections
     }
 
     /// Profiles from before feedback existed have no guidance or ratings.
@@ -283,6 +288,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         answers = try c.decodeIfPresent(LossyArray<FindingAnswer>.self, forKey: .answers)?.values ?? []
         movedCalls = try c.decodeIfPresent([String].self, forKey: .movedCalls)
         movedPeople = try c.decodeIfPresent([String].self, forKey: .movedPeople)
+        readRejections = (try? c.decodeIfPresent(LossyArray<ReadRejection>.self, forKey: .readRejections))?.values.nonEmpty
     }
 
     public func facts(_ kind: CoachFact.Kind) -> [CoachFact] { facts.filter { $0.kind == kind } }
@@ -341,6 +347,8 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         out.questions = Self.mergedQuestions(questions, other.questions)
         // The owner answers cards on either device.
         out.answers = Self.mergedAnswers(answers, other.answers)
+        // The owner says "Not right" on the Mac; a copy that an older build saved has no list.
+        out.readRejections = Self.mergedRejections(readRejections, other.readRejections)
         let moved = Set((movedCalls ?? []) + (other.movedCalls ?? []))
         out.movedCalls = moved.isEmpty ? nil : moved.sorted()
         out.drop(moved)
@@ -510,6 +518,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         guidance.removeAll { $0.person.map(ids.contains) ?? false }
         questions.removeAll { $0.person.map(ids.contains) ?? false }
         answers.removeAll { $0.person.map(ids.contains) ?? false }
+        readRejections = readRejections?.filter { !($0.person.map(ids.contains) ?? false) }.nonEmpty
     }
 
     /// The copy that came in still holds something of a moved call or person, or lacks a list this profile has: send
