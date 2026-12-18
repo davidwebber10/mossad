@@ -56,6 +56,13 @@ enum PDFDraw {
             context.move(to: CGPoint(x: first.x, y: height - first.y))
             for point in points.dropFirst() { context.addLine(to: CGPoint(x: point.x, y: height - point.y)) }
             context.strokePath()
+        case .ring(let rect, let color, let width):
+            let flipped = flip(rect, height)
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fillEllipse(in: flipped)
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(width)
+            context.strokeEllipse(in: flipped.insetBy(dx: width / 2, dy: width / 2))
         case .check(let rect, let color):
             let flipped = flip(rect, height)
             context.setFillColor(color.cgColor)

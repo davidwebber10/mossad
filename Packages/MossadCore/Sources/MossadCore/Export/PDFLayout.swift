@@ -10,6 +10,8 @@ enum PDFMark: Equatable, Sendable {
     case box(CGRect, PDFColor, width: CGFloat)
     case path([CGPoint], PDFColor, width: CGFloat)
     case check(CGRect, PDFColor)
+    /// A circle's outline over a white disc, so what is under it does not show through.
+    case ring(CGRect, PDFColor, width: CGFloat)
 
     func moved(by dx: CGFloat, _ dy: CGFloat) -> PDFMark {
         switch self {
@@ -21,6 +23,7 @@ enum PDFMark: Equatable, Sendable {
         case .path(let points, let color, let width):
             .path(points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }, color, width: width)
         case .check(let rect, let color): .check(rect.offsetBy(dx: dx, dy: dy), color)
+        case .ring(let rect, let color, let width): .ring(rect.offsetBy(dx: dx, dy: dy), color, width: width)
         }
     }
 

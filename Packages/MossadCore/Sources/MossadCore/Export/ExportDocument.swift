@@ -21,12 +21,22 @@ public struct ExportDocument: Equatable, Sendable {
         self.footer = footer
     }
 
+    /// A hero as the first block is the header: the title, the subtitle, the monogram, and the tiles are not drawn.
+    var leadsWithHero: Bool {
+        if case .hero(let hero)? = blocks.first { return !hero.name.isEmpty }
+        return false
+    }
+
     /// Every string of the document in reading order, for tests and for the composer's own checks.
     public var allText: [String] {
         var out: [String] = []
-        if let monogram { out.append(monogram) }
-        out += [eyebrow, title] + subtitle
-        out += tiles.flatMap(\.allText)
+        if leadsWithHero {
+            out.append(eyebrow)
+        } else {
+            if let monogram { out.append(monogram) }
+            out += [eyebrow, title] + subtitle
+            out += tiles.flatMap(\.allText)
+        }
         out += blocks.flatMap(\.allText)
         out.append(footer)
         return out.filter { !$0.isEmpty }
@@ -161,6 +171,17 @@ public enum ExportBlock: Equatable, Sendable {
     case quote(ExportQuote)
     case transcript([ExportLine])
     case pageBreak
+    /// A person's first-page head; see `ExportHero`.
+    case hero(ExportHero)
+    /// One row for each dial; `name` is the person's first name, for the legend under them.
+    case dials([ExportDial], name: String)
+    /// Chips that wrap, each phrase in quotes with its count.
+    case phrases([ExportPhrase])
+    case weeks(ExportWeeks)
+    /// Rows with a mark for "differs" or "matches", each with its tip under it.
+    case pairs([ExportPair])
+    case split(ExportSplit)
+    case read(ExportRead)
 
     var allText: [String] {
         switch self {
@@ -182,6 +203,13 @@ public enum ExportBlock: Equatable, Sendable {
                 return named ? [line.time, line.speaker, line.text] : [line.time, line.text]
             }
         case .pageBreak: []
+        case .hero(let hero): hero.allText
+        case .dials(let dials, let name): dials.flatMap { [$0.left, $0.right] } + ExportDial.legend(dials, name: name)
+        case .phrases(let phrases): phrases.filter { !$0.text.isEmpty }.flatMap { [$0.quoted, $0.countText] }
+        case .weeks(let weeks): weeks.allText
+        case .pairs(let pairs): pairs.filter { !$0.text.isEmpty }.flatMap { [$0.text] + ($0.tip.map { [$0] } ?? []) }
+        case .split(let split): split.allText
+        case .read(let read): read.allText
         }
     }
 }
