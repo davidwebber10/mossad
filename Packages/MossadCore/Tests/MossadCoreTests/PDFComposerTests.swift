@@ -117,6 +117,26 @@ final class PDFComposerTests: XCTestCase {
         }
     }
 
+    func testALineOfSecondaryTextOverBarsStaysWithThem() {
+        // "Your talk share" over its bars: the line says what the bars are, so a page never ends between the two.
+        let bars = ExportBlock.bars((0..<2).map { ExportBar("Row \($0)", value: "\($0)", fraction: 0.3) })
+        var apart = 0, onTwoPages = 0
+        for words in stride(from: 300, to: 1100, by: 2) {
+            let blocks: [ExportBlock] = [.text(paragraph(words), .body), .text("Your talk share", .secondary), bars, .text("After", .body)]
+            let layout = PDFComposer.layout(document(blocks), page: .letter)
+            guard layout.pages.count > 1 else { continue }
+            onTwoPages += 1
+            let caption = layout.pages.firstIndex { $0.content.contains { $0.block == 1 } }
+            let rows = layout.pages.firstIndex { $0.content.contains { $0.block == 2 } }
+            if caption != rows { apart += 1 }
+        }
+        XCTAssertGreaterThan(onTwoPages, 0)
+        XCTAssertEqual(apart, 0, "the line stood alone at a page's foot")
+        // Secondary text that is followed by other text is a sentence of its own, and breaks as before.
+        let plain = PDFComposer.layout(document([.text(paragraph(400), .body), .text("and 3 more", .secondary), .text(paragraph(300), .body)]), page: .letter)
+        XCTAssertGreaterThan(plain.pages.count, 1)
+    }
+
     func testTextNeverLeavesOneLineAloneAtTheFootOrTheHead() {
         let blocks: [ExportBlock] = (0..<120).map { .text(paragraph(20 + ($0 * 7) % 90, seed: $0), .body) }
         let layout = PDFComposer.layout(document(blocks), page: .letter)

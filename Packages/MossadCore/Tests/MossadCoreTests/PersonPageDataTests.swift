@@ -32,7 +32,7 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertEqual(p.archetypeChips.first?.callsText, "9 calls")
         XCTAssertEqual(p.archetypeCalls, 9)
 
-        // Six dials, five with a dot and the owner's ring; pace is not known.
+        // Six dials, five with a dot; the owner's ring where the owner's own habit is known; pace is not known.
         XCTAssertEqual(p.dials.map(\.id), ["order", "detail", "decision", "risk", "objection", "pace"])
         XCTAssertEqual(p.knownDials.map(\.id), ["order", "detail", "decision", "risk", "objection"])
         let order = try XCTUnwrap(p.dials.first)
@@ -41,11 +41,12 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertNotNil(order.owner, "the owner's ring, from the owner's own habits")
         XCTAssertGreaterThan(try XCTUnwrap(order.owner), try XCTUnwrap(order.person))
         XCTAssertNil(p.dials.last?.person)
+        XCTAssertEqual(p.dials.map { $0.owner != nil }, [true, false, true, false, true, false])
 
-        // "You and Sam": the differences first, then nothing made up.
-        XCTAssertEqual(p.pairs.count, 3)
-        XCTAssertTrue(p.pairs.allSatisfy { $0.kind == .differs })
-        XCTAssertTrue(p.pairs.contains { $0.text == "You open with the path. Sam asks for the answer first." }, "\(p.pairs.map(\.text))")
+        // "You and Sam": the differences first, then what matches, and nothing for a habit only one of the two has.
+        XCTAssertEqual(p.pairs.map(\.kind), [.differs, .differs, .matches])
+        XCTAssertEqual(p.pairs.map(\.text), ["You open with the path. Sam asks for the answer first.", "You decide in the room. Sam asks for time to decide.",
+                                             "You both say no plainly."])
 
         // The talk of the 1:1s, each one's part of the two.
         let talk = try XCTUnwrap(p.talk)
@@ -56,27 +57,35 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertEqual(share.you, 0.34, accuracy: 0.01)
         XCTAssertEqual(talk.shareLine(first: p.first), "You 34% · Sam 66% of the talk in your 1:1s")
         let cutIns = try XCTUnwrap(talk.cutIns), questions = try XCTUnwrap(talk.questions)
-        XCTAssertGreaterThan(cutIns.them, cutIns.you, "Sam cuts in on every second call, the owner on every fifth")
-        XCTAssertGreaterThan(cutIns.you, 0)
+        XCTAssertEqual(cutIns.you, 1.875, accuracy: 0.0001, "the owner cuts in once or twice in each call")
+        XCTAssertEqual(cutIns.them, 3.75, accuracy: 0.0001, "and Sam two or three times")
         XCTAssertEqual(questions.you, 1, accuracy: 0.0001, "one question of the owner's in each call")
-        XCTAssertEqual(questions.them, 1, accuracy: 0.0001)
+        XCTAssertEqual(questions.them, 2.8125, accuracy: 0.0001)
+        XCTAssertEqual([PersonPageData.Talk.number(cutIns.you), PersonPageData.Talk.number(questions.them)], ["2", "3"])
 
         // The pulse, by the band's rule: the invite is a bar, and the older record of Sam is the day they first met.
         let pulse = try XCTUnwrap(p.pulse)
         XCTAssertEqual(pulse.weeks.count, 26)
         XCTAssertEqual(pulse.rhythm, "Each week")
-        XCTAssertNotNil(pulse.stateWords)
+        XCTAssertEqual(pulse.stateWords, "In rhythm · 11 weeks in a row")
         XCTAssertEqual(pulse.firstMet, world.record("m0").start)
+        // The weeks of the fixture, and the meeting Sam was only invited to in its week.
+        var weeks = PersonPageWorld.weeks
+        weeks[19] += 1
+        XCTAssertEqual(pulse.weeks, weeks)
+        XCTAssertEqual(pulse.facts(calendar: calendar), [PersonPulse.Fact("Each week", "your usual rhythm"), PersonPulse.Fact("3 weeks", "longest gap, in July"),
+                                                        PersonPulse.Fact("Jun 2026", "first met")])
+        XCTAssertEqual(pulse.monthLabels(calendar: calendar).map(\.text), ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan"])
+        XCTAssertEqual(pulse.monthLabels(calendar: calendar).first?.index, 0)
 
-        XCTAssertEqual(p.phrases.first?.text, "show me the number")
-        XCTAssertEqual(p.phrases.first?.count, 22)
-        XCTAssertTrue(p.phrases.contains { $0.text == "walk me through it" }, "\(p.phrases.map(\.text))")
+        XCTAssertEqual(p.phrases.map(\.text), PersonPageDataTests.samPhrases)
+        XCTAssertEqual(p.phrases.first?.count, 40)
 
-        // Small talk: what stands, the newest first, also from the record Sam took in; one prompt has a day to come.
-        XCTAssertEqual(p.smallTalk.map(\.text), ["Sam goes to Italy in January, two weeks in Puglia.", "Sam's daughter Mia started at the university this autumn.",
-                                                  "Sam got a puppy, a beagle called Otto."])
+        // Small talk: what stands, a day to come first, also from the record Sam took in.
+        XCTAssertEqual(p.smallTalk.map(\.text), ["Sam's daughter plays in the cup final on Saturday.", "Sam goes to Italy in March, two weeks in Puglia.",
+                                                  "Sam moved to a new house in October.", "Sam got a puppy, a beagle called Otto."])
         XCTAssertTrue(p.smallTalk.allSatisfy { $0.person == "id-sam" })
-        XCTAssertEqual(p.askAbout.compactMap(SmallTalkRules.askWords), ["Ask about the trip to Italy", "Ask about how Mia likes the university"])
+        XCTAssertEqual(p.askAbout.compactMap(SmallTalkRules.askWords), ["Ask about the cup final", "Ask about the trip to Italy"])
 
         // The read in the style of now, each point resolved for the page.
         let read = try XCTUnwrap(p.read)
@@ -84,23 +93,27 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertEqual(read, world.samRead)
         XCTAssertNil(p.readNeeds)
         XCTAssertNil(p.readComing)
-        XCTAssertEqual(p.readPoints.count, 4, "the headline and three points")
+        XCTAssertEqual(p.readPoints.count, 10, "the headline and nine points")
         let headline = try XCTUnwrap(p.headlineDetail)
         XCTAssertEqual(headline.id, PersonBrief.Point.id(of: read.headline))
         XCTAssertNil(headline.count)
-        XCTAssertEqual(headline.proofs.map(\.words), ["Before we pick a carrier I need the number for each lane."])
+        XCTAssertEqual(headline.proofs.map(\.words), ["What does that compare with?"])
         let insight = try XCTUnwrap(p.detail(of: read.sections[0].points[0]))
         XCTAssertEqual(insight.id, read.sections[0].points[0].id)
-        XCTAssertEqual(insight.count, "in 6 of 30 calls")
+        XCTAssertEqual(insight.count, "in 9 of 30 calls")
         XCTAssertEqual(insight.moments, 3)
-        XCTAssertEqual(insight.proofs.map(\.words), ["Before we pick a carrier I need the number for each lane.", "Okay, that I did not have, then yes."],
-                       "a moment whose line is gone is left out")
+        XCTAssertEqual(insight.proofs.map(\.words), ["What does that compare with?", "Against which quarter?", "So what was it before?"])
         let proof = try XCTUnwrap(insight.proofs.first)
-        XCTAssertEqual(proof.callID, "c2")
-        XCTAssertEqual(proof.day, world.record("c2").start)
-        XCTAssertEqual(proof.link?.absoluteString, "mossad://call/c2?t=\(Int(proof.at.rounded(.down)))")
-        XCTAssertEqual(p.detail(of: read.sections[1].points[0])?.count, "in 3 of 30 calls")
+        XCTAssertEqual(proof.callID, "c1")
+        XCTAssertEqual(proof.day, world.record("c1").start)
+        XCTAssertEqual(proof.link?.absoluteString, "mossad://call/c1?t=\(Int(proof.at.rounded(.down)))")
+        let changed = try XCTUnwrap(p.detail(of: read.sections[0].points[2]))
+        XCTAssertEqual(changed.moments, 3)
+        XCTAssertEqual(changed.proofs.map(\.words), ["Okay, that I did not have. Then yes.", "You said that already."], "a moment whose line is gone is left out")
+        XCTAssertEqual(p.detail(of: read.sections[1].points[0])?.count, "in 7 of 30 calls")
     }
+
+    static let samPhrases = ["end of the day", "what's the ask", "show me the delta", "walk me through it", "fair enough", "long story short"]
 
     func testThePageIsTheSameThroughItsFileForm() throws {
         let p = try XCTUnwrap(page("id-sam"))
@@ -112,7 +125,7 @@ final class PersonPageDataTests: XCTestCase {
 
     func testAThinPersonHasThePulseTheNumbersAndTheNeedsMoreLine() throws {
         let p = try XCTUnwrap(page("id-ana"))
-        XCTAssertEqual([p.name, p.first], ["Ruiz, Ana", "Ana"], "the given name, never the first word")
+        XCTAssertEqual([p.name, p.first], ["Ana Ruiz", "Ana"])
         XCTAssertTrue(p.showsRead)
         XCTAssertNil(p.archetype)
         XCTAssertEqual(p.archetypeChips, [])
@@ -129,8 +142,28 @@ final class PersonPageDataTests: XCTestCase {
         let pulse = try XCTUnwrap(p.pulse)
         XCTAssertEqual(pulse.weeks.reduce(0, +), 3)
         XCTAssertNil(pulse.rhythm, "three meetings are no rhythm")
+        XCTAssertNotNil(pulse.longestGap)
+        XCTAssertEqual(pulse.facts(calendar: calendar), [PersonPulse.Fact("Dec 2026", "first met")], "with no rhythm, a week between two meetings is no gap")
         XCTAssertNil(pulse.stateWords)
         XCTAssertEqual(try XCTUnwrap(p.talk?.share).you, 0.32 / 0.82, accuracy: 0.001)
+    }
+
+    func testTheFirstNameIsTheGivenNameOfTheWrittenForm() throws {
+        // The calendar wrote Ana as "Ruiz, Ana": the page says "Ana", never the first word.
+        let written = world.people.map { q -> Person in
+            var q = q
+            if q.id.rawValue == "id-ana" { q.displayName = "Ruiz, Ana" }
+            return q
+        }
+        let records = world.records.map { r -> CallRecord in
+            var r = r
+            for (key, name) in r.speakerNames where name == "Ana Ruiz" { r.speakerNames[key] = "Ruiz, Ana" }
+            return r
+        }
+        let p = try XCTUnwrap(world.tools(records: records, people: written).personPage("id-ana", calendar: calendar))
+        XCTAssertEqual([p.name, p.first], ["Ruiz, Ana", "Ana"])
+        XCTAssertEqual(p.readNeeds, "Mossad needs more calls with Ana for a read: 3 of 5")
+        XCTAssertEqual(p.talk?.shareLine(first: p.first), "You 39% · Ana 61% of the talk in your 1:1s")
     }
 
     func testOverTheBarWithNoReadYetSaysThatTheCoachIsReading() throws {
@@ -179,7 +212,7 @@ final class PersonPageDataTests: XCTestCase {
             return q
         }
         let back = try XCTUnwrap(page("id-dana", people: on))
-        XCTAssertEqual(back.smallTalk.map(\.text), ["Dana's son Theo plays in the cup final on Saturday."])
+        XCTAssertEqual(back.smallTalk.map(\.text), ["Dana's son Theo runs his first race on Sunday."])
         XCTAssertEqual(back.phrases.map(\.text), ["circle back on that"])
         XCTAssertEqual(back.read?.headline, "Dana READ")
         XCTAssertNotNil(back.talk)
@@ -219,6 +252,12 @@ final class PersonPageDataTests: XCTestCase {
         }
     }
 
+    func testTheSameFilesGiveTheSamePageEachTime() throws {
+        // The weights behind a dial are sums in no fixed order: the page must not change by that.
+        let first = try XCTUnwrap(page("id-sam"))
+        for _ in 0..<20 { XCTAssertEqual(page("id-sam"), first) }
+    }
+
     func testAMergedPersonIsReadByTheOneWhoTookThemIn() throws {
         let old = try XCTUnwrap(page("id-samold"))
         XCTAssertEqual(old.person, "id-sam")
@@ -249,11 +288,11 @@ final class PersonPageDataTests: XCTestCase {
     }
 
     func testAMeetingThatLeftGivesNothing() throws {
-        let p = try XCTUnwrap(page("id-sam", leaving: ["c1", "c2", "m0"]))
-        XCTAssertEqual(p.smallTalk.map(\.text), ["Sam's daughter Mia started at the university this autumn."], "a fact of a meeting that left does not stand")
+        let p = try XCTUnwrap(page("id-sam", leaving: ["c1", "c5", "m0"]))
+        XCTAssertEqual(p.smallTalk.map(\.text), ["Sam's daughter plays in the cup final on Saturday."], "a fact of a meeting that left does not stand")
         XCTAssertEqual(p.headlineDetail?.proofs, [])
         XCTAssertEqual(p.headlineDetail?.moments, 1, "the point still shows, with no proof")
-        XCTAssertEqual(p.detail(of: try XCTUnwrap(p.read).sections[0].points[0])?.proofs.map(\.callID), ["c8"])
+        XCTAssertEqual(p.detail(of: try XCTUnwrap(p.read).sections[0].points[0])?.proofs.map(\.callID), ["c4", "c9"])
         XCTAssertEqual(p.pulse?.firstMet, world.record("c\(PersonPageWorld.weeks.reduce(0, +) - 1)").start)
     }
 
@@ -293,7 +332,7 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertNil(p.talk?.share)
         XCTAssertNil(p.talk?.caption)
         XCTAssertEqual(p.talk?.cutIns, PersonPageData.Two(you: 0, them: 0))
-        XCTAssertEqual(p.talk?.questions, PersonPageData.Two(you: 1, them: 0))
+        XCTAssertEqual(p.talk?.questions, PersonPageData.Two(you: 1, them: 1))
         // No meeting they spoke in: nothing, never 0.
         XCTAssertNil(try XCTUnwrap(world.tools(records: []).personPage("id-ana", calendar: calendar)).talk)
         XCTAssertNil(try XCTUnwrap(world.tools(records: []).personPage("id-ana", calendar: calendar)).pulse)

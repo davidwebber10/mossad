@@ -181,3 +181,43 @@ public struct PersonPageData: Codable, Equatable, Sendable {
     /// A dial with a dot: the others say only "not known yet".
     public var knownDials: [PersonaDial] { dials.filter { $0.person != nil } }
 }
+
+extension PersonPulse {
+    /// A fact under the week bars: "Each week" over "your usual rhythm".
+    public struct Fact: Equatable, Sendable {
+        public var value: String
+        public var label: String
+
+        public init(_ value: String, _ label: String) {
+            self.value = value
+            self.label = label
+        }
+    }
+
+    /// The facts under the bars, each only when it is known: the usual rhythm, the longest gap of the last 12
+    /// months with its month, and when the two first met. One wording for the page, the PDF, and `read_person`.
+    /// A gap says something only beside a rhythm: with too few meetings for one, the time between two is no gap.
+    public func facts(calendar: Calendar = .current) -> [Fact] {
+        var style = Date.FormatStyle()
+        style.timeZone = calendar.timeZone
+        var out: [Fact] = []
+        if let rhythm { out.append(Fact(rhythm, "your usual rhythm")) }
+        if rhythm != nil, let gap = longestGap { out.append(Fact(gap.words, "longest gap, in \(gap.month.formatted(style.month(.wide)))")) }
+        if let firstMet { out.append(Fact(firstMet.formatted(style.month(.abbreviated).year()), "first met")) }
+        return out
+    }
+
+    /// The month's short name under the first week that starts in it: (the bar's index, "Sep").
+    public func monthLabels(calendar: Calendar = .current) -> [(index: Int, text: String)] {
+        var style = Date.FormatStyle()
+        style.timeZone = calendar.timeZone
+        var out: [(index: Int, text: String)] = []
+        var before: Int?
+        for (index, start) in weekStarts.enumerated() {
+            let month = calendar.component(.month, from: start)
+            if month != before { out.append((index, start.formatted(style.month(.abbreviated)))) }
+            before = month
+        }
+        return out
+    }
+}
