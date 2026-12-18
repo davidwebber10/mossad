@@ -143,6 +143,7 @@ final class PersonaEvalTests: XCTestCase {
                                            say: { said.append($0) })
         XCTAssertEqual(go, 0)
         XCTAssertGreaterThan(model.calls, 0)
+        XCTAssertTrue(said.contains { $0.contains("sentences for") && $0.contains("archetypes for") }, "the fill says what it wrote")
         XCTAssertTrue(PersonaLedger.load(from: PersonaStore(paths: paths).directory).isRead(gold.records()[0], saved: CoachPeople.read(paths: paths), owner: "Dana Lee"))
         let none = await PersonaFill.command(["--persona-fill"], paths: paths, owner: "Dana Lee", plan: nil, makeModel: { _ in nil }, say: { said.append($0) })
         XCTAssertEqual(none, 1)
@@ -232,6 +233,10 @@ final class GoldStubModel: LanguageModel, @unchecked Sendable {
                               "strength": "clear", "role": "decides"])
             }
             out = ["evidence": items]
+        } else if props["name"] != nil {
+            out = ["name": "The Plain Asker", "line": "P1 asks one plain question before a decision.", "superpower": "P1 gets a plain answer on the table early.",
+                   "kryptonite": "A decision with no room for a question loses P1.", "traits": ["T1"], "superpower_trait": "T1", "kryptonite_trait": "T1",
+                   "symbol": "magnifyingglass"]
         } else {
             let ids = user.split(separator: "\n").filter { $0.hasPrefix("T") }.compactMap { $0.split(separator: " ").first.map(String.init) }
             out = ["traits": ids.map { ["id": $0, "statement": "When asked for a decision, P1 asks one plain question first.", "so_do_this": "Answer the question before you go on.",

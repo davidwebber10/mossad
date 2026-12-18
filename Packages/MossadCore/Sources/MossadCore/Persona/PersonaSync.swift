@@ -121,3 +121,25 @@ extension PersonaReads {
         return PersonaTraits.build(persona, answers: answers, needsText: false)
     }
 }
+
+extension PersonaReads {
+    /// The archetype of one person as the pages show it (`PersonaArchetype.shown`), or nil: none yet, not enough
+    /// shown traits, refused twice, the owner, or a person who keeps no read.
+    public static func archetype(of id: String, paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> PersonaArchetype? {
+        let id = saved.isEmpty ? id : saved.canonical(id)
+        guard !saved.notProfiled.contains(id), id != saved.owner, saved.isEmpty || saved.name(of: id) != nil,
+              let persona = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly).persona(of: id, saved: saved) else { return nil }
+        return PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
+    }
+
+    /// The shown archetype of each person who has one, by the id of now: for a list. Never the owner's.
+    public static func archetypes(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [String: PersonaArchetype] {
+        let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly)
+        var out: [String: PersonaArchetype] = [:]
+        for id in readable(store, saved: saved) {
+            guard saved.name(of: id) != nil, let persona = store.persona(of: id, saved: saved), persona.archetype != nil else { continue }
+            out[id] = PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
+        }
+        return out
+    }
+}

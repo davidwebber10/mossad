@@ -183,9 +183,12 @@ public enum PersonaBacklog {
     }
 
     /// `spent(since)` reads the persona spend in the usage log from a time on. `rounds` bounds one run.
+    /// `archetypeRead`: what is known of how a person thinks, by person id, for the archetype's request
+    /// (`PersonaRunner.run`).
     public static func run(runner: PersonaRunner, paths: Paths, owner: String, model: String, service: UsageEvent.Service, since: Date, referencesReady: Bool,
                            callsPerRound: Int = 10, rounds: Int = 30, now: @escaping @Sendable () -> Date = Date.init,
-                           spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool) async -> Outcome {
+                           spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
+                           archetypeRead: @escaping @Sendable (String) -> [String] = { _ in [] }) async -> Outcome {
         var out = Outcome()
         // Nothing before the people have their ids: a call read before them would be read again after.
         guard referencesReady else { out.decision = .wait(.people); return out }
@@ -241,11 +244,12 @@ public enum PersonaBacklog {
             out.decision = .wait(.capReached(calls: older.count, spent: budget.spent(now: now()), cap: cap))
         }
 
-        // The sentences of each person whose evidence changed: the usual step, 5 people at most and one person once
-        // in 20 hours. Never stopped by the budget of older calls.
+        // The sentences of each person whose evidence changed, then the archetypes that are due: the usual step,
+        // 5 people at most and one person once in 20 hours. Never stopped by the budget of older calls.
         if !(await isLive()) {
-            let write = await runner.run(since: nil, only: [], isLive: isLive, price: price.cost)
+            let write = await runner.run(since: nil, only: [], isLive: isLive, price: price.cost, archetypeRead: archetypeRead)
             out.newCalls.people += write.people
+            out.newCalls.archetypes += write.archetypes
             out.newCalls.requests += write.requests
         }
         if case .wait(let w) = out.decision { out.note = w.text }

@@ -39,18 +39,23 @@ public enum PersonaWords {
     ]
 
     /// The first banned word or phrase in a text, at a word's edge.
-    static func bannedWord(in text: String) -> String? {
-        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-        let tokens = lower.split { !$0.isLetter && $0 != "-" && $0 != "'" }.map(String.init)
+    static func bannedWord(in text: String) -> String? { match(banned, in: tokens(text))?.entry }
+
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").split { !$0.isLetter && $0 != "-" && $0 != "'" }.map(String.init)
+    }
+
+    /// The first entry of a list that a text holds, with the word of the text that it matched.
+    static func match(_ list: [String], in tokens: [String]) -> (entry: String, word: String)? {
         let spaced = " " + tokens.joined(separator: " ") + " "
-        for entry in banned {
+        for entry in list {
             if entry.contains(" ") {
-                if spaced.contains(" \(entry) ") { return entry }
+                if spaced.contains(" \(entry) ") { return (entry, entry) }
             } else if entry.hasSuffix("*") {
                 let stem = String(entry.dropLast())
-                if tokens.contains(where: { $0.hasPrefix(stem) }) { return entry }
+                if let word = tokens.first(where: { $0.hasPrefix(stem) }) { return (entry, word) }
             } else if tokens.contains(entry) {
-                return entry
+                return (entry, entry)
             }
         }
         return nil
