@@ -53,9 +53,10 @@ struct PersonPulseView: View {
         let labels = Dictionary(PersonPageWords.axis(pulse.monthLabels()).map { ($0.index, $0.text) }, uniquingKeysWith: { a, _ in a })
         return HStack(alignment: .top, spacing: Self.barGap) {
             ForEach(pulse.weeks.indices, id: \.self) { index in
-                // A cell as wide as its bar; the name runs on over the cells after it.
+                // A cell as wide as its bar; the name runs on over the cells after it. At the end it has no cells
+                // after it, so it ends at its bar and stays in the column.
                 Color.clear.frame(height: 0).frame(maxWidth: .infinity)
-                    .overlay(alignment: .topLeading) {
+                    .overlay(alignment: index >= pulse.weeks.count - 2 ? .topTrailing : .topLeading) {
                         if let text = labels[index] {
                             Text(text).font(.system(size: Rhythm.noteSize)).foregroundStyle(Palette.tertiary).fixedSize()
                         }
