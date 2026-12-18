@@ -92,13 +92,20 @@ final class PersonaEvalTests: XCTestCase {
         XCTAssertLessThanOrEqual(usage.all().reduce(0) { $0 + Pricing.cost($1) }, 15)
     }
 
-    func testThePersonaStepHasAModelOnEachProviderPathOrSkips() {
-        XCTAssertEqual(PersonaExtractor.model(provider: .anthropic, chosen: "claude-opus-5-5", key: "k", usage: nil)?.name, "claude-sonnet-5-5")
-        XCTAssertNil(PersonaExtractor.model(provider: .anthropic, chosen: "", key: nil, usage: nil), "no key: skip")
-        XCTAssertEqual(PersonaExtractor.model(provider: .openai, chosen: "gpt-6.1-sol", key: "k", usage: nil)?.service, .openai)
-        XCTAssertNil(PersonaExtractor.model(provider: .openrouter, chosen: "", key: "k", usage: nil), "no model chosen: skip")
-        XCTAssertEqual(PersonaExtractor.model(provider: .localServer, chosen: "llama", key: nil, usage: nil)?.service, .local)
-        XCTAssertNotNil(PersonaExtractor.model(provider: .apple, chosen: "", key: nil, usage: nil))
+    func testThePersonaStepHasAModelOnEachProviderPathOrSkips() throws {
+        let d = try MadeUpSuite(self).defaults
+        func persona(_ provider: String, _ model: String, key: String?) -> PeopleSteps.Model? {
+            d.set(provider, forKey: "aiProvider")
+            d.set(model, forKey: "aiModel")
+            return ServiceSettings.read(d, fullUserName: "Dana Lee").peopleModels(key: { _ in key }, usage: nil).persona
+        }
+        XCTAssertEqual(persona("anthropic", "claude-opus-5-5", key: "k")?.name, "claude-sonnet-5-5")
+        XCTAssertNil(persona("anthropic", "", key: nil), "no key: skip")
+        XCTAssertNil(persona("anthropic", "", key: " "), "a blank key is no key")
+        XCTAssertEqual(persona("openai", "gpt-6.1-sol", key: "k")?.service, .openai)
+        XCTAssertNil(persona("openrouter", "", key: "k"), "no model chosen: skip")
+        XCTAssertEqual(persona("localServer", "llama", key: nil)?.service, .local)
+        XCTAssertNotNil(persona("apple", "", key: nil))
     }
 
     func testASmallOnDeviceModelSkipsTheStepCleanly() async throws {
@@ -145,6 +152,8 @@ final class PersonaEvalTests: XCTestCase {
         XCTAssertGreaterThan(model.calls, 0)
         XCTAssertTrue(said.contains { $0.contains("sentences for") && $0.contains("archetypes for") }, "the fill says what it wrote")
         XCTAssertTrue(PersonaLedger.load(from: PersonaStore(paths: paths).directory).isRead(gold.records()[0], saved: CoachPeople.read(paths: paths), owner: "Dana Lee"))
+        XCTAssertTrue(said.contains { $0.hasPrefix("Model claude-sonnet-5-5. Calls to read: 6.") })
+        XCTAssertFalse(said.contains { $0.contains("archetypes with") }, "one model: one line")
         let none = await PersonaFill.command(["--persona-fill"], paths: paths, owner: "Dana Lee", plan: nil, makeModel: { _ in nil }, say: { said.append($0) })
         XCTAssertEqual(none, 1)
         for bad in ["inf", "0", "-1", "40"] {
@@ -157,6 +166,36 @@ final class PersonaEvalTests: XCTestCase {
         XCTAssertTrue(said.contains { $0.contains("price of some-model is not known") })
         XCTAssertFalse(PersonaFill.price(service: .openrouter, model: "some-model").known)
         XCTAssertTrue(PersonaFill.price(service: .local, model: "llama").known)
+    }
+}
+
+extension PersonaEvalTests {
+    /// The archetype is the People job's: the fill asks that model for it, and says so with the estimate.
+    @MainActor
+    func testTheFirstFillAsksThePeopleModelForTheArchetypes() async throws {
+        let paths = Paths(root: work)
+        try paths.ensureDirectories()
+        let gold = try PersonaGold.load(from: Self.goldDir)
+        try PeopleStore(directory: paths.people).replaceAll(gold.savedPeople(at: Date()))
+        for r in gold.records() {
+            try FileManager.default.createDirectory(at: paths.callDirectory(r.id), withIntermediateDirectories: true)
+            try r.save(to: paths.callDirectory(r.id))
+        }
+        let small = GoldStubModel(gold: gold), people = GoldStubModel(gold: gold)
+        var said: [String] = []
+        var made = false
+        let estimate = await PersonaFill.command(["--persona-fill"], paths: paths, owner: "Dana Lee", plan: ("claude-sonnet-5-5", .claude), makeModel: { _ in small },
+                                                 archetype: (("claude-fable-5-2", .claude), { _ in made = true; return people }), say: { said.append($0) })
+        XCTAssertEqual(estimate, 0)
+        XCTAssertFalse(made, "the estimate makes no model")
+        XCTAssertTrue(said.contains { $0.hasPrefix("Model claude-sonnet-5-5, archetypes with claude-fable-5-2.") }, "\(said)")
+        let go = await PersonaFill.command(["--persona-fill", "--go", "--cap", "5"], paths: paths, owner: "Dana Lee", plan: ("claude-sonnet-5-5", .claude),
+                                           makeModel: { usage in small.usage = usage; return small },
+                                           archetype: (("claude-fable-5-2", .claude), { usage in people.usage = usage; return people }), say: { said.append($0) })
+        XCTAssertEqual(go, 0, "\(said)")
+        XCTAssertGreaterThan(small.calls, 0)
+        XCTAssertGreaterThan(people.calls, 0, "the archetypes went to the People model")
+        XCTAssertTrue(people.users.allSatisfy { !$0.contains("\nL1 |") }, "and no call's lines did")
     }
 }
 

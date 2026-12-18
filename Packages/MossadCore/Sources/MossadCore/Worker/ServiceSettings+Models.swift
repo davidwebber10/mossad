@@ -43,7 +43,8 @@ extension ServiceSettings {
 
     private func make(_ id: String, key: (APIKey) -> String?, usage: UsageLog?) -> (any LanguageModel)? {
         let apiKey = aiProvider.key.flatMap { key($0) }
-        guard apiKey != nil || !aiProvider.requiresKey, !id.isEmpty else { return nil }
+        // A blank key is no key.
+        guard apiKey?.nonBlank != nil || !aiProvider.requiresKey, !id.isEmpty else { return nil }
         return aiProvider.model(id, apiKey: apiKey, usage: usage, serverURL: localServerBase)
     }
 

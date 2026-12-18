@@ -167,12 +167,13 @@ final class PersonReadTrialTests: XCTestCase {
         XCTAssertEqual(model.requests.count, 2)
     }
 
-    func testTheTrialsModelIsTheFlagElseTheBestForThisWorkOnAnthropicAndTheChosenModelElsewhere() {
-        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], provider: .anthropic, chosen: "claude-sonnet-5-5"), "latest:fable")
-        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model", "latest:opus"], provider: .anthropic, chosen: ""), "latest:opus")
-        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--model", "gpt-6-sol", "Sam Carter"], provider: .openai, chosen: "gpt-6-luna"), "gpt-6-sol")
-        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], provider: .openai, chosen: "gpt-6-luna"), "gpt-6-luna")
-        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model"], provider: .localServer, chosen: "llama"), "llama", "a flag with no value changes nothing")
+    func testTheTrialsModelIsTheFlagElseThePeopleModel() {
+        let people = ModelJob.people.selection(provider: .anthropic, choices: ModelChoices(notes: "claude-sonnet-5-5"))
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], people: people), "latest:fable", "the default of People on Anthropic")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], people: "claude-opus-5-5"), "claude-opus-5-5", "the owner's People model")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model", "latest:opus"], people: people), "latest:opus")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--model", "gpt-6-sol", "Sam Carter"], people: "gpt-6-luna"), "gpt-6-sol")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model"], people: "llama"), "llama", "a flag with no value changes nothing")
         XCTAssertEqual(PersonReadWriter.plan(provider: .anthropic, chosen: "latest:fable")?.name.hasPrefix("claude-fable"), true)
     }
 
