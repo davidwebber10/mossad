@@ -12,7 +12,7 @@ extension AppController {
 
     /// The coach's memory as the pages show it: nothing it learned about a person who keeps no read. A view; the
     /// file keeps it all.
-    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople, owner: ownerName) }
+    var visibleCoachProfile: CoachProfile { shownCoachProfile.withoutCoachData(on: personaPeople, owner: ownerName, reads: personasOn) }
 
     /// The people for the reads: the store's when it runs, else a look at `people.json` that only reads (a preview,
     /// or the time before the store is ready). The reads are by id, so they need the ids either way.
