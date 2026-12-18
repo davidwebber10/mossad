@@ -176,12 +176,15 @@ public struct PersonaPointer: Codable, Equatable, Hashable, Sendable {
     /// The line, only while its speaker is still that person: a voice named again as someone else gives none.
     public func utterance(in record: CallRecord, person: String, saved: CoachPeople) -> Utterance? {
         guard record.id == callID else { return nil }
-        func isPerson(_ key: String) -> Bool {
-            if let id = record.speakerPeople?[key], saved.knows(id) { return saved.canonical(id) == person }
-            return record.speakerNames[key].flatMap { saved.id(of: $0) }.map(saved.canonical) == person
-        }
-        let same = record.utterances.filter { Self.hash($0.text) == line && isPerson($0.speakerKey) }
+        let same = record.utterances.filter { Self.hash($0.text) == line && Self.person(of: $0.speakerKey, in: record, saved: saved) == person }
         return same.min { abs($0.start - at) < abs($1.start - at) }
+    }
+
+    /// The saved person a speaker of a call is, on a sure match: the record's id when the people know it, else
+    /// the name. One rule for every reader of a person's lines.
+    static func person(of key: String, in record: CallRecord, saved: CoachPeople) -> String? {
+        if let id = record.speakerPeople?[key], saved.knows(id) { return saved.canonical(id) }
+        return record.speakerNames[key].flatMap { saved.id(of: $0) }.map(saved.canonical)
     }
 
     /// `mossad://call/<id>?t=<seconds>`, to play the moment.
