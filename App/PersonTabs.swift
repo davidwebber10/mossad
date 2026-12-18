@@ -97,7 +97,7 @@ struct PersonOverviewTab: View {
                 LabelColumn(label: "How \(first) works", labelTopPadding: Self.undoOffset) { PersonUndoLine { takeBack(.archetypeRefused) } }
             } else {
                 PersonArchetypeCard(archetype: archetype, chips: page.archetypeChips, calls: page.archetypeCalls, first: first,
-                                    openKnowledge: openKnowledge, act: act)
+                                    openKnowledge: openKnowledge, openMoment: { _ = controller.openLink($0) }, act: act)
             }
         }
     }
@@ -124,7 +124,7 @@ struct PersonOverviewTab: View {
             }
             if !page.dials.isEmpty {
                 LabelColumn(label: "Style", labelTopPadding: Space.xs) {
-                    PersonDialsView(dials: page.dials, first: first, openKnowledge: openKnowledge)
+                    PersonDialsView(dials: page.dials, first: first, openKnowledge: openKnowledge, openMoment: { _ = controller.openLink($0) })
                 }
                 .scrollMark(.style)
             }

@@ -172,12 +172,17 @@ public enum PersonReadRules {
     /// is no common word. The first word of a sentence counts too, unless it is also an ordinary word that a sentence
     /// can start with (`sentenceStartWords`).
     static func otherPerson(in text: String, evidence e: PersonReadEvidence) -> String? {
+        otherPerson(in: text, names: e.names, own: e.name)
+    }
+
+    /// `names`: the other people. `own`: the person's own name, whose words are no other person's.
+    static func otherPerson(in text: String, names: Set<String>, own name: String) -> String? {
         let plain = text.replacingOccurrences(of: "\u{2019}", with: "'")
-        for name in e.names.sorted() where name.contains(" ") {
+        for name in names.sorted() where name.contains(" ") {
             if plain.range(of: "\\b" + NSRegularExpression.escapedPattern(for: name) + "\\b", options: [.regularExpression, .caseInsensitive]) != nil { return name }
         }
-        let own = Set(e.name.lowercased().split(whereSeparator: \.isWhitespace).map(String.init))
-        let parts = Set(e.names.flatMap { $0.split(whereSeparator: \.isWhitespace).map { $0.lowercased() } }.filter { $0.count >= 2 }).subtracting(own)
+        let own = Set(name.lowercased().split(whereSeparator: \.isWhitespace).map(String.init))
+        let parts = Set(names.flatMap { $0.split(whereSeparator: \.isWhitespace).map { $0.lowercased() } }.filter { $0.count >= 2 }).subtracting(own)
         var start = true, word = ""
         func found() -> String? {
             defer { word = "" }
