@@ -639,6 +639,8 @@ final class AppController: ObservableObject {
     @Published var personReadWait: PersonReadBacklog.Wait?
     /// What the owner's yes gives, for the button.
     @Published var personReadYesGives: Double?
+    /// How far the first round of the reads is while it runs: the same row then says so in place of the question.
+    @Published var personReadProgress: PersonReadBacklog.Progress?
     /// The references step of this launch is done: the records have their people's ids. The reads wait for it.
     var peopleReferencesReady = false
     /// The reads were made one time since launch: before that, an empty list is not "nobody".

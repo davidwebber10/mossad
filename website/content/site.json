@@ -331,7 +331,7 @@
           "body": "After a few calls, a card says how a person likes to hear things, with each point tied to what they said.",
           "details": [
             "Shown only after three calls, or two with strong signs",
-            "The model reads your calls with handles such as P1 in place of names",
+            "Built from your own calls, not from a personality test",
             "Turn it off for any person"
           ],
           "icon": "person.crop.rectangle",

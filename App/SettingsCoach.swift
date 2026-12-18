@@ -42,7 +42,9 @@ struct CoachSettings: View {
                             .buttonStyle(.settings)
                         }
                     }
-                    if controller.personaEnabled, let wait = controller.personReadWait {
+                    if controller.personaEnabled, let round = controller.personReadProgress {
+                        SettingsRow(title: round.title, detail: round.detail) { ProgressView().controlSize(.small) }
+                    } else if controller.personaEnabled, let wait = controller.personReadWait {
                         // The first round of the reads, in the shape of the row of the older calls. No button for a
                         // price that is not known.
                         SettingsRow(title: wait.title, detail: wait.detail) {

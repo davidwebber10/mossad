@@ -38,6 +38,8 @@ public enum PeopleSteps {
         public var facts: (@Sendable () -> [MeetingFacts])?
         /// How a read is saved through the one writer of the coach's memory. Nil saves to the folder.
         public var saveRead: (@Sendable (_ name: String, _ brief: PersonBrief) async throws -> Void)?
+        /// How far the first round of the reads is, at its start and after each person: for the row of Settings.
+        public var readProgress: (@Sendable (PersonReadBacklog.Progress) async -> Void)?
         public var now: @Sendable () -> Date = Date.init
 
         public init(paths: Paths, owner: String, runs: @escaping @Sendable (Duty) -> Bool, on: @escaping @Sendable () async -> Bool, persona: Model?, read: Model?, usage: UsageLog, personaSince: Date,
@@ -150,7 +152,7 @@ public enum PeopleSteps {
             let done = await PersonReadRun.run(
                 llm: model.llm, paths: paths, owner: s.owner, model: model.name, service: model.service, facts: s.facts?(), now: s.now,
                 spent: { from in usage.all().filter { $0.purpose == .coach && $0.callID == nil && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                isLive: stop, save: s.saveRead)
+                isLive: stop, progress: s.readProgress, save: s.saveRead)
             out.reads = done
             if let line = line(done, off: !(await on())) { out.lines.append(line) }
         }
@@ -185,7 +187,7 @@ public enum PeopleSteps {
     static func line(_ out: PersonReadRun.Outcome, off: Bool = false) -> String? {
         // A round that waits (the yes, the cap) says so in Settings, not in each run's log.
         guard out.tried > 0 else { return nil }
-        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.requests) requests" + reason(out.stopped, off: off)
+        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.failed) failed, \(out.requests) requests" + reason(out.stopped, off: off)
     }
 }
 
@@ -235,4 +237,11 @@ extension PersonReadBacklog.Wait {
         case .capReached: return yesGives.map { String(format: "%@, up to $%.2f more", write, $0) }
         }
     }
+}
+
+extension PersonReadBacklog.Progress {
+    /// The same row while the first round runs, after the yes: the title stays and the detail says how far it is.
+    public var title: String { of == 1 ? "Read for 1 person" : "Reads for \(of) people" }
+
+    public var detail: String { of == 1 ? "The coach is writing it." : "The coach is writing them: \(done) of \(of) done." }
 }

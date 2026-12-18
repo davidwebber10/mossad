@@ -2,7 +2,7 @@ import XCTest
 @testable import MossadCore
 
 /// One model for the three steps: it says which step asked, by the request's schema, and answers each with nothing
-/// to keep, except the read's writer and judge, which answer as `ReadStubModel` does.
+/// to keep, except the read's writer, which answers as `ReadStubModel` does.
 final class StepsStubModel: LanguageModel, @unchecked Sendable {
     enum Kind: String { case persona, smallTalk, read }
     let read = ReadStubModel(writer: PersonReadWriterTests.draft())
@@ -87,7 +87,7 @@ final class PeopleStepsTests: XCTestCase {
         let out = await PeopleSteps.run(setup(StepsStubModel()))
         XCTAssertEqual(out.lines.count, 2, "the small talk step writes its own line: \(out.lines)")
         XCTAssertEqual(out.lines[0], "Persona step: 1 new calls, 0 older calls, 2 requests, sentences for 0 people, 0 archetypes")
-        XCTAssertEqual(out.lines[1], "Person reads: 1 people tried, 1 written, 2 requests")
+        XCTAssertEqual(out.lines[1], "Person reads: 1 people tried, 1 written, 0 failed, 1 requests")
         for line in out.lines {
             for word in ["Sam", "Carter", "Avery", "Freight", "Hiring", "earlier case"] { XCTAssertFalse(line.contains(word), line) }
         }
@@ -212,6 +212,20 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(out.reads?.written, 1)
     }
 
+    func testTheFirstRoundSaysHowFarItIs() async {
+        final class Steps: @unchecked Sendable { var seen: [PersonReadBacklog.Progress] = [] }
+        let steps = Steps()
+        var s = setup(StepsStubModel(), runs: [.reads])
+        s.readProgress = { steps.seen.append($0) }
+        // Before the yes no round runs, so nothing is said.
+        _ = await PeopleSteps.run(s)
+        XCTAssertEqual(steps.seen, [])
+        yes()
+        let out = await PeopleSteps.run(s)
+        XCTAssertEqual(out.reads?.written, 1)
+        XCTAssertEqual(steps.seen, [.init(done: 0, of: 1), .init(done: 1, of: 1)])
+    }
+
     func testAReadIsSavedThroughTheCallersWriter() async {
         yes()
         final class Saved: @unchecked Sendable { var names: [String] = [] }
@@ -280,6 +294,15 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(cap.detail, "$4.00 of the $4.00 you agreed to is spent.")
         XCTAssertEqual(cap.button(yesGives: 1.5), "Write them, up to $1.50 more")
         XCTAssertNil(yes.button(yesGives: nil), "a yes with no known amount is not offered")
+    }
+
+    func testWhileTheFirstRoundRunsTheRowSaysHowFarItIs() {
+        let round = PersonReadBacklog.Progress(done: 3, of: 13)
+        XCTAssertEqual(round.title, "Reads for 13 people")
+        XCTAssertEqual(round.detail, "The coach is writing them: 3 of 13 done.")
+        let one = PersonReadBacklog.Progress(done: 0, of: 1)
+        XCTAssertEqual(one.title, "Read for 1 person")
+        XCTAssertEqual(one.detail, "The coach is writing it.")
     }
 
     // MARK: The settings

@@ -138,7 +138,9 @@ extension AppController {
                 facts: { facts.facts(for: records, owner: owner) },
                 saveRead: { name, brief in try await MainActor.run { try self.saveRead(brief, for: name) } })
             setup.callsPerRound = Self.personaCallsPerRun
+            setup.readProgress = { step in await MainActor.run { self.personReadProgress = step } }
             let out = await PeopleSteps.run(setup)
+            personReadProgress = nil
             if let persona = out.persona {
                 personaFillNote = persona.note
                 personaFillYesGives = persona.yesGives
