@@ -15,8 +15,6 @@ public struct ToolSettings: Sendable, Equatable {
     public var coach = false
     public var personaReads = true
     public var personaInMCP = true
-    /// "Remember small talk".
-    public var smallTalk = true
     public var liveTranscript = true
     public var captureScreens = false
     public var voiceFingerprints = true
@@ -29,6 +27,9 @@ public struct ToolSettings: Sendable, Equatable {
     public var googleParts: [GoogleScope] = []
     /// "Add people from Gemini notes".
     public var geminiPeople = true
+    /// "Remember small talk": off hides the small talk of every person.
+    public var smallTalk = true
+    public static let smallTalkKey = "rememberSmallTalk"
 
     public init() {}
 
@@ -44,7 +45,6 @@ public struct ToolSettings: Sendable, Equatable {
         s.coach = d.bool(forKey: "coachEnabled")
         s.personaReads = d.object(forKey: "personaEnabled") as? Bool ?? true
         s.personaInMCP = d.object(forKey: "personaInMCP") as? Bool ?? true
-        s.smallTalk = d.object(forKey: ServiceSettings.rememberSmallTalkKey) as? Bool ?? true
         s.liveTranscript = d.object(forKey: "liveTranscript") as? Bool ?? true
         s.captureScreens = d.bool(forKey: "captureScreens")
         s.voiceFingerprints = d.object(forKey: "voiceFingerprints") as? Bool ?? true
@@ -55,6 +55,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.coachEmail = d.bool(forKey: "coachEmailEnabled")
         s.googleParts = (d.stringArray(forKey: "googleScopes") ?? []).compactMap(GoogleScope.init(rawValue:))
         s.geminiPeople = GeminiPeople.isOn(d)
+        s.smallTalk = d.object(forKey: smallTalkKey) as? Bool ?? true
         return s
     }
 }

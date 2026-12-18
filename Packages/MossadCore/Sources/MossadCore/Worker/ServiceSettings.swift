@@ -6,8 +6,8 @@ import Foundation
 public struct ServiceSettings: Equatable, Sendable {
     public static let hidesNumbersKey = "hideSensitiveNumbers"
     public static let assemblyAIHidesKey = "assemblyAIHidesNumbers"
-    /// "Remember small talk" (Settings > Coach), on until the owner turns it off.
-    public static let rememberSmallTalkKey = "rememberSmallTalk"
+    /// "Remember small talk" (Settings > Coach), on until the owner turns it off: one key for the step and the tools.
+    public static let rememberSmallTalkKey = ToolSettings.smallTalkKey
 
     public enum MissingKey: String, Sendable { case transcription, notes }
 
