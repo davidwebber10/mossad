@@ -8,10 +8,13 @@ final class StepsStubModel: LanguageModel, @unchecked Sendable {
     let read = ReadStubModel(writer: PersonReadWriterTests.draft())
     private(set) var kinds: [Kind] = []
     private(set) var purposes: [UsageEvent.Purpose] = []
+    /// Called at each request, before its answer.
+    var onRequest: (@Sendable () -> Void)?
 
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
         let props = schema["properties"] as? [String: Any] ?? [:]
         purposes.append(purpose)
+        onRequest?()
         func empty(_ object: [String: Any]) throws -> Output { try JSONDecoder().decode(Output.self, from: JSONSerialization.data(withJSONObject: object)) }
         if props["evidence"] != nil { kinds.append(.persona); return try empty(["evidence": []]) }
         if props["facts"] != nil { kinds.append(.smallTalk); return try empty(["facts": []]) }
@@ -54,8 +57,8 @@ final class PeopleStepsTests: XCTestCase {
 
     private func setup(_ stub: StepsStubModel, runs: Set<Duty> = [.personas, .smallTalk, .reads], on: Bool = true, ready: Bool = true, live: Bool = false,
                        smallTalk: Bool = true, coach: Bool = true) -> PeopleSteps.Setup {
-        var s = PeopleSteps.Setup(paths: paths, owner: ReadFixture.owner, runs: { runs.contains($0) }, on: on, persona: (stub, model, .claude),
-                                  coach: coach ? (stub, model, .claude) : nil, usage: UsageLog(directory: paths.usage), personaSince: .distantPast,
+        var s = PeopleSteps.Setup(paths: paths, owner: ReadFixture.owner, runs: { runs.contains($0) }, on: { on }, persona: (stub, model, .claude),
+                                  read: coach ? (stub, model, .claude) : nil, usage: UsageLog(directory: paths.usage), personaSince: .distantPast,
                                   referencesReady: ready, smallTalkOn: { smallTalk }, isLive: { live })
         s.now = { ReadFixture.now }
         return s
@@ -104,6 +107,42 @@ final class PeopleStepsTests: XCTestCase {
         }
     }
 
+    func testARunInWorkStopsWhenTheCoachOrTheReadsGoOff() async {
+        yes()
+        final class Switch: @unchecked Sendable { var on = true }
+        let state = Switch()
+        let stub = StepsStubModel()
+        // The owner turns the coach off while the first request is on its way.
+        stub.onRequest = { state.on = false }
+        var s = setup(stub)
+        s.on = { state.on }
+        let out = await PeopleSteps.run(s)
+        XCTAssertEqual(stub.kinds, [.persona], "no request after the switch went off")
+        XCTAssertEqual(out.ran, [.personas])
+        XCTAssertNil(out.smallTalk)
+        XCTAssertNil(out.reads)
+    }
+
+    func testTheSwitchesAreReadFromTheSettingsAtEachAsk() throws {
+        let made = try MadeUpSuite(self)
+        XCTAssertEqual(PeopleSteps.Switches.read(made.defaults), PeopleSteps.Switches(on: false, smallTalk: true), "the coach is off until the owner turns it on")
+        made.defaults.set(true, forKey: "coachEnabled")
+        XCTAssertEqual(PeopleSteps.Switches.read(made.defaults), PeopleSteps.Switches(on: true, smallTalk: true))
+        XCTAssertEqual(PeopleSteps.Switches(ServiceSettings.read(made.defaults, fullUserName: "Avery Webb")), PeopleSteps.Switches(on: true, smallTalk: true))
+        made.defaults.set(false, forKey: "personaEnabled")
+        made.defaults.set(false, forKey: "rememberSmallTalk")
+        XCTAssertEqual(PeopleSteps.Switches.read(made.defaults), PeopleSteps.Switches(on: false, smallTalk: false))
+        XCTAssertEqual(PeopleSteps.Switches(ServiceSettings.read(made.defaults, fullUserName: "Avery Webb")), PeopleSteps.Switches(on: false, smallTalk: false))
+    }
+
+    func testTheReadsModelIsTheNotesModelForNow() {
+        XCTAssertEqual(PeopleSteps.peopleModel(chosen: "claude-opus-4-5"), "claude-opus-4-5")
+        XCTAssertEqual(PeopleSteps.peopleModel(chosen: ""), "")
+        let models = PeopleSteps.Setup.models(provider: .openai, chosen: "gpt-5", key: "k", usage: UsageLog(directory: paths.usage), serverURL: LocalServer.ollama)
+        XCTAssertEqual(models.read?.name, "gpt-5")
+        XCTAssertNil(PeopleSteps.Setup.models(provider: .openai, chosen: "gpt-5", key: nil, usage: UsageLog(directory: paths.usage), serverURL: LocalServer.ollama).read)
+    }
+
     func testEachStepRunsOnlyByItsDuty() async {
         yes()
         var stub = StepsStubModel()
@@ -130,6 +169,23 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(out.smallTalk?.stopped, "off")
     }
 
+    func testNoSmallTalkStaysOfAPersonWhoseReadWentOffDuringARun() async throws {
+        // A request that was on its way when the switch went off can still save a line. The step leaves none.
+        var people = try XCTUnwrap(PeopleStore.peek(in: paths.people))
+        let i = try XCTUnwrap(people.firstIndex { $0.displayName == "Ana Ruiz" })
+        people[i].doNotProfile = true
+        try PeopleStore(directory: paths.people).replaceAll(people)
+        let ana = people[i].id.rawValue, sam = try XCTUnwrap(people.first { $0.displayName == "Sam Carter" }).id.rawValue
+        let store = SmallTalkStore(paths: paths)
+        // Of a call the step does not read again.
+        try store.add([ana, sam].map {
+            SmallTalkFact(person: $0, callID: "old", date: ReadFixture.now, pointer: PersonaPointer(callID: "old", at: 4, line: "0a1b2c3d4e5f"), text: "Keeps bees.", kind: .pet)
+        })
+        XCTAssertEqual(store.people(), [ana, sam].sorted())
+        _ = await PeopleSteps.run(setup(StepsStubModel(), runs: [.smallTalk]))
+        XCTAssertEqual(store.people(), [sam])
+    }
+
     func testTheFirstRoundOfTheReadsWaitsForTheYes() async {
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub))
@@ -142,6 +198,18 @@ final class PeopleStepsTests: XCTestCase {
         let none = await PeopleSteps.run(setup(StepsStubModel(), coach: false))
         XCTAssertNil(none.reads)
         XCTAssertEqual(none.ran, [.personas, .smallTalk])
+    }
+
+    func testTheYesIsForTheEstimateOfTheRow() async {
+        let waits = await PeopleSteps.run(setup(StepsStubModel(), runs: [.reads]))
+        let dollars = try? XCTUnwrap(waits.reads?.estimate?.dollars)
+        PeopleSteps.approveReads(paths: paths, owner: ReadFixture.owner, model: model, service: .claude, facts: nil, now: ReadFixture.now)
+        let approval = PersonReadLedger.load(from: paths.coach).approval
+        XCTAssertEqual(approval?.model, model)
+        XCTAssertEqual(approval?.cap, dollars.map(PersonReadBacklog.yesGives(estimate:)))
+        let stub = StepsStubModel()
+        let out = await PeopleSteps.run(setup(stub, runs: [.reads]))
+        XCTAssertEqual(out.reads?.written, 1)
     }
 
     func testAReadIsSavedThroughTheCallersWriter() async {

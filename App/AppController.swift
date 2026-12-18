@@ -513,6 +513,10 @@ final class AppController: ObservableObject {
     /// The reads that the owner opened while they are covered, by person id: one click opens a card.
     @Published var shownCovered: Set<String> = []
     var personasRunning = false
+    /// A run of the steps about people was asked for while they ran: they run once more (+Personas).
+    var peopleStepsAgain = false
+    /// Changes of the steps' ledgers that wait for the end of a run: a step holds its ledger in memory (+Personas).
+    var peopleStepsWaiting: [@Sendable () -> Void] = []
     /// The cards of all calls that wait for an answer, the newest call first (+Findings).
     @Published var findings: [CoachFinding] = []
     /// Counts the reads of the cards, so an older read never replaces a newer one.
@@ -629,6 +633,12 @@ final class AppController: ObservableObject {
     @Published var personaFillNote: String?
     /// What the owner's yes adds, for the button.
     @Published var personaFillYesGives: Double?
+    /// "Remember small talk" (Settings > Coach): on until the owner turns it off.
+    @AppStorage(ServiceSettings.rememberSmallTalkKey) var rememberSmallTalk = true
+    /// The first round of the reads waits for the owner (`PersonReadBacklog`): the row of Settings > Coach.
+    @Published var personReadWait: PersonReadBacklog.Wait?
+    /// What the owner's yes gives, for the button.
+    @Published var personReadYesGives: Double?
     /// The references step of this launch is done: the records have their people's ids. The reads wait for it.
     var peopleReferencesReady = false
     /// The reads were made one time since launch: before that, an empty list is not "nobody".
@@ -1030,11 +1040,8 @@ final class AppController: ObservableObject {
             // The coach's reads on people: a minute after launch, so a call being processed goes first.
             Task {
                 try? await Task.sleep(for: .seconds(60))
-                await runPersonas()
-                if coachEnabled {
-                    await writePersonBriefs(PersonBriefWriter.due(profile: coachProfile, records: meetings, owner: ownerName, saved: shownCoachPeople)
-                        .filter { persona(of: $0)?.card == nil })
-                }
+                await runPeopleSteps()
+                await writeOwnerRead()
             }
             startShareWatch()
             startUsageStats()
@@ -1269,11 +1276,14 @@ final class AppController: ObservableObject {
         }
         stopSharing(callID: record.id)
         forgetCoaching(of: record.id)
-        // Its moments go from each person's read; a trait can fall below the line. Then the reads are made again,
-        // and the next sync sends them.
+        // Its moments go from each person's read, and its small talk from each person's list; a trait can fall below
+        // the line. Then the reads are made again, and the next sync sends them.
         let paths = paths
         Task {
-            await Task.detached(priority: .utility) { PersonaStore(paths: paths).forget(callID: record.id) }.value
+            await Task.detached(priority: .utility) {
+                PersonaStore(paths: paths).forget(callID: record.id)
+                SmallTalkStore(paths: paths).forget(callID: record.id)
+            }.value
             coachVersion += 1
         }
     }

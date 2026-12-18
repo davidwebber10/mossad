@@ -10,17 +10,21 @@ import Foundation
 public enum PeopleSteps {
     public typealias Model = (llm: any LanguageModel, name: String, service: UsageEvent.Service)
 
+    /// The steps, in their order.
+    public static let duties: [Duty] = [.personas, .smallTalk, .reads]
+
     public struct Setup: Sendable {
         public var paths: Paths
         public var owner: String
         /// What this process does (`RunMode.runs`).
         public var runs: @Sendable (Duty) -> Bool
-        /// The coach and "Keep a read on each person" are both on. Off: no step runs.
-        public var on: Bool
+        /// The coach and "Keep a read on each person" are both on, asked before each request: off starts no step and
+        /// stops a run in work.
+        public var on: @Sendable () async -> Bool
         /// The persona step's model, which the small talk step uses too. Nil: no key, or no model chosen.
         public var persona: Model?
-        /// The coach's model, for the reads.
-        public var coach: Model?
+        /// The model of the reads (`peopleModel`).
+        public var read: Model?
         public var usage: UsageLog
         /// The in-app persona step reads calls from this time on as new calls.
         public var personaSince: Date
@@ -36,7 +40,7 @@ public enum PeopleSteps {
         public var saveRead: (@Sendable (_ name: String, _ brief: PersonBrief) async throws -> Void)?
         public var now: @Sendable () -> Date = Date.init
 
-        public init(paths: Paths, owner: String, runs: @escaping @Sendable (Duty) -> Bool, on: Bool, persona: Model?, coach: Model?, usage: UsageLog, personaSince: Date,
+        public init(paths: Paths, owner: String, runs: @escaping @Sendable (Duty) -> Bool, on: @escaping @Sendable () async -> Bool, persona: Model?, read: Model?, usage: UsageLog, personaSince: Date,
                     referencesReady: Bool, smallTalkOn: @escaping @Sendable () async -> Bool, isLive: @escaping @Sendable () async -> Bool,
                     facts: (@Sendable () -> [MeetingFacts])? = nil,
                     saveRead: (@Sendable (_ name: String, _ brief: PersonBrief) async throws -> Void)? = nil) {
@@ -45,7 +49,7 @@ public enum PeopleSteps {
             self.runs = runs
             self.on = on
             self.persona = persona
-            self.coach = coach
+            self.read = read
             self.usage = usage
             self.personaSince = personaSince
             self.referencesReady = referencesReady
@@ -55,11 +59,37 @@ public enum PeopleSteps {
             self.saveRead = saveRead
         }
 
-        /// The two models from the settings of Settings > AI: Sonnet for the small steps on Anthropic, the coach's
-        /// own model for the reads.
-        public static func models(provider: AIProvider, chosen: String, key: String?, usage: UsageLog, serverURL: URL) -> (persona: Model?, coach: Model?) {
+        /// The two models from the settings of Settings > AI: Sonnet for the small steps on Anthropic, and for the
+        /// reads the model of `peopleModel`.
+        public static func models(provider: AIProvider, chosen: String, key: String?, usage: UsageLog, serverURL: URL) -> (persona: Model?, read: Model?) {
             (PersonaExtractor.model(provider: provider, chosen: chosen, key: key, usage: usage, serverURL: serverURL),
-             PersonReadWriter.model(provider: provider, chosen: chosen, key: key, usage: usage, serverURL: serverURL))
+             PersonReadWriter.model(provider: provider, chosen: peopleModel(chosen: chosen), key: key, usage: usage, serverURL: serverURL))
+        }
+    }
+
+    /// The model of the reads of how a person thinks, from the settings: the Notes model for now. Each caller that
+    /// names the reads' model (the run, the estimate, the owner's yes) asks here, so a model choice for this kind of
+    /// work changes this one body.
+    public static func peopleModel(chosen notesModel: String) -> String { notesModel }
+
+    /// The switches of the steps, as the settings have them now.
+    public struct Switches: Sendable, Equatable {
+        /// The coach and "Keep a read on each person".
+        public var on: Bool
+        /// "Remember small talk".
+        public var smallTalk: Bool
+
+        public init(on: Bool, smallTalk: Bool) {
+            self.on = on
+            self.smallTalk = smallTalk
+        }
+
+        public init(_ s: ServiceSettings) { self.init(on: s.coachEnabled && s.personaEnabled, smallTalk: s.rememberSmallTalk) }
+
+        /// From the settings themselves, for a process that reads them again at each ask.
+        public static func read(_ d: UserDefaults) -> Switches {
+            func bool(_ key: String, _ fallback: Bool) -> Bool { d.object(forKey: key) as? Bool ?? fallback }
+            return Switches(on: bool("coachEnabled", false) && bool("personaEnabled", true), smallTalk: bool(ServiceSettings.rememberSmallTalkKey, true))
         }
     }
 
@@ -83,7 +113,13 @@ public enum PeopleSteps {
 
     public static func run(_ s: Setup) async -> Outcome {
         var out = Outcome()
-        guard s.on, s.referencesReady, !(await s.isLive()) else { return out }
+        // Each step asks this before each request: a call that records, or a switch that went off.
+        let on = s.on, isLive = s.isLive
+        let stop: @Sendable () async -> Bool = {
+            if await isLive() { return true }
+            return !(await on())
+        }
+        guard s.referencesReady, !(await stop()) else { return out }
         let paths = s.paths, usage = s.usage
 
         if s.runs(.personas), let model = s.persona {
@@ -93,29 +129,39 @@ public enum PeopleSteps {
                 runner: PersonaRunner(paths: paths, llm: model.llm, owner: s.owner), paths: paths, owner: s.owner, model: model.name, service: model.service,
                 since: s.personaSince, referencesReady: s.referencesReady, callsPerRound: s.callsPerRound, now: s.now,
                 spent: { from in usage.all().filter { $0.purpose == .persona && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                isLive: s.isLive, archetypeRead: read)
+                isLive: stop, archetypeRead: read)
             out.persona = done
-            if let line = line(done) { out.lines.append(line) }
+            if let line = line(done, off: !(await on())) { out.lines.append(line) }
         }
 
-        if s.runs(.smallTalk), let model = s.persona, !(await s.isLive()) {
+        if s.runs(.smallTalk), let model = s.persona, !(await stop()) {
             out.ran.append(.smallTalk)
             let runner = SmallTalkRunner(paths: paths, llm: model.llm, owner: s.owner, price: PersonaFill.price(service: model.service, model: model.name),
                                          logged: SmallTalkRunner.logged(usage), now: s.now)
-            out.smallTalk = await runner.run(enabled: s.smallTalkOn, isLive: s.isLive)
+            out.smallTalk = await runner.run(enabled: s.smallTalkOn, isLive: stop)
+            // A request that was on its way when "Keep a read" went off for a person can still save a line of them.
+            let saved = CoachPeople.read(paths: paths), store = SmallTalkStore(paths: paths)
+            for id in saved.notProfiled { (saved.ids(of: id) + [id]).forEach(store.delete(person:)) }
         }
 
-        if s.runs(.reads), let model = s.coach, !(await s.isLive()) {
+        if s.runs(.reads), let model = s.read, !(await stop()) {
             out.ran.append(.reads)
             // The reads have no call: a review of a call that runs beside them is not their spend.
             let done = await PersonReadRun.run(
                 llm: model.llm, paths: paths, owner: s.owner, model: model.name, service: model.service, facts: s.facts?(), now: s.now,
                 spent: { from in usage.all().filter { $0.purpose == .coach && $0.callID == nil && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                isLive: s.isLive, save: s.saveRead)
+                isLive: stop, save: s.saveRead)
             out.reads = done
-            if let line = line(done) { out.lines.append(line) }
+            if let line = line(done, off: !(await on())) { out.lines.append(line) }
         }
         return out
+    }
+
+    /// The owner's yes to the first round of the reads, for the estimate that the row of Settings showed: made with
+    /// the same rows of history as the run's.
+    public static func approveReads(paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]?, now: Date = Date()) {
+        let estimate = PersonReadBacklog.state(paths: paths, owner: owner, model: model, service: service, facts: facts, now: now).estimate
+        PersonReadBacklog.approved(PersonReadLedger.load(from: paths.coach), estimate: estimate, now: now).save(to: paths.coach)
     }
 
     /// What the read knows of each person, for the archetype's request: read once for a run, by person id.
@@ -124,18 +170,22 @@ public enum PeopleSteps {
         return { profile.archetypeRead(of: $0, saved: saved) }
     }
 
-    static func line(_ out: PersonaBacklog.Outcome) -> String? {
-        let n = out.newCalls, o = out.olderCalls
-        guard n.calls + o.calls + n.requests + o.requests + n.people + n.archetypes > 0 else { return nil }
-        let stopped = o.stopped ?? n.stopped
-        return "Persona step: \(n.calls) new calls, \(o.calls) older calls, \(n.requests + o.requests) requests, sentences for \(n.people) people, "
-            + "\(n.archetypes) archetypes" + (stopped.map { ", stopped: \($0)" } ?? "")
+    /// A runner knows one reason to stop before a request, "a call": with the switch off, the line says so.
+    private static func reason(_ stopped: String?, off: Bool) -> String {
+        stopped.map { ", stopped: \(off && $0 == "a call" ? "the switch went off" : $0)" } ?? ""
     }
 
-    static func line(_ out: PersonReadRun.Outcome) -> String? {
+    static func line(_ out: PersonaBacklog.Outcome, off: Bool = false) -> String? {
+        let n = out.newCalls, o = out.olderCalls
+        guard n.calls + o.calls + n.requests + o.requests + n.people + n.archetypes > 0 else { return nil }
+        return "Persona step: \(n.calls) new calls, \(o.calls) older calls, \(n.requests + o.requests) requests, sentences for \(n.people) people, "
+            + "\(n.archetypes) archetypes" + reason(o.stopped ?? n.stopped, off: off)
+    }
+
+    static func line(_ out: PersonReadRun.Outcome, off: Bool = false) -> String? {
         // A round that waits (the yes, the cap) says so in Settings, not in each run's log.
         guard out.tried > 0 else { return nil }
-        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.requests) requests" + (out.stopped.map { ", stopped: \($0)" } ?? "")
+        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.requests) requests" + reason(out.stopped, off: off)
     }
 }
 

@@ -42,7 +42,19 @@ struct CoachSettings: View {
                             .buttonStyle(.settings)
                         }
                     }
+                    if controller.personaEnabled, let wait = controller.personReadWait {
+                        // The first round of the reads, in the shape of the row of the older calls. No button for a
+                        // price that is not known.
+                        SettingsRow(title: wait.title, detail: wait.detail) {
+                            if let label = wait.button(yesGives: controller.personReadYesGives) {
+                                Button(label) { controller.approvePersonRead() }.buttonStyle(.settings)
+                            }
+                        }
+                    }
                     if controller.personaEnabled {
+                        SettingsSwitchRow(title: "Remember small talk",
+                                          detail: "After each call, one small request keeps what a person said about their life outside work, such as a trip. The list stays on this Mac.",
+                                          isOn: $controller.rememberSmallTalk)
                         SettingsSwitchRow(title: "Share the reads with other AI apps",
                                           detail: "Apps connected through Mossad's MCP, on this Mac or through your own server, read the traits on each person. Chat in Mossad always can. Your server follows a change at its next sync.",
                                           isOn: $controller.personaInMCP)

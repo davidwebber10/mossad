@@ -26,6 +26,9 @@ public actor ProfileWorker {
         public var proofStop: String? = nil
         /// The DEBUG proof of a Cancel during a long copy: the copy waits this long at its first file.
         public var proofHold: TimeInterval? = nil
+        /// The switches of the steps about people, read again at each ask, so a run in work stops when one goes off.
+        /// Nil: the values of `settings`, from the start.
+        public var peopleSwitches: (@Sendable () -> PeopleSteps.Switches)? = nil
 
         public init(paths: Paths, settings: ServiceSettings, key: @escaping @Sendable (APIKey) -> String?, google: any GoogleSecrets,
                     remember: @escaping @Sendable (String, Double) -> Void, hasICloud: Bool, madeUpRegistry: Bool,
@@ -391,7 +394,8 @@ public actor ProfileWorker {
                                      titles: { OrgChart.titleLines(for: $0, paths: paths, library: library) })
             _ = await runner.run()
         }
-        if settings.coachEnabled, settings.personaEnabled, !calling {
+        let switches = setup.peopleSwitches ?? { PeopleSteps.Switches(settings) }
+        if switches().on, !calling {
             let models = PeopleSteps.Setup.models(provider: settings.aiProvider, chosen: settings.aiModel, key: settings.aiProvider.key.flatMap(setup.key),
                                                   usage: usage, serverURL: settings.localServerBase)
             // Set once, as the app's `personaSince`: the settings value is from the start, so the actor keeps it.
@@ -402,13 +406,11 @@ public actor ProfileWorker {
             }
             if since != 0 { personaSince = since }
             let madeUp = setup.madeUpRegistry, callRecords = setup.callRecords, facts = readFacts, owner = settings.ownerName
-            // The switch is this profile's own, and its window is not open while its worker runs: the value from
-            // the start is the value of now.
-            let smallTalk = settings.rememberSmallTalk
             let out = await PeopleSteps.run(PeopleSteps.Setup(
-                paths: paths, owner: owner, runs: { RunMode.worker.runs($0, madeUpRegistry: madeUp) }, on: true, persona: models.persona, coach: models.coach,
-                usage: usage, personaSince: Date(timeIntervalSince1970: since), referencesReady: referencesReady, smallTalkOn: { smallTalk },
-                isLive: { callRecords() }, facts: { facts.facts(for: PersonaRunner.records(paths: paths, owner: owner), owner: owner) }))
+                paths: paths, owner: owner, runs: { RunMode.worker.runs($0, madeUpRegistry: madeUp) }, on: { switches().on }, persona: models.persona,
+                read: models.read, usage: usage, personaSince: Date(timeIntervalSince1970: since), referencesReady: referencesReady,
+                smallTalkOn: { switches().smallTalk }, isLive: { callRecords() },
+                facts: { facts.facts(for: PersonaRunner.records(paths: paths, owner: owner), owner: owner) }))
             pass.ran.formUnion(out.ran)
             for line in out.lines { Log.info("Worker: \(line)") }
         }
