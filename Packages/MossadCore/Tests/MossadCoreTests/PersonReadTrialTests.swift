@@ -59,8 +59,9 @@ final class PersonReadTrialTests: XCTestCase {
         let out = await command(["--read-trial", "Sam Carter"], model: model)
         let one = Pricing.cost(UsageEvent(date: now, callID: nil, service: .claude, purpose: .coach, model: Self.model, inputTokens: 20_000, outputTokens: 3_000))
         XCTAssertGreaterThan(one, 0)
-        XCTAssertTrue(out.text.contains("Tokens: 40000 in, 6000 out. Cost: " + String(format: "$%.2f", one * 2) + "."), out.text)
-        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 2 requests, 40000 tokens in, 6000 tokens out, " + String(format: "$%.2f", one * 2)), out.text)
+        XCTAssertTrue(out.text.contains("Tokens: 20000 in, 3000 out. Cost: " + String(format: "$%.2f", one) + "."), out.text)
+        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 1 request, 20000 tokens in, 3000 tokens out, " + String(format: "$%.2f", one)), out.text)
+        XCTAssertTrue(out.text.hasPrefix("Model claude-sonnet-5-5. People to read: 1. One request for a person, one after the other."), out.text)
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.usage.appendingPathComponent(UsageLog.fileName).path), "no row in the profile's usage log")
         XCTAssertFalse(FileManager.default.fileExists(atPath: usage.path))
     }
@@ -82,14 +83,15 @@ final class PersonReadTrialTests: XCTestCase {
         try write(f, profile: profile)
         let before = snapshot()
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
-        model.yes = ["T2": ["echo", "subject"]]
         let out = await command(["--read-trial", "Sam Carter"], model: model)
         XCTAssertEqual(out.status, 0, out.text)
         let text = out.text
         let order = ["SAM CARTER", "6 calls on 6 days, 40 minutes of talk", "THE READ OF NOW", "Bring a clear recommendation.", "- Test it with ops early.",
                      "THE NEW READ", "Sam decides only after Sam has seen the earlier case.", "How Sam thinks", "- A short yes from Sam means Sam is listening",
-                     "How to engage them", "Try: Ask Sam: how would you put it?", "DROPPED", "[T2]", "the judge: an echo of one event or one subject; about the subject, not the person",
-                     "[X1]", "code: moments from 2 calls, not 3", "[W1]", "code: names a subject", "SIZES", "TOTAL: 1 person, 2 requests"]
+                     "How to engage them", "Try: Ask Sam: how would you put it?", "What they expect", "Seen in 2 of 6 calls.", "DROPPED", "[W1] Sam says yes and then waits.",
+                     "code: lines of this person from 1 call, not 2", "1 cited id was no line of this person in the pack, and came off its point.", "SIZES",
+                     "Pack: 6 of 6 calls with lines of this person fit (0 older left out), ", " characters of conversations, 12 lines with an id. Habits in the index: 1.",
+                     "Characters: ", " to the writer. Requests: 1.", "TOTAL: 1 person, 1 request,"]
         var from = text.startIndex
         for part in order {
             guard let r = text.range(of: part, range: from..<text.endIndex) else { return XCTFail("missing or out of order: \(part)\n\(text)") }
@@ -99,8 +101,8 @@ final class PersonReadTrialTests: XCTestCase {
         XCTAssertTrue(text.contains("\"Yep.\""), text)
         XCTAssertTrue(text.contains(PersonReadEvidence.dayText(PersonReadEvidence.Context.day(f.records[0].start)) + "  \"I would rather see what it did last time"))
         XCTAssertTrue(text.contains("Seen in 3 of 6 calls."))
-        // Both views in a trial: the judge was also asked about a point that code dropped.
-        XCTAssertTrue(model.requests[1].user.contains("## W1"))
+        XCTAssertFalse(text.lowercased().contains("judge"))
+        XCTAssertEqual(model.requests.count, 1)
         XCTAssertEqual(snapshot(), before, "the trial saves nothing in the profile")
         XCTAssertEqual(CoachProfile.peek(in: paths.coach), profile)
         XCTAssertFalse(FileManager.default.fileExists(atPath: usage.path), "its own usage folder is removed")
@@ -119,13 +121,45 @@ final class PersonReadTrialTests: XCTestCase {
         XCTAssertTrue(out.text.contains("No read is saved."), "Lee has none")
         XCTAssertTrue(out.text.contains("Ana Ruiz: Mossad needs more calls with Ana for a read: 3 of 5"))
         XCTAssertFalse(out.text.contains("ANA RUIZ"))
-        XCTAssertEqual(model.requests.count, 4)
-        XCTAssertTrue(out.text.contains("TOTAL: 2 people, 4 requests"))
+        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertTrue(out.text.contains("TOTAL: 2 people, 2 requests"))
         XCTAssertTrue(out.text.contains("1 person under the bar"))
         out = await command(["--read-trial", "--all", "--limit", "1"], model: model)
-        XCTAssertEqual(model.requests.count, 6)
+        XCTAssertEqual(model.requests.count, 3)
         XCTAssertFalse(out.text.contains("SAM CARTER"))
-        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 2 requests"))
+        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 1 request,"))
+    }
+
+    func testAListOfPeopleRunsThosePeopleInItsOrder() async throws {
+        var (f, profile) = fixture()
+        for i in 0..<7 { f.keep(f.usual("l\(i)", daysAgo: Double(10 + i * 7), with: "Lee Park", title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: f.lee) }
+        try write(f, profile: profile)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        var out = await command(["--read-trial", "--people", " sam carter, Nobody Here ,Ana Ruiz,\(f.lee.id.rawValue),Sam Carter"], model: model)
+        XCTAssertEqual(out.status, 0, out.text)
+        let sam = try XCTUnwrap(out.text.range(of: "SAM CARTER")), lee = try XCTUnwrap(out.text.range(of: "LEE PARK"))
+        XCTAssertLessThan(sam.lowerBound, lee.lowerBound, "in the order of the list, not by calls")
+        XCTAssertTrue(out.text.contains("Nobody Here: no saved person has that name or id."))
+        XCTAssertTrue(out.text.contains("Ana Ruiz: Mossad needs more calls with Ana for a read: 3 of 5"))
+        XCTAssertEqual(model.requests.count, 2, "a person named twice is read once")
+        XCTAssertTrue(out.text.contains("People to read: 2."))
+        XCTAssertTrue(out.text.contains("TOTAL: 2 people, 2 requests"))
+        out = await command(["--read-trial", "--people", "Nobody Here"], model: model)
+        XCTAssertEqual(out.status, 1)
+        XCTAssertTrue(out.text.hasSuffix("Nothing was sent."))
+        out = await command(["--read-trial", "--people"], model: model)
+        XCTAssertEqual(out.status, 1)
+        XCTAssertTrue(out.text.contains("--people \"<a>,<b>\""))
+        XCTAssertEqual(model.requests.count, 2)
+    }
+
+    func testTheTrialsModelIsTheFlagElseTheBestForThisWorkOnAnthropicAndTheChosenModelElsewhere() {
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], provider: .anthropic, chosen: "claude-sonnet-5-5"), "latest:fable")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model", "latest:opus"], provider: .anthropic, chosen: ""), "latest:opus")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--model", "gpt-6-sol", "Sam Carter"], provider: .openai, chosen: "gpt-6-luna"), "gpt-6-sol")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all"], provider: .openai, chosen: "gpt-6-luna"), "gpt-6-luna")
+        XCTAssertEqual(PersonReadTrial.model(["--read-trial", "--all", "--model"], provider: .localServer, chosen: "llama"), "llama", "a flag with no value changes nothing")
+        XCTAssertEqual(PersonReadWriter.plan(provider: .anthropic, chosen: "latest:fable")?.name.hasPrefix("claude-fable"), true)
     }
 
     func testItStopsWhenACallRecordsAndSendsNothingMore() async throws {
@@ -142,10 +176,10 @@ final class PersonReadTrialTests: XCTestCase {
         let count = Count()
         out = await command(["--read-trial", "--all"], model: model, live: { count.n += 1; return count.n > 1 })
         XCTAssertEqual(out.status, 3)
-        XCTAssertEqual(model.requests.count, 2)
+        XCTAssertEqual(model.requests.count, 1)
         XCTAssertTrue(out.text.contains("LEE PARK"))
         XCTAssertFalse(out.text.contains("SAM CARTER"))
-        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 2 requests"))
+        XCTAssertTrue(out.text.contains("TOTAL: 1 person, 1 request,"))
     }
 
     func testAPersonUnderTheBarOrNotFoundGetsNoRequest() async throws {
@@ -157,7 +191,7 @@ final class PersonReadTrialTests: XCTestCase {
         XCTAssertTrue(out.text.contains("Mossad needs more calls with Ana for a read: 3 of 5"))
         out = await command(["--read-trial", "Nobody Here"], model: model)
         XCTAssertEqual(out.status, 1)
-        XCTAssertTrue(out.text.contains("No saved person"))
+        XCTAssertTrue(out.text.contains("Nobody Here: no saved person has that name or id.\nNothing was sent."), out.text)
         out = await command(["--read-trial", f.samID, "--estimate-only"], model: model)
         XCTAssertEqual(out.status, 0)
         XCTAssertTrue(out.text.contains("Nothing was sent."))

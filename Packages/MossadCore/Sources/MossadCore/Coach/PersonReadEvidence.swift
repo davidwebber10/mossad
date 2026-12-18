@@ -30,25 +30,29 @@ public struct PersonReadBar: Sendable, Equatable {
     }
 }
 
-/// What the writer of a person's read gets, and nothing else: the five inputs of the design, with the person as
-/// "P1", the owner as "Owner", every other person as "Other", each call as "C1" and each series as "S1". No name,
-/// no meeting title, no summary. Each line of the person that a point can cite has an id ("M12") and stays in a
-/// table with its pointer, its call, and its day, so code can check every citation.
+/// What the writer of a person's read gets, and nothing else: the person's conversations themselves, then a short
+/// index (the talk numbers and the counted habits beside the other people's), and what the owner confirmed and
+/// refused. The person is "P1", the owner is "Owner", another person of a call is "Other 2", each call is "C4" and
+/// each series is "S2". No meeting title, no summary, and no name but the person's first name on one line. Each line of the person has an id ("C4L17": call 4,
+/// the person's line 17) and stays in a table with its pointer, so code can verify every citation.
 ///
 /// Pure: the same records, persona files, and memory give the same pack.
 public struct PersonReadEvidence: Sendable, Equatable {
-    public static let maxMoments = 150
-    public static let exchangeCalls = 10
-    public static let exchangeCharacters = 30_000
-    public static let exchangeWords = 25
-    public static let exchangeDays = 365.0
-    static let lineCharacters = 400
-    static let contextCharacters = 240
-    static let turnCharacters = 700
+    /// The characters of conversations that a model with a large context gets. The newest calls go in whole until
+    /// the next one does not fit. A model with a small context gets less: `PersonReadWriter` asks it how much.
+    public static let packCharacters = 600_000
+    /// In a group call, the lines of the others that stay before and after each line of the person.
+    static let linesBefore = 6
+    static let linesAfter = 3
+    /// A longer line of another person keeps its start and its end: the person answers the end.
+    static let otherCharacters = 1_500
+    static let otherHead = 500
+    /// The line ids that the index names for one habit.
+    static let habitLines = 12
 
     public struct Call: Sendable, Equatable {
         public var id: String
-        /// "C4": what the provider sees in place of the call.
+        /// "C4": what the provider sees in place of the call. C1 is the oldest read call.
         public var handle: String
         public var date: Date
         /// Days since 1970 in UTC, as the persona step counts a day.
@@ -57,19 +61,24 @@ public struct PersonReadEvidence: Sendable, Equatable {
         public var series: String
         public var seriesHandle: String
         public var setting: PersonaSetting
+        /// The voices of the call, the owner's and the person's too.
+        public var people: Int
     }
 
+    /// One line of a conversation. `id` only on a line of the person.
     public struct Line: Sendable, Equatable {
-        /// "P1", "Owner", or "Other".
+        /// "P1", "Owner", "Other", or "Other 2".
         public var who: String
         public var text: String
+        public var id: String?
     }
 
-    /// A habit value that the persona step counted a moment for.
-    public struct Counted: Sendable, Equatable {
-        public var dimension: String
-        public var value: String
-        public var strength: PersonaEvidence.Strength
+    /// One call as the writer reads it, in the order of time. A nil line is a part that was left out.
+    public struct Conversation: Sendable, Equatable {
+        public var call: Call
+        public var lines: [Line?]
+        /// What it takes of the budget.
+        public var characters: Int
     }
 
     /// One line of the person that a point can cite.
@@ -77,26 +86,6 @@ public struct PersonReadEvidence: Sendable, Equatable {
         public var id: String
         public var pointer: PersonaPointer
         public var call: Call
-        /// The person's words, with handles for names.
-        public var text: String
-        public var before: Line?
-        public var after: Line?
-        /// Empty for a line of an exchange that the persona step did not keep.
-        public var habits: [Counted]
-        public var role: PersonaEvidence.Role?
-    }
-
-    public struct ExchangeLine: Sendable, Equatable {
-        public var who: String
-        public var text: String
-        /// The id of the moment, for a line of the person.
-        public var moment: String?
-    }
-
-    /// A part of one call where the person reasons at length, with the lines around it. A nil line is a gap.
-    public struct Exchange: Sendable, Equatable {
-        public var call: Call
-        public var lines: [ExchangeLine?]
     }
 
     /// How the other people of the owner show a habit: the people with enough read calls, how many of them show it
@@ -123,6 +112,8 @@ public struct PersonReadEvidence: Sendable, Equatable {
         public var series: Int
         /// Nil with no other person to compare with: unknown, not "nobody".
         public var others: Others?
+        /// The ids of P1's lines that were counted for it, the newest first.
+        public var lines: [String] = []
 
         public var key: String { "\(dimension)|\(value)" }
         public var rate: Double { of > 0 ? Double(calls) / Double(of) : 0 }
@@ -140,44 +131,57 @@ public struct PersonReadEvidence: Sendable, Equatable {
     }
 
     public var person: String
-    /// The person's name of now. Never sent: code puts the first name in place of "P1" after the checks.
+    /// The person's name of now. Only the first name is sent, on one line; code puts it in place of "P1" at the end.
     public var name: String
     public var bar: PersonReadBar
     /// The read calls, oldest first.
     public var calls: [Call]
-    /// The moments the persona step kept, in the order they are sent: by habit, then by day.
-    public var moments: [Moment]
-    public var exchanges: [Exchange]
-    /// The person's lines in the exchanges that are no kept moment: they can be cited too.
-    public var lines: [Moment]
+    /// The calls of the pack, the newest first.
+    public var conversations: [Conversation]
+    /// The older read calls that the budget left out. 0 for a pack as `build` makes it.
+    public var left = 0
+    /// Each line of the person in `conversations`, by its id.
+    public var table: [String: Moment]
     public var habits: [Habit]
     public var talk: [Talk]
     public var confirmed: [String]
     public var notTrue: [String]
     /// The read of now, when it is in the style of now: hypotheses only.
     public var earlier: String?
-    /// The points of the other people's reads, each list one person, with that person as P1: for the rule against
-    /// a point that is written for everybody.
-    public var otherReads: [[String]]
-    /// For the word checks: the topic tags, the words of the meeting titles, and the other people's names.
-    public var tags: Set<String>
-    public var titleWords: Set<String>
+    /// The other people's names: a point that holds one is not shown.
     public var names: Set<String>
-
-    /// Every line a point can cite, by its id.
-    public var table: [String: Moment] {
-        Dictionary((moments + lines).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    }
 
     public var first: String { PersonNames.first(name) }
 
-    /// The series the person is met in: a pattern needs two of them when there are two.
-    public var seriesCount: Int { Set(calls.map(\.series)).count }
+    /// The characters of the conversations.
+    public var characters: Int { conversations.reduce(0) { $0 + $1.characters } }
 
-    /// Whether a pattern can stand on this pack at all: lines from 3 calls on 3 days. Below it no request is sent.
+    /// Whether a pattern can stand on this pack at all: lines of the person from 3 calls on 3 days. Below it no
+    /// request is sent.
     public var canStand: Bool {
-        let all = moments + lines
-        return Set(all.map(\.call.id)).count >= PersonReadRules.patternCalls && Set(all.map(\.call.day)).count >= PersonReadRules.patternDays
+        let own = conversations.filter { c in c.lines.contains { $0?.id != nil } }.map(\.call)
+        return own.count >= PersonReadRules.patternCalls && Set(own.map(\.day)).count >= PersonReadRules.patternDays
+    }
+
+    /// The pack within a budget of characters: the newest calls whole, until the next one does not fit.
+    public func fitted(to budget: Int) -> PersonReadEvidence {
+        var out = self, size = 0, kept = 0
+        for c in conversations {
+            guard size + c.characters <= budget else { break }
+            size += c.characters
+            kept += 1
+        }
+        guard kept < conversations.count else { return self }
+        out.conversations = Array(conversations.prefix(kept))
+        out.left = left + conversations.count - kept
+        let ids = Set(out.conversations.flatMap { $0.lines.compactMap { $0?.id } })
+        out.table = table.filter { ids.contains($0.key) }
+        out.habits = habits.map { habit in
+            var habit = habit
+            habit.lines = habit.lines.filter(ids.contains)
+            return habit
+        }
+        return out
     }
 
     /// "2026-03-02", from a day number: the same on each device.

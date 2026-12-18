@@ -1,7 +1,7 @@
 import Foundation
 
-/// Runs the persona step over the calls that are due: one small request for each call, oldest first, then the
-/// sentences of the people whose evidence changed. A crash before a save loses nothing: the call is due again.
+/// Runs the persona step over the calls that are due: one small request for each call, oldest first, then for each
+/// person the sentences that are due and the archetype. A crash before a save loses nothing: the call is due again.
 /// It never runs while a call is recorded: `isLive` is asked before each request.
 public actor PersonaRunner {
     public struct Report: Sendable, Equatable {
@@ -18,7 +18,8 @@ public actor PersonaRunner {
         public var stopped: String?
     }
 
-    /// Sentences and archetypes for this many people in one run, and one person once in this many hours.
+    /// The usual pace: sentences and archetypes for this many people in one run, and one person once in this many
+    /// hours. Not held by it: the sentences that an older word check refused and a person's first archetype.
     public static let writesPerRun = 5
     static let writeGapHours = 20.0
     /// Tokens of one reply, for the estimate.
@@ -85,8 +86,16 @@ public actor PersonaRunner {
             input += (req.system.count + req.user.count) / 4
             output += extractOutputTokens
         }
-        // One request of sentences for each person who reaches 2 calls.
-        let writes = people.values.filter { $0 >= 2 }.count
+        // One request of sentences for each person who reaches 2 calls, and for each person with a sentence that an
+        // older word check refused: those are asked for again with no new call. One person is one request.
+        var writers = Set(people.filter { $0.value >= 2 }.keys)
+        let store = PersonaStore(paths: paths)
+        let answers = ((try? CoachProfile.load(from: paths.coach)) ?? CoachProfile()).answers
+        for id in PersonaReads.readable(store, saved: saved) where !writers.contains(id) {
+            guard saved.name(of: id) != nil, let persona = store.persona(of: id, saved: saved) else { continue }
+            if PersonaTraits.build(persona, answers: answers).contains(where: PersonaWriter.dueAgain) { writers.insert(id) }
+        }
+        let writes = writers.count
         requests += writes
         input += writes * writeInputTokens
         output += writes * writeOutputTokens
@@ -101,7 +110,9 @@ public actor PersonaRunner {
     /// `since`: the in-app step reads only calls from then on; the first fill passes nil. `callLimit` bounds one
     /// run. `canSpend` is asked before each request with that request's estimated dollars, for a hard cap.
     /// `only`: read these calls and no other (a phase of the budget). `writeGap`: one person's sentences once in 20 hours.
-    /// `writeLimit`: the people of one run, for the sentences and the archetypes together.
+    /// `writeLimit`: the people of one run at the usual pace, for the sentences and the archetypes together; 0 writes
+    /// nothing. The catch-up (`sentences`, `archetype`) goes over every person and stops as each request does: a
+    /// call that records (`isLive`), or `canSpend`.
     /// `archetypeRead`: for a person id, the headline and the points of "How <first name> thinks" of the person's
     /// read, when the caller has them: the archetype's request gets them.
     public func run(since: Date?, only: Set<String>? = nil, callLimit: Int? = nil, newestFirst: Bool = false, writeLimit: Int = PersonaRunner.writesPerRun,
@@ -178,108 +189,162 @@ public actor PersonaRunner {
             }
         }
 
-        // The sentences that are due, a few each run: for each person with a file, so a run that stopped early
-        // loses none.
+        // A phase that only reads calls writes nothing.
+        guard writeLimit > 0 else { return report }
         let saved = CoachPeople.read(paths: paths)
-        // The people this run wrote for: the sentences and the archetype of one person count once.
-        var written: Set<String> = []
-        // The owner's traits need no sentence and no archetype: they only sit beside a person's.
-        let people = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).subtracting([saved.owner].compactMap { $0 }).sorted()
-        for person in people where written.count < writeLimit {
-            if await isLive() { report.stopped = "a call is being recorded"; break }
-            if writeGap, let last = ledger.written[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600 { continue }
-            guard let name = saved.name(of: person), !saved.notProfiled.contains(person), let persona = store.persona(of: person, saved: saved) else { continue }
-            let traits = PersonaTraits.build(persona, answers: profile.answers)
-            guard traits.contains(where: PersonaWriter.needsText) else { continue }
-            guard canSpend(price(Self.writeInputTokens, Self.worstOutputTokens)) else { report.stopped = "the cap"; break }
+        var pass = WritePass(store: store, saved: saved, profile: profile, records: byID, ledger: ledger, report: report)
+        // Each person with a file, so a run that stopped early loses none. The owner's traits need no sentence and
+        // no archetype: they only sit beside a person's.
+        let ids = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).subtracting([saved.owner].compactMap { $0 })
+        // The people with the most calls first: theirs are the cards the owner opens.
+        let people = ids.map { ($0, store.persona(of: $0, saved: saved)?.calls.count ?? 0) }.sorted { ($0.1, $1.0) > ($1.1, $0.0) }.map(\.0)
+        for person in people {
+            guard let name = saved.name(of: person), !saved.notProfiled.contains(person) else { continue }
+            // A person's sentences, then that person's archetype: a new sentence can change what an archetype stands
+            // on, and the card is whole before the next person starts.
+            guard await sentences(of: person, name: name, pass: &pass, writeLimit: writeLimit, writeGap: writeGap, isLive: isLive, canSpend: canSpend, price: price),
+                  await archetype(of: person, name: name, pass: &pass, writeLimit: writeLimit, writeGap: writeGap, isLive: isLive, canSpend: canSpend, price: price,
+                                  read: archetypeRead) else { break }
+        }
+        return pass.report
+    }
+
+    /// What the writes of one run keep.
+    private struct WritePass {
+        let store: PersonaStore
+        let saved: CoachPeople
+        let profile: CoachProfile
+        let records: [String: CallRecord]
+        var ledger: PersonaLedger
+        var report: Report
+        /// The people this run wrote for at the usual pace: the sentences and the archetype of one person count once.
+        var usual: Set<String> = []
+    }
+
+    /// The sentences of one person. The catch-up, with no limit of people and no gap: the sentences that an older
+    /// word check refused, one request after the other until none is left. Every other sentence at the usual pace.
+    /// False when the run must stop.
+    private func sentences(of person: String, name: String, pass: inout WritePass, writeLimit: Int, writeGap: Bool, isLive: @Sendable () async -> Bool,
+                           canSpend: @Sendable (Double) -> Bool, price: @Sendable (Int, Int) -> Double) async -> Bool {
+        let store = pass.store, saved = pass.saved, records = pass.records
+        var left = Int.max, counted = false
+        while let persona = store.persona(of: person, saved: saved) {
+            let traits = PersonaTraits.build(persona, answers: pass.profile.answers)
+            // Each request of the catch-up leaves fewer: an answer has the check of now, and so has what got none.
+            let again = traits.filter(PersonaWriter.dueAgain).count
+            if again == 0 || again >= left {
+                guard left == Int.max, traits.contains(where: PersonaWriter.needsText), pass.usual.count < writeLimit else { return true }
+                if writeGap, let last = pass.ledger.written[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600 { return true }
+            }
+            left = again
+            if await isLive() { pass.report.stopped = "a call is being recorded"; return false }
+            guard canSpend(price(Self.writeInputTokens, Self.worstOutputTokens)) else { pass.report.stopped = "the cap"; return false }
             let first = PersonNames.first(name)
-            let calls = persona.calls.compactMap { byID[$0] }
+            let calls = persona.calls.compactMap { records[$0] }
             let names = Set(saved.others.map(\.name)).union(calls.flatMap { $0.speakerNames.values }).union([owner]).subtracting([name])
+            let tried = PersonaWriter.tried(traits)
             do {
                 let owner = owner
-                let texts = try await writer.write(traits, first: first, line: { Self.line($0, records: byID, person: person, name: name, owner: owner, saved: saved) },
-                                                   notTrue: Self.rejected(person, profile: profile, first: first), topicTerms: PersonaWords.topicTerms(calls),
+                let texts = try await writer.write(traits, first: first, line: { Self.line($0, records: records, person: person, name: name, owner: owner, saved: saved) },
+                                                   notTrue: Self.rejected(person, profile: pass.profile, first: first), topicTerms: PersonaWords.topicTerms(calls),
                                                    names: names, now: now(), retry: canSpend(price(Self.writeInputTokens * 2, Self.worstOutputTokens * 2)))
-                report.requests += 1
-                written.insert(person)
+                pass.report.requests += 1
+                if again == 0 { pass.usual.insert(person) }
                 // The wait starts with the request, not with a good reply: a reply with nothing usable would be asked
                 // again at each run, each hour and after each call.
-                ledger.written[person] = now()
-                ledger.save(to: store.directory)
+                pass.ledger.written[person] = now()
+                pass.ledger.save(to: store.directory)
+                try keep(texts.merging(tried) { answer, _ in answer }, of: person, in: store)
                 guard !texts.isEmpty else { continue }
-                try PersonaStore.changing {
-                    var own = (try store.load(person)) ?? Persona(person: person, updated: now())
-                    for (id, text) in texts { own.texts[id] = text }
-                    own.updated = now()
-                    try store.save(own)
-                }
-                ledger.written[person] = now()
-                ledger.save(to: store.directory)
-                report.people += 1
+                pass.ledger.written[person] = now()
+                pass.ledger.save(to: store.directory)
+                if !counted { pass.report.people += 1 }
+                counted = true
                 Log.info("Persona sentences for one person: \(texts.count) traits, \(texts.values.filter { $0.statement.isEmpty }.count) failed the word check")
             } catch let e as SummaryError where e.isReply {
                 // A refusal or a reply in another shape: asking again gives the same, so this person waits as after
                 // sentences, and the others still get theirs.
-                report.requests += 1
-                written.insert(person)
-                ledger.written[person] = now()
-                ledger.save(to: store.directory)
-                Log.error("The persona sentences for one person wait a day: \(e)")
+                pass.report.requests += 1
+                if again == 0 { pass.usual.insert(person) }
+                pass.ledger.written[person] = now()
+                pass.ledger.save(to: store.directory)
+                try? keep(tried, of: person, in: store)
+                Log.error("The persona sentences for one person wait: \(e)")
+                return true
             } catch {
                 Log.error("The persona sentences wait: \(error)")
-                report.stopped = "an error"
-                break
+                pass.report.stopped = "an error"
+                return false
             }
         }
-        guard report.stopped == nil else { return report }
+        return true
+    }
 
-        // The archetypes that are due, after the sentences: a new sentence can change what an archetype stands on.
-        for person in people where written.contains(person) || written.count < writeLimit {
-            guard let name = saved.name(of: person), !saved.notProfiled.contains(person), let persona = store.persona(of: person, saved: saved) else { continue }
-            let traits = PersonaTraits.build(persona, answers: profile.answers)
-            guard PersonaArchetype.needsWrite(current: persona.archetype, traits: traits) else { continue }
-            // The same gap as the sentences, from the last request. The owner's "Not right" since then does not wait.
-            if writeGap, let last = ledger.archetypes[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600,
-               (persona.archetype?.written ?? .distantPast) <= last { continue }
-            if await isLive() { report.stopped = "a call is being recorded"; break }
-            guard canSpend(price(Self.archetypeInputTokens, Self.worstOutputTokens)) else { report.stopped = "the cap"; break }
-            let calls = persona.calls.compactMap { byID[$0] }
-            let names = Set(saved.others.map(\.name)).union(calls.flatMap { $0.speakerNames.values }).union([owner]).subtracting([name])
-                .filter { !$0.hasPrefix("Speaker ") }
-            let at = now()
-            do {
-                let made = try await namer.write(traits, current: persona.archetype, name: name, read: archetypeRead(person), topicTerms: PersonaWords.topicTerms(calls),
-                                                 names: names, now: at, retry: canSpend(price(Self.archetypeInputTokens * 2, Self.worstOutputTokens * 2)))
-                report.requests += 1
-                written.insert(person)
-                ledger.archetypes[person] = at
-                ledger.save(to: store.directory)
-                guard let made else { continue }
-                let kept = try PersonaStore.changing {
-                    // The owner's "Not right" or "Rename…" during the request wins: the next run decides again.
-                    guard store.persona(of: person, saved: saved)?.archetype == persona.archetype else { return false }
-                    // `updated` stays: it dates what the copy for the phone carries, and an archetype is not in it.
-                    var own = (try store.load(person)) ?? Persona(person: person, updated: at)
-                    own.archetype = made
-                    try store.save(own)
-                    return true
-                }
-                guard kept else { continue }
-                if !made.isEmpty { report.archetypes += 1 }
-                Log.info("Persona archetype for one person: \(made.isEmpty ? "refused by the word check" : "written"), \(made.traits.count) traits")
-            } catch let e as SummaryError where e.isReply {
-                report.requests += 1
-                written.insert(person)
-                ledger.archetypes[person] = at
-                ledger.save(to: store.directory)
-                Log.error("The persona archetype for one person waits a day: \(e)")
-            } catch {
-                Log.error("The persona archetypes wait: \(error)")
-                report.stopped = "an error"
-                break
-            }
+    private func keep(_ texts: [String: PersonaText], of person: String, in store: PersonaStore) throws {
+        guard !texts.isEmpty else { return }
+        try PersonaStore.changing {
+            var own = (try store.load(person)) ?? Persona(person: person, updated: now())
+            for (id, text) in texts { own.texts[id] = text }
+            own.updated = now()
+            try store.save(own)
         }
-        return report
+    }
+
+    /// The archetype of one person, when one is due. A person's first one is part of the catch-up, with no limit of
+    /// people and no gap; a rewrite has the usual pace. False when the run must stop.
+    private func archetype(of person: String, name: String, pass: inout WritePass, writeLimit: Int, writeGap: Bool, isLive: @Sendable () async -> Bool,
+                           canSpend: @Sendable (Double) -> Bool, price: @Sendable (Int, Int) -> Double, read: @Sendable (String) -> [String]) async -> Bool {
+        let store = pass.store, saved = pass.saved
+        guard let persona = store.persona(of: person, saved: saved) else { return true }
+        let traits = PersonaTraits.build(persona, answers: pass.profile.answers)
+        guard PersonaArchetype.needsWrite(current: persona.archetype, traits: traits) else { return true }
+        // First means never asked for: a first request with no usable reply has the usual pace from then on, so
+        // it is not sent again at each run.
+        let first = persona.archetype == nil && pass.ledger.archetypes[person] == nil
+        if !first {
+            guard pass.usual.contains(person) || pass.usual.count < writeLimit else { return true }
+            // The same gap as the sentences, from the last request. The owner's "Not right" since then does not wait.
+            if writeGap, let last = pass.ledger.archetypes[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600,
+               (persona.archetype?.written ?? .distantPast) <= last { return true }
+        }
+        if await isLive() { pass.report.stopped = "a call is being recorded"; return false }
+        guard canSpend(price(Self.archetypeInputTokens, Self.worstOutputTokens)) else { pass.report.stopped = "the cap"; return false }
+        let calls = persona.calls.compactMap { pass.records[$0] }
+        let names = Set(saved.others.map(\.name)).union(calls.flatMap { $0.speakerNames.values }).union([owner]).subtracting([name])
+            .filter { !$0.hasPrefix("Speaker ") }
+        let at = now()
+        do {
+            let made = try await namer.write(traits, current: persona.archetype, name: name, read: read(person), topicTerms: PersonaWords.topicTerms(calls),
+                                             names: names, now: at, retry: canSpend(price(Self.archetypeInputTokens * 2, Self.worstOutputTokens * 2)))
+            pass.report.requests += 1
+            if !first { pass.usual.insert(person) }
+            pass.ledger.archetypes[person] = at
+            pass.ledger.save(to: store.directory)
+            guard let made else { return true }
+            let kept = try PersonaStore.changing {
+                // The owner's "Not right" or "Rename…" during the request wins: the next run decides again.
+                guard store.persona(of: person, saved: saved)?.archetype == persona.archetype else { return false }
+                // `updated` stays: it dates what the copy for the phone carries, and an archetype is not in it.
+                var own = (try store.load(person)) ?? Persona(person: person, updated: at)
+                own.archetype = made
+                try store.save(own)
+                return true
+            }
+            guard kept else { return true }
+            if made.refused == nil { pass.report.archetypes += 1 }
+            Log.info("Persona archetype for one person: \(made.refused == nil ? "written" : "refused by the word check"), \(made.traits.count) traits")
+        } catch let e as SummaryError where e.isReply {
+            pass.report.requests += 1
+            if !first { pass.usual.insert(person) }
+            pass.ledger.archetypes[person] = at
+            pass.ledger.save(to: store.directory)
+            Log.error("The persona archetype for one person waits a day: \(e)")
+        } catch {
+            Log.error("The persona archetypes wait: \(error)")
+            pass.report.stopped = "an error"
+            return false
+        }
+        return true
     }
 
     /// A call that is left out for good: read as it is now, with none of its evidence of before.

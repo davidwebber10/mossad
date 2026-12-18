@@ -31,8 +31,6 @@ extension PersonReadEvidence {
         /// By person id, for the people with enough read calls: the calls that show each habit value.
         let counts: [String: [String: Int]]
         let talk: [String: [TalkKey: (value: Double, meetings: Int)]]
-        let tags: Set<String>
-        let titleWords: Set<String>
         let names: Set<String>
 
         /// `personas`: each person's file as `PersonaStore.persona(of:saved:)` gives it, under the id of now.
@@ -86,8 +84,6 @@ extension PersonReadEvidence {
                 byKey.compactMapValues { v in v.count >= Self.talkMeetings ? median(of: v).map { ($0, v.count) } : nil }
             }
 
-            tags = Set(written.flatMap(\.tags).map { $0.lowercased().trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-            titleWords = Set(written.flatMap { $0.title.lowercased().split { !$0.isLetter }.map(String.init) }.filter { $0.count >= 2 })
             var names = Set(saved.others.map(\.name))
             for r in written { for name in r.speakerNames.values where !name.hasPrefix("Speaker ") && name != owner { names.insert(name) } }
             self.names = names

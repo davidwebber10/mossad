@@ -244,8 +244,8 @@ public enum PersonaBacklog {
             out.decision = .wait(.capReached(calls: older.count, spent: budget.spent(now: now()), cap: cap))
         }
 
-        // The sentences of each person whose evidence changed, then the archetypes that are due: the usual step,
-        // 5 people at most and one person once in 20 hours. Never stopped by the budget of older calls.
+        // For each person the sentences that are due, then the archetype: the usual step, 5 people at most and one
+        // person once in 20 hours, and its catch-up for every person. Never stopped by the budget of older calls.
         if !(await isLive()) {
             let write = await runner.run(since: nil, only: [], isLive: isLive, price: price.cost, archetypeRead: archetypeRead)
             out.newCalls.people += write.people

@@ -335,6 +335,7 @@ extension CoachProfile {
         p.guidance.removeAll { isOff($0.person) }
         p.questions.removeAll { isOff($0.person) }
         p.answers.removeAll { isOff($0.person) }
+        p.readRejections = p.readRejections?.filter { !isOff($0.person) && !isOff(saved.id(of: $0.name)) }.nonEmpty
         return p
     }
 

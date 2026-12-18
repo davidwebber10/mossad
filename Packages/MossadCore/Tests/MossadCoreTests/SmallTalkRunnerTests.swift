@@ -202,22 +202,90 @@ final class SmallTalkRunnerTests: XCTestCase {
         XCTAssertEqual(SmallTalkRunner.callsPerRun, 10)
     }
 
-    func testOlderCallsAreReadNewestFirstTenARunAndNeverPast90Days() async throws {
+    func testOlderCallsAreReadNewestFirstInOneRunAndNeverPast90Days() async throws {
         for n in 1...13 { try call("c\(n)", day: first - Double(n)) }
         try call("old", day: first - 91)
         let model = SmallTalkStubModel(facts: [trip])
         var report = await run(model, day: first)
-        XCTAssertEqual(model.callIDs, (1...10).map { "c\($0)" })
-        XCTAssertEqual([report.calls, report.requests, report.facts, report.due], [10, 10, 10, 13])
+        XCTAssertEqual(model.callIDs, (1...13).map { "c\($0)" })
+        XCTAssertEqual([report.calls, report.requests, report.facts, report.due], [13, 13, 13, 13])
         XCTAssertNil(report.stopped)
-        XCTAssertEqual(ledger.olderSpent, 0.01, accuracy: 0.0001)
-        report = await run(model, day: first + 0.1)
-        XCTAssertEqual(Array(model.callIDs.dropFirst(10)), ["c11", "c12", "c13"])
+        XCTAssertEqual(ledger.olderSpent, 0.013, accuracy: 0.0001)
         report = await run(model, day: first + 0.2)
         XCTAssertEqual(report, SmallTalkRunner.Report())
         XCTAssertEqual(model.users.count, 13, "the call of 91 days before the first run is never read")
         XCTAssertEqual(store.facts(of: sam.id.rawValue).count, 1, "one fact for a subject: the newest")
         XCTAssertEqual(store.facts(of: sam.id.rawValue).first?.callID, "c1")
+    }
+
+    // MARK: The fill of the older calls
+
+    func testTheFillReadsSixtyOlderCallsInOneRunAndASecondRunSendsNothing() async throws {
+        for n in 1...60 { try call("c\(n)", day: first - Double(n)) }
+        let model = SmallTalkStubModel(facts: [trip])
+        let report = await run(model, day: first)
+        XCTAssertEqual(model.callIDs, (1...60).map { "c\($0)" }, "newest first, one request after the other")
+        XCTAssertEqual([report.calls, report.requests, report.due], [60, 60, 60])
+        XCTAssertNil(report.stopped)
+        XCTAssertEqual(ledger.olderSpent, 0.06, accuracy: 0.0001)
+        let again = await run(model, day: first + 0.1)
+        XCTAssertEqual(again, SmallTalkRunner.Report())
+        XCTAssertEqual(model.users.count, 60)
+    }
+
+    func testACallThatStartsDuringTheFillStopsItAndTheNextRunGoesOn() async throws {
+        for n in 1...60 { try call("c\(n)", day: first - Double(n)) }
+        let model = SmallTalkStubModel(facts: [trip])
+        let asked = SmallTalkCounter()
+        let now = t0.addingTimeInterval(first * 86_400)
+        let runner = SmallTalkRunner(paths: paths, llm: model, owner: "Avery Webb", price: cheap, calendar: SmallTalkCalls.calendar, now: { now })
+        // Asked at the start and before each request: a call starts after the seventh.
+        var report = await runner.run(enabled: { true }, isLive: { asked.next() > 8 })
+        XCTAssertEqual(report.stopped, "a call is being recorded")
+        XCTAssertEqual(model.callIDs, (1...7).map { "c\($0)" })
+        XCTAssertEqual(report.calls, 7)
+        report = await runner.run(enabled: { true }, isLive: { false })
+        XCTAssertEqual(model.callIDs.count, 60)
+        XCTAssertEqual(model.callIDs[7], "c8", "it goes on where it stopped")
+        XCTAssertEqual(Set(model.callIDs).count, 60, "no call is read twice")
+        XCTAssertNil(report.stopped)
+    }
+
+    func testTheSwitchOffStopsTheFill() async throws {
+        for n in 1...20 { try call("c\(n)", day: first - Double(n)) }
+        let model = SmallTalkStubModel(facts: [trip])
+        let asked = SmallTalkCounter()
+        let now = t0.addingTimeInterval(first * 86_400)
+        let runner = SmallTalkRunner(paths: paths, llm: model, owner: "Avery Webb", price: cheap, calendar: SmallTalkCalls.calendar, now: { now })
+        let report = await runner.run(enabled: { asked.next() <= 4 }, isLive: { false })
+        XCTAssertEqual(report.stopped, "off")
+        XCTAssertEqual(model.callIDs.count, 3)
+    }
+
+    func testTheCapStopsTheFillForGood() async throws {
+        for n in 1...60 { try call("c\(n)", day: first - Double(n)) }
+        let model = SmallTalkStubModel(facts: [trip])
+        let price: Price = (true, { _, _ in 0.03 })
+        var report = await run(model, day: first, price: price)
+        XCTAssertEqual(report.requests, 33, "a 34th request could pass $1")
+        XCTAssertEqual(report.stopped, "the cap")
+        XCTAssertEqual(ledger.olderSpent, 0.99, accuracy: 0.0001)
+        XCTAssertLessThanOrEqual(ledger.olderSpent, SmallTalkRunner.olderCap)
+        report = await run(model, day: first + 45, price: price)
+        XCTAssertEqual(report.requests, 0)
+        XCTAssertEqual(report.stopped, "the cap")
+        XCTAssertEqual(model.users.count, 33)
+    }
+
+    func testNewAndLateCallsKeepTheirPace() async throws {
+        await start()
+        for n in 1...12 { try call("n\(n)", day: first + 20 + Double(n) / 100) }
+        for n in 1...12 { try call("l\(n)", day: first + Double(n) / 100) }
+        let model = SmallTalkStubModel(facts: [trip])
+        let report = await run(model, day: first + 21)
+        XCTAssertEqual(model.callIDs.filter { $0.hasPrefix("n") }.count, 10, "ten new calls a run")
+        XCTAssertEqual(model.callIDs.filter { $0.hasPrefix("l") }.count, 10, "ten late calls a run")
+        XCTAssertEqual(report.due, 24)
     }
 
     // MARK: The cap
@@ -299,10 +367,10 @@ final class SmallTalkRunnerTests: XCTestCase {
         XCTAssertLessThan(dollars, 12 * 2_500 / 1_000_000.0)
         XCTAssertNil(SmallTalkRunner.estimate(paths: paths, owner: "Avery Webb", now: now, price: (false, { _, _ in 0 })).dollars, "not known is not $0")
         XCTAssertNil(ledger.since, "an estimate starts nothing")
-        // After the first runs, only what is still to read.
+        // After the fill, nothing is still to read.
         _ = await run(SmallTalkStubModel(facts: []), day: first)
         let later = SmallTalkRunner.estimate(paths: paths, owner: "Avery Webb", now: now.addingTimeInterval(5 * 86_400), price: cheap)
-        XCTAssertEqual([later.calls, later.requests], [3, 3])
+        XCTAssertEqual([later.calls, later.requests], [0, 0])
     }
 
     func testTheLoggedSpendOfACallIsItsPersonaPurposeRequestsFromATimeOn() {
