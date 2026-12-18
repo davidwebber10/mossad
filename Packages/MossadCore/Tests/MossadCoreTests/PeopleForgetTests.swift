@@ -142,6 +142,19 @@ final class PeopleForgetTests: XCTestCase {
         XCTAssertEqual(sent.people["Avery Webb"]?.brief?.headline, "Avery opens with the path.", "the owner's own read goes")
     }
 
+    func testAnOlderReadStaysHiddenWhenAnotherPersonKeepsNoRead() {
+        // One person with "Keep a read" off must not bring the older reads of everybody else back.
+        var lee = Person(displayName: "Lee Park", isOwner: false, origin: .voiceNaming, at: t0)
+        lee.doNotProfile = true
+        let people = CoachPeople(people: [avery, sam, lee])
+        var profile = older("Sam Carter")
+        profile.people["Lee Park"] = CoachPerson(note: "Lee asks for the plan.", calls: 2, lastSeen: t0)
+        let shown = profile.withoutCoachData(on: people, owner: "Avery Webb")
+        XCTAssertNil(shown.people["Lee Park"], "nothing of a person who keeps no read")
+        XCTAssertNotNil(shown.people["Sam Carter"])
+        XCTAssertNil(shown.people["Sam Carter"]?.brief, "an older read of another person stays hidden")
+    }
+
     private func sentProfile(_ store: MemoryStore) async throws -> CoachProfile {
         let sent = await store.entries[CloudSync.profileName]?.data["data"]
         return try JSONDecoder.callRecord.decode(CoachProfile.self, from: XCTUnwrap(sent))

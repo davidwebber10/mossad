@@ -329,7 +329,7 @@ extension CoachProfile {
         var p = withoutOlderReads(of: saved, owner: owner)
         guard !off.isEmpty else { return p }
         func isOff(_ id: String?) -> Bool { id.map { off.contains(saved.canonical($0)) } ?? false }
-        p.people = people.filter { key, v in !isOff(v.person) && !isOff(saved.id(of: key)) }
+        p.people = p.people.filter { key, v in !isOff(v.person) && !isOff(saved.id(of: key)) }
         p.facts.removeAll { isOff($0.person) }
         p.guidance.removeAll { isOff($0.person) }
         p.questions.removeAll { isOff($0.person) }
