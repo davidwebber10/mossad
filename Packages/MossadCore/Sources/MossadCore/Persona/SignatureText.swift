@@ -7,6 +7,8 @@ struct SignatureText {
     struct Line {
         /// The place of the person in the caller's list, or -1 for a line that is nobody's.
         var person: Int
+        /// The speaker among all speakers of all meetings.
+        var voice: Int
         var record: Int
         var from: Int
         var to: Int
@@ -36,7 +38,7 @@ struct SignatureText {
     // MARK: Reading
 
     /// The lines of one meeting. Gives the words spoken in each line.
-    mutating func add(_ texts: [String], people: [Int], record: Int) -> [Int] {
+    mutating func add(_ texts: [String], people: [Int], voices: [Int], record: Int) -> [Int] {
         let pieces = texts.map(Self.pieces)
         let cased = Self.hasCapitals(pieces)
         var spoken: [Int] = []
@@ -61,7 +63,7 @@ struct SignatureText {
                     tokens.append(token)
                 }
             }
-            lines.append(Line(person: people[index], record: record, from: from, to: tokens.count))
+            lines.append(Line(person: people[index], voice: voices[index], record: record, from: from, to: tokens.count))
             tokens.append(0)
             spoken.append(count)
         }

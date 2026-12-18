@@ -10,7 +10,7 @@ final class SignatureTextTests: XCTestCase {
     /// The lines of one meeting as the count sees them: "|" where no phrase may pass.
     private func read(_ lines: [String], names: Set<String> = []) -> [String] {
         var text = SignatureText(names: names)
-        _ = text.add(lines, people: lines.map { _ in 0 }, record: 0)
+        _ = text.add(lines, people: lines.map { _ in 0 }, voices: lines.map { _ in 0 }, record: 0)
         text.finish()
         return text.lines.map { line in text.tokens[line.from..<line.to].map { $0 == 0 ? "|" : text.words[Int($0)] }.joined(separator: " ") }
     }
@@ -42,7 +42,7 @@ final class SignatureTextTests: XCTestCase {
 
     func testTheWordsSpokenCountNumbersAndFillers() {
         var text = SignatureText(names: [])
-        XCTAssertEqual(text.add(["Um, you know, phase 2 is done.", ""], people: [0, -1], record: 0), [7, 0])
+        XCTAssertEqual(text.add(["Um, you know, phase 2 is done.", ""], people: [0, -1], voices: [2, 1], record: 0), [7, 0])
     }
 
     // MARK: Fillers and names

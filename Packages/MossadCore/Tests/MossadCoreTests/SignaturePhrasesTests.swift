@@ -48,11 +48,31 @@ final class SignaturePhrasesTests: XCTestCase {
 
     private func twice(_ phrases: String...) -> [String] { phrases.flatMap { [$0, $0] } }
 
-    private func phrases(_ records: [CallRecord], names: Set<String> = []) -> [SignaturePhrase] {
-        SignaturePhrases.compute(records: records, saved: saved, owner: owner, names: names, now: now)[samID] ?? []
+    /// A meeting with no Sam where four other voices say each word of the records once, each as a sentence of its
+    /// own, and then talk on: every word is an ordinary word, and nobody says a phrase.
+    private func wordBook(for records: [CallRecord]) -> CallRecord {
+        let words = Set(records.flatMap { $0.utterances.flatMap { SignatureText.plainWords($0.text) } }).sorted()
+        let text = words.map { $0.prefix(1).uppercased() + $0.dropFirst() + "." }.joined(separator: " ")
+        return call("book", ["Avery Webb", "Ana Ruiz", "Lee Park", "Speaker C"].map { ($0, text) } + (0..<30).map { _ in ("Speaker C", Self.neutral) })
     }
 
-    private func texts(_ records: [CallRecord], names: Set<String> = []) -> [String] { phrases(records, names: names).map(\.text) }
+    /// The same words from some other people, in a meeting with no Sam.
+    private func others(say text: String, _ who: [String] = ["Avery Webb", "Ana Ruiz", "Lee Park"], daysAgo: Double = 10) -> CallRecord {
+        call("o\(who.count)-\(text.count)", daysAgo: daysAgo, who.map { ($0, text) })
+    }
+
+    /// `known`: the words of the records are ordinary words, said by other people too.
+    private func all(_ records: [CallRecord], people: CoachPeople? = nil, names: Set<String> = [], known: Bool = true) -> [String: [SignaturePhrase]] {
+        SignaturePhrases.compute(records: records + (known ? [wordBook(for: records)] : []), saved: people ?? saved, owner: owner, names: names, now: now)
+    }
+
+    private func phrases(_ records: [CallRecord], names: Set<String> = [], known: Bool = true) -> [SignaturePhrase] {
+        all(records, names: names, known: known)[samID] ?? []
+    }
+
+    private func texts(_ records: [CallRecord], names: Set<String> = [], known: Bool = true) -> [String] {
+        phrases(records, names: names, known: known).map(\.text)
+    }
 
     // MARK: What counts
 
@@ -64,8 +84,7 @@ final class SignaturePhrasesTests: XCTestCase {
         XCTAssertEqual(ask.meetings, 4)
         XCTAssertEqual(ask.id, "what's the ask")
         XCTAssertTrue(ask.ratio.isFinite, "Nobody else said it: the floor of one use keeps the ratio a number")
-        // 8 uses in 96 words, against one use in the 216 words of the others.
-        XCTAssertEqual(ask.ratio, (8.0 / 96) / (1.0 / 216), accuracy: 0.001)
+        XCTAssertEqual(ask.ratio, SignaturePhrases.ratioCap, "8 uses in 96 words against one use in the 216 words of the others is 18 times")
     }
 
     func testFewerThanSixUsesIsNone() {
@@ -78,15 +97,32 @@ final class SignaturePhrasesTests: XCTestCase {
         XCTAssertEqual(texts(meetings(3, sam: Array(repeating: "what's the ask", count: 5))), ["what's the ask"])
     }
 
-    func testTheRateMustBeFourTimesTheRateOfTheOthers() {
-        // Sam: 8 uses in 96 words. The others have 216 words and then 3 more for each use.
-        func found(others uses: Int) -> [String] {
+    func testTheRateMustBeFourTimesTheRateOfAllOthers() {
+        // Sam: 8 uses in 96 words. Ana says it in meetings without Sam, 3 words each time.
+        let base = meetings(4, sam: twice("what's the ask"))
+        let book = wordBook(for: base)
+        let rest = (base + [book]).reduce(0) { $0 + $1.utterances.filter { $0.speakerKey != "them:A" }.reduce(0) { $0 + SignatureText.plainWords($1.text).count } }
+        var shown: Set<Bool> = []
+        for uses in 1...40 {
+            let away = (0..<uses).map { call("x\($0)", [("Ana Ruiz", "What's the ask?")]) }
+            let found = texts(base + [book] + away, known: false)
+            let ratio = (8.0 / 96) / (Double(uses) / Double(rest + 3 * uses))
+            XCTAssertEqual(found == ["what's the ask"], ratio >= 4, "\(uses) uses: \(ratio) times")
+            shown.insert(!found.isEmpty)
+        }
+        XCTAssertEqual(shown, [true, false])
+    }
+
+    func testTheRateMustBeFourTimesTheRateOfTheOthersOfTheSameMeetings() {
+        // Sam: 8 uses in 96 words. The others of Sam's meetings have 216 words and then 3 more for each use.
+        func found(others uses: Int) -> [SignaturePhrase] {
             var records = meetings(4, sam: twice("what's the ask"))
             for i in 0..<uses { records[i % 4].utterances.append(line("Ana Ruiz", "What's the ask?")) }
-            return texts(records)
+            return phrases(records)
         }
-        XCTAssertEqual(found(others: 4), ["what's the ask"], "8 in 96 against 4 in 228 is 4.75 times")
-        XCTAssertEqual(found(others: 5), [], "8 in 96 against 5 in 231 is 3.85 times")
+        XCTAssertEqual(found(others: 4).map(\.text), ["what's the ask"])
+        XCTAssertEqual(found(others: 4).first?.ratio ?? 0, (8.0 / 96) / (4.0 / 228), accuracy: 0.001)
+        XCTAssertEqual(found(others: 5).map(\.text), [], "8 in 96 against 5 in 231 is 3.85 times")
     }
 
     func testTheOwnerAndUnnamedSpeakersCountAsOthers() {
@@ -153,7 +189,7 @@ final class SignaturePhrasesTests: XCTestCase {
             r.speakerPeople = ["them:A": merged.id.rawValue]
             return r
         }
-        let out = SignaturePhrases.compute(records: records, saved: people, owner: owner, names: [], now: now)
+        let out = all(records, people: people)
         XCTAssertEqual(out[samID]?.map(\.text), ["what's the ask"])
         XCTAssertNil(out[merged.id.rawValue])
     }
@@ -165,7 +201,7 @@ final class SignaturePhrasesTests: XCTestCase {
                 r.speakerNames["them:A"] = label
                 return r
             }
-            XCTAssertTrue(SignaturePhrases.compute(records: records, saved: saved, owner: owner, names: [], now: now).isEmpty, label)
+            XCTAssertTrue(all(records).isEmpty, label)
         }
     }
 
@@ -176,7 +212,7 @@ final class SignaturePhrasesTests: XCTestCase {
             r.speakerPeople = ["them:A": avery.id.rawValue]
             return r
         }
-        XCTAssertTrue(SignaturePhrases.compute(records: records, saved: saved, owner: owner, names: [], now: now).isEmpty)
+        XCTAssertTrue(all(records).isEmpty)
     }
 
     func testAPersonWithKeepAReadOffHasNoneAndCountsWithTheOthers() {
@@ -184,12 +220,18 @@ final class SignaturePhrasesTests: XCTestCase {
         quiet.doNotProfile = true
         let people = CoachPeople(people: [avery, quiet, ana, lee])
         var records = meetings(4, sam: twice("what's the ask"))
-        XCTAssertTrue(SignaturePhrases.compute(records: records, saved: people, owner: owner, names: [], now: now).isEmpty)
+        XCTAssertTrue(all(records, people: people).isEmpty)
         // Ana says it as often as Sam, who is one of the others now: it is not Ana's alone.
         for i in records.indices {
             records[i].utterances += [line("Ana Ruiz", "What's the ask?"), line("Ana Ruiz", "What's the ask?"), line("Ana Ruiz", Self.neutral)]
         }
-        XCTAssertTrue(SignaturePhrases.compute(records: records, saved: people, owner: owner, names: [], now: now).isEmpty)
+        // "ask" is an ordinary word: the owner, Lee, and Sam say it.
+        records.append(others(say: "Ask."))
+        XCTAssertTrue(all(records, people: people, known: false).isEmpty)
+        // With Sam's lines gone, it is Ana's.
+        for i in 0..<4 { records[i].utterances.removeAll { $0.speakerKey == "them:A" } }
+        records.append(others(say: "Ask.", ["Speaker C"]))
+        XCTAssertEqual(all(records, people: people, known: false)[ana.id.rawValue]?.map(\.text), ["what's the ask"])
     }
 
     func testEachPersonGetsTheirOwnInOneCount() {
@@ -197,7 +239,7 @@ final class SignaturePhrasesTests: XCTestCase {
         for i in records.indices {
             records[i].utterances += [line("Ana Ruiz", "Long story short."), line("Ana Ruiz", "Long story short.")]
         }
-        let out = SignaturePhrases.compute(records: records, saved: saved, owner: owner, names: [], now: now)
+        let out = all(records)
         XCTAssertEqual(out[samID]?.map(\.text), ["what's the ask"])
         XCTAssertEqual(out[ana.id.rawValue]?.map(\.text), ["long story short"])
         XCTAssertEqual(out.count, 2)
@@ -277,10 +319,11 @@ final class SignaturePhrasesTests: XCTestCase {
         // Lee Park is a saved person, and "park" is a word too: with a capital it is the name.
         var records = meetings(4, sam: twice("Let's park that"))
         records[0].utterances.append(line("Ana Ruiz", "I asked Lee Park about it and Park said no."))
+        records.append(others(say: "We can park here."))
         XCTAssertEqual(texts(records), ["let's park that"])
         // "Will" is no name word at all: everybody says it.
         let will = CoachPeople(people: [avery, sam, ana, person("Will Hunter")])
-        let out = SignaturePhrases.compute(records: meetings(4, sam: twice("Will do boss")), saved: will, owner: owner, names: [], now: now)
+        let out = all(meetings(4, sam: twice("Will do boss")), people: will)
         XCTAssertEqual(out[samID]?.map(\.text), ["will do boss"])
     }
 
@@ -325,17 +368,74 @@ final class SignaturePhrasesTests: XCTestCase {
 
     // MARK: Order and size
 
-    func testAtMostSixByTheRatioThenTheCount() {
+    func testAtMostSixByTheRatioThenTheCountThenTheText() {
         let words = ["honestly", "basically", "fundamentally", "realistically", "candidly", "frankly", "obviously", "absolutely"]
         var records = meetings(4, sam: words.flatMap { [$0, $0] } + ["frankly", "frankly"])
-        // Ana says "absolutely" in other meetings: its ratio is the lowest. Nobody says the others: the count decides.
-        records += (0..<3).map { call("x\($0)", [("Avery Webb", Self.neutral), ("Ana Ruiz", "Absolutely. Absolutely.")]) }
+        // Ana says "absolutely" back 2 times: its ratio is under the cap. The others are at the cap: the count decides.
+        records[0].utterances += [line("Ana Ruiz", "Absolutely."), line("Ana Ruiz", "Absolutely.")]
         let found = phrases(records)
-        XCTAssertEqual(found.count, 6)
-        XCTAssertEqual(found.first?.text, "frankly", "The same floor of one use: the larger count first")
-        XCTAssertEqual(found.map(\.text).dropFirst(), ["basically", "candidly", "fundamentally", "honestly", "obviously"])
-        XCTAssertFalse(found.map(\.text).contains("absolutely"))
+        XCTAssertEqual(found.map(\.text), ["frankly", "basically", "candidly", "fundamentally", "honestly", "obviously"])
         XCTAssertEqual(found.map(\.count), [16, 8, 8, 8, 8, 8])
+        XCTAssertEqual(found.map(\.ratio), Array(repeating: SignaturePhrases.ratioCap, count: 6))
+    }
+
+    func testTheOrderIsByTheRatioAgainstTheOthersOfTheSameMeetings() {
+        var records = meetings(4, sam: twice("walk me through", "does that track", "fair enough"))
+        // Sam: 8 uses of each in 136 words. In Sam's meetings Ana says one back 2 times and one 3 times: 228 words.
+        records[0].utterances += [line("Ana Ruiz", "Does that track?"), line("Ana Ruiz", "Does that track?")]
+        records[1].utterances += [line("Ana Ruiz", "Fair enough."), line("Ana Ruiz", "Fair enough."), line("Ana Ruiz", "Fair enough.")]
+        // In other meetings Ana says the first one often: it does not change the order.
+        records += (0..<6).map { call("x\($0)", [("Ana Ruiz", "Walk me through.")]) }
+        let found = phrases(records)
+        XCTAssertEqual(found.map(\.text), ["walk me through", "does that track", "fair enough"])
+        XCTAssertEqual(found[0].ratio, SignaturePhrases.ratioCap)
+        XCTAssertEqual(found[1].ratio, (8.0 / 136) / (2.0 / 228), accuracy: 0.001)
+        XCTAssertEqual(found[2].ratio, (8.0 / 136) / (3.0 / 228), accuracy: 0.001)
+    }
+
+    func testPastTheCapTheCountDecidesSoARarePhraseIsNotAboveAHabit() {
+        // "Honestly" 24 times, and Ana says it back 3 times. "Walk me through" 8 times, and nobody else says it.
+        var records = meetings(4, sam: Array(repeating: "honestly", count: 6) + twice("walk me through"))
+        for i in 0..<3 { records[i].utterances.append(line("Ana Ruiz", "Honestly.")) }
+        let found = phrases(records)
+        XCTAssertEqual(found.map(\.text), ["honestly", "walk me through"])
+        XCTAssertEqual(found.map(\.count), [24, 8])
+        XCTAssertEqual(found.map(\.ratio), [SignaturePhrases.ratioCap, SignaturePhrases.ratioCap])
+    }
+
+    // MARK: Ordinary words
+
+    func testAPhraseWithAWordThatFewPeopleSayIsAJobWord() {
+        let sam = meetings(4, sam: twice("die change", "at the end of the day", "walk me through"))
+        // Three other people say "change", "end", and "walk". Nobody says "die".
+        let ordinary = others(say: "We can change it. That is the end. I walk through it.")
+        XCTAssertEqual(texts(sam + [ordinary], known: false).sorted(), ["end of the day", "walk me through"])
+        XCTAssertEqual(texts(sam, known: false), [], "No word that others say: nothing is known to be ordinary")
+        // "die" from two other people is still a word of a few people. From three it is a word of the meetings.
+        let two = others(say: "The die is cast.", ["Avery Webb", "Ana Ruiz"])
+        XCTAssertEqual(texts(sam + [ordinary, two], known: false).sorted(), ["end of the day", "walk me through"])
+        let three = others(say: "The die is cast.")
+        XCTAssertEqual(texts(sam + [ordinary, three], known: false).sorted(), ["die change", "end of the day", "walk me through"])
+        // Only the meetings that are counted say which words are ordinary.
+        let old = others(say: "The die is cast.", daysAgo: 400)
+        XCTAssertEqual(texts(sam + [ordinary, old], known: false).sorted(), ["end of the day", "walk me through"])
+    }
+
+    func testVoicesWithNoNameAreOneOtherSpeaker() {
+        let sam = meetings(4, sam: twice("die change")) + [others(say: "We can change it.")]
+        // The owner, and a voice with no name in two meetings: two other speakers, as far as the records say.
+        let unnamed = [call("u1", [("Avery Webb", "The die is cast."), ("Speaker C", "The die is cast.")]), call("u2", [("Speaker C", "The die is cast.")])]
+        XCTAssertEqual(texts(sam + unnamed, known: false), [])
+        XCTAssertEqual(texts(sam + unnamed + [call("u3", [("Ana Ruiz", "The die is cast.")])], known: false), ["die change"])
+    }
+
+    func testACoinedWordThatThePersonAloneSaysIsLeftOut() {
+        // The cost of the rule: a word of Sam's own making is no ordinary word, so Sam's own saying with it is lost.
+        let sam = meetings(4, sam: twice("net-net", "that is skookum", "honestly"))
+        XCTAssertEqual(texts(sam + [others(say: "Honestly.")], known: false), ["honestly"])
+        XCTAssertEqual(texts(sam + [others(say: "Honestly, skookum.")], known: false).sorted(), ["honestly", "that is skookum"])
+        // "net-net" is also a word said two times in a row, so it stays out when others say "net".
+        XCTAssertEqual(texts(sam + [others(say: "Honestly, net.")], known: false), ["honestly"])
     }
 
     func testTheWeightByRank() {
@@ -350,7 +450,7 @@ final class SignaturePhrasesTests: XCTestCase {
                     "I can send the report after lunch if that helps", "There is still a gap in the forecast for the spring",
                     "The customer wants the samples before the trade show", "That order shipped late because the dock was full",
                     "Let me share my screen so we can look at it", "The new hire starts in two weeks and needs a laptop",
-                    "We should move the review to the afternoon", "I do not have the numbers in front of me right now",
+                    "We should move the review to the afternoon", "I can park the truck behind the dock for now",
                     "The supplier raised the price again this month", "Nobody has looked at the returns since the summer"]
         let fillers = "You know, I mean, it is kind of a lot, so yeah."
         var seed: UInt64 = 7

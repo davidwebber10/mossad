@@ -6,7 +6,8 @@ public struct SignaturePhrase: Equatable, Sendable, Identifiable {
     public var text: String
     public var count: Int
     public var meetings: Int
-    /// The person's uses for each 1,000 words against the rate of all other speakers together.
+    /// The person's rate (uses by words spoken) against the rate of the other speakers of the same meetings, at
+    /// most 10: the number that orders the phrases.
     public var ratio: Double
 
     public var id: String { text }
@@ -26,18 +27,22 @@ public enum SignaturePhrases {
     static let minimumUses = 6
     static let minimumMeetings = 3
     static let minimumRatio = 4.0
+    /// Past this the ratio no longer orders: a phrase that nobody says back is not above a habit that is said more.
+    static let ratioCap = 10.0
     static let minimumTalk: TimeInterval = 20 * 60
     static let window: TimeInterval = 365 * 86_400
     static let shown = 6
     /// Two phrases are one saying when the one with fewer uses has at least this share of the other's.
     static let sameShare = 0.8
+    /// A word of a habit is a word that at least this many other speakers say.
+    static let ordinarySpeakers = 3
 
     /// The size of a phrase by its rank among the person's phrases: the first is 1, the next two 2, the rest 3.
     public static func weight(rank: Int) -> Int { rank <= 0 ? 1 : rank < 3 ? 2 : 3 }
 
-    /// By person id (the canonical id of now), at most 6 for a person, by the ratio and then the count. `names` are
-    /// words to leave out (people's and companies' names); every topic tag of the records is left out too. The
-    /// owner and a person with "Keep a read" off have none: their lines count with the other speakers'.
+    /// By person id (the canonical id of now), at most 6 for a person, by the ratio, then the count, then the text.
+    /// `names` are words to leave out (people's and companies' names); every topic tag of the records is left out
+    /// too. The owner and a person with "Keep a read" off have none: their lines count with the other speakers'.
     public static func compute(records: [CallRecord], saved: CoachPeople, owner: String, names: Set<String>, now: Date)
         -> [String: [SignaturePhrase]] {
         let since = now.addingTimeInterval(-window)
@@ -47,18 +52,34 @@ public enum SignaturePhrases {
 
         var text = SignatureText(names: nameWords(people: others.map(\.name) + [owner], names: names))
         var people: [String] = [], place: [String: Int] = [:]
+        // Each speaker of all meetings once: the owner, each saved person, each other name, and every voice with no name as one.
+        var voices: [String: Int] = [:], ownVoice: [Int] = []
+        func voice(_ key: String) -> Int {
+            if let known = voices[key] { return known }
+            // 0 is the owner, and 1 is every voice with no name.
+            let new = voices.count + 2
+            voices[key] = new
+            return new
+        }
         var words: [Int] = [], talk: [TimeInterval] = []
         /// The words of the other speakers in the meetings where the person spoke.
         var nearWords: [Int] = []
         var allWords = 0
         for (index, r) in used.enumerated() {
             let mine = PersonaExtractor.ownerKeys(r, owner: owner)
-            var whose: [String: Int] = [:]
-            let speakers = r.utterances.map { u -> Int in
-                let key = u.speakerKey
-                if let known = whose[key] { return known }
+            var whose: [String: (person: Int, voice: Int)] = [:]
+            for key in Set(r.utterances.map(\.speakerKey)) {
+                if mine.contains(key) {
+                    whose[key] = (-1, 0)
+                    continue
+                }
+                guard let id = person(of: key, in: r, saved: saved) else {
+                    let name = (r.speakerNames[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    whose[key] = (-1, name.isEmpty || name.hasPrefix("speaker ") ? 1 : voice("name:\(name)"))
+                    continue
+                }
                 var at = -1
-                if !mine.contains(key), let id = person(of: key, in: r, saved: saved), read.contains(id) {
+                if read.contains(id) {
                     at = place[id] ?? people.count
                     if at == people.count {
                         place[id] = at
@@ -66,12 +87,13 @@ public enum SignaturePhrases {
                         words.append(0)
                         talk.append(0)
                         nearWords.append(0)
+                        ownVoice.append(voice("person:\(id)"))
                     }
                 }
-                whose[key] = at
-                return at
+                whose[key] = (at, voice("person:\(id)"))
             }
-            let spoken = text.add(r.utterances.map(\.text), people: speakers, record: index)
+            let speakers = r.utterances.map { whose[$0.speakerKey]?.person ?? -1 }
+            let spoken = text.add(r.utterances.map(\.text), people: speakers, voices: r.utterances.map { whose[$0.speakerKey]?.voice ?? 1 }, record: index)
             var here: [Int: Int] = [:]
             for (i, u) in r.utterances.enumerated() where speakers[i] >= 0 {
                 here[speakers[i], default: 0] += spoken[i]
@@ -90,6 +112,7 @@ public enum SignaturePhrases {
         let said = SignatureCount.tallies(of: text, counted: counted, maxWords: maxWords, uses: minimumUses, meetings: minimumMeetings)
         let totals = SignatureCount.totals(of: text, grams: Set(said.flatMap(\.keys)), maxWords: maxWords)
         let near = SignatureCount.near(of: text, said: said, maxWords: maxWords)
+        let sayers = SignatureCount.Speakers(of: text)
         // A topic of an older meeting is still a topic.
         let topics = Topics(tags: records.flatMap(\.tags))
 
@@ -103,12 +126,19 @@ public enum SignaturePhrases {
                 let theirs = Double(max((totals[gram] ?? tally.count) - tally.count, 1))
                 let ratio = (Double(tally.count) / spoke) / (theirs / rest)
                 guard ratio >= minimumRatio else { continue }
-                // What the people of the same meetings say back is the meeting's topic, not the person's habit.
-                if let echo = near[p][gram], echo > 0, nearWords[p] > 0 {
-                    guard (Double(tally.count) / spoke) / (Double(echo) / Double(nearWords[p])) >= minimumRatio else { continue }
+                // Against the people of the same meetings: what they say back is the meeting's topic, not the person's
+                // habit. This ratio orders. With nobody else in the person's meetings, the ratio against all others does.
+                let echo = near[p][gram] ?? 0
+                let same = nearWords[p] > 0 ? (Double(tally.count) / spoke) / (Double(max(echo, 1)) / Double(nearWords[p])) : ratio
+                if echo > 0, same < minimumRatio { continue }
+                let ids = gram.ids
+                let parts = ids.map { text.words[Int($0)] }
+                // A habit is made of ordinary words. A word that only a few people ever say is a word of the job.
+                let rare = zip(ids, parts).contains { id, word in
+                    !SignatureWords.common.contains(word) && sayers.others(saying: id, besides: ownVoice[p]) < ordinarySpeakers
                 }
-                let parts = gram.ids.map { text.words[Int($0)] }
-                found.append(Found(gram: gram, words: parts, count: tally.count, meetings: tally.meetings, ratio: ratio, topic: topics.holdsTag(parts)))
+                found.append(Found(gram: gram, words: parts, count: tally.count, meetings: tally.meetings, ratio: min(same, ratioCap),
+                                   leftOut: rare || topics.holdsTag(parts)))
             }
             let phrases = sayings(found, topics: topics.words).sorted { a, b in
                 if a.ratio != b.ratio { return a.ratio > b.ratio }
@@ -173,8 +203,8 @@ public enum SignaturePhrases {
         var count: Int
         var meetings: Int
         var ratio: Double
-        /// It holds a topic tag, or it is said mostly inside a phrase that does.
-        var topic: Bool
+        /// It holds a topic tag or a word of the job, or it is said mostly inside a phrase that does.
+        var leftOut: Bool
     }
 
     /// A saying shows once. Phrases are one saying when one is inside the other, or when they are the same length
@@ -194,7 +224,7 @@ public enum SignaturePhrases {
             }
         }
         // The longest first, so a piece of a piece of a topic phrase goes too ("for the kiln schedule").
-        for i in found.indices where found[i].topic { inside(found[i]) { found[$0].topic = true } }
+        for i in found.indices where found[i].leftOut { inside(found[i]) { found[$0].leftOut = true } }
         var group = Array(found.indices)
         func root(_ i: Int) -> Int {
             var i = i
@@ -218,7 +248,7 @@ public enum SignaturePhrases {
             (SignatureWords.common.contains(f.words[0]) ? 0 : 1) + (SignatureWords.common.contains(f.words[f.words.count - 1]) ? 0 : 1)
         }
         var best: [Int: Found] = [:]
-        for (i, f) in found.enumerated() where !f.topic && SignatureWords.isSaying(f.words, topics: topics) {
+        for (i, f) in found.enumerated() where !f.leftOut && SignatureWords.isSaying(f.words, topics: topics) {
             let key = root(i)
             guard let b = best[key] else { best[key] = f; continue }
             let better: Bool

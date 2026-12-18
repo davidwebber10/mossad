@@ -118,4 +118,32 @@ enum SignatureCount {
         }
         return out
     }
+
+    /// Who says each word: up to 4 speakers for a word, which is enough to know that 3 others say it.
+    struct Speakers {
+        private var slots: [Int]
+        private static let kept = 4
+
+        init(of text: SignatureText) {
+            slots = [Int](repeating: -1, count: text.words.count * Self.kept)
+            for line in text.lines {
+                for i in line.from..<line.to where text.tokens[i] != 0 {
+                    let base = Int(text.tokens[i]) * Self.kept
+                    for slot in base..<(base + Self.kept) {
+                        if slots[slot] == line.voice { break }
+                        if slots[slot] < 0 {
+                            slots[slot] = line.voice
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        /// How many speakers besides `voice` say the word, up to 3.
+        func others(saying word: UInt32, besides voice: Int) -> Int {
+            let base = Int(word) * Self.kept
+            return min(3, slots[base..<(base + Self.kept)].filter { $0 >= 0 && $0 != voice }.count)
+        }
+    }
 }
