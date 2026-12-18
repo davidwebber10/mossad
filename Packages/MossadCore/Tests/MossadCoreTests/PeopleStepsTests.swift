@@ -267,7 +267,7 @@ final class PeopleStepsTests: XCTestCase {
 
     // MARK: The row of Settings > Coach
 
-    func testTheRowSaysHowManyPeopleWhatItCostsAndOffersTheYesOnlyWithAKnownPrice() {
+    func testTheRowSaysHowManyPeopleWhatItCostsAndOffersTheYes() {
         typealias Wait = PersonReadBacklog.Wait
         let yes = Wait.needsYes(people: 4, dollars: 3.2, model: "m1")
         XCTAssertEqual(yes.title, "Reads for 4 people")
@@ -282,7 +282,7 @@ final class PeopleStepsTests: XCTestCase {
         let unknown = Wait.unknownPrice(people: 3, model: "m9")
         XCTAssertEqual(unknown.title, "Reads for 3 people")
         XCTAssertEqual(unknown.detail, "The price of m9 is not known.")
-        XCTAssertNil(unknown.button(yesGives: 0.25), "no yes to a price that is not known")
+        XCTAssertEqual(unknown.button(yesGives: nil), "Write them", "a yes with no dollars: it is for the row's count of people")
         let cap = Wait.capReached(people: 2, spent: 4, cap: 4)
         XCTAssertEqual(cap.detail, "$4.00 of the $4.00 you agreed to is spent.")
         XCTAssertEqual(cap.button(yesGives: 1.5), "Write them, up to $1.50 more")

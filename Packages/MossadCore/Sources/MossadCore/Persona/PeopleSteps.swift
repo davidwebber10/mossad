@@ -209,7 +209,7 @@ extension PersonReadSection {
 extension PersonReadBacklog.Wait {
     private var people: Int {
         switch self {
-        case .needsYes(let n, _, _), .free(let n, _), .unknownPrice(let n, _), .capReached(let n, _, _): n
+        case .needsYes(let n, _, _), .free(let n, _), .unknownPrice(let n, _), .capReached(let n, _, _), .retry(let n): n
         }
     }
 
@@ -222,15 +222,17 @@ extension PersonReadBacklog.Wait {
         case .free(_, let model): "No cost with \(model)."
         case .unknownPrice(_, let model): "The price of \(model) is not known."
         case .capReached(_, let spent, let cap): String(format: "$%.2f of the $%.2f you agreed to is spent.", spent, cap)
+        case .retry: "A request failed. The coach tries again within a day."
         }
     }
 
-    /// The button of the owner's yes. Nil: no yes is offered, as for a price that is not known.
+    /// The button of the owner's yes. A price that is not known names no dollars: the yes is for the row's count
+    /// of people. Nil: no yes is offered, as for people whose request failed, who are tried again without one.
     public func button(yesGives: Double?) -> String? {
         let write = people == 1 ? "Write it" : "Write them"
         switch self {
-        case .free: return write
-        case .unknownPrice: return nil
+        case .free, .unknownPrice: return write
+        case .retry: return nil
         case .needsYes: return yesGives.map { String(format: "%@, up to $%.2f", write, $0) }
         case .capReached: return yesGives.map { String(format: "%@, up to $%.2f more", write, $0) }
         }

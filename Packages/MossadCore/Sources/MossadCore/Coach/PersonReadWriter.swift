@@ -90,7 +90,9 @@ public struct PersonReadWriter: Sendable {
         return pack
     }
 
-    public func read(_ evidence: PersonReadEvidence, now: Date) async throws -> PersonReadResult {
+    /// `secondTry`: asked before the one more request after a reply that was cut off, which the provider billed in
+    /// full. False ends the read with that reply's error: the caller's cap has no room for another request.
+    public func read(_ evidence: PersonReadEvidence, now: Date, secondTry: (@Sendable () async -> Bool)? = nil) async throws -> PersonReadResult {
         var budget = PersonReadEvidence.packCharacters, requests = 0, smaller = 0, shorter = false
         while true {
             let pack = try await pack(evidence, budget: budget)
@@ -111,6 +113,7 @@ public struct PersonReadWriter: Sendable {
                 budget = pack.characters / 2
             } catch where Self.isCutOff(error) && !shorter {
                 // One more try, told to be shorter. A second cut-off is the person's failure.
+                if let secondTry, !(await secondTry()) { throw error }
                 shorter = true
             }
         }
