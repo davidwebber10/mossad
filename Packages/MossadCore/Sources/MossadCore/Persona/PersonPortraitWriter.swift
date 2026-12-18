@@ -122,6 +122,12 @@ public struct PersonPortraitWriter: Sendable {
         """
     }
 
+    /// A sentence that ends with two periods was typed wrong: one stays. Three are the writer's own.
+    static func tidy(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasSuffix("..") && !t.hasSuffix("...") ? String(t.dropLast()) : t
+    }
+
     static var schema: [String: Any] {
         let places = PersonaPortrait.Place.allCases.map(\.rawValue) + [unknown]
         return Schema.object([
@@ -243,8 +249,8 @@ public struct PersonPortraitWriter: Sendable {
         // The owner's own name stays, and the reply's name is not read.
         let fixed = PersonaArchetypeWriter.fixedName(current)
         let title = reply.name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let line = PersonaWriter.named(reply.line, first: first), superpower = PersonaWriter.named(reply.superpower, first: first)
-        let kryptonite = PersonaWriter.named(reply.kryptonite, first: first)
+        let line = Self.tidy(PersonaWriter.named(reply.line, first: first)), superpower = Self.tidy(PersonaWriter.named(reply.superpower, first: first))
+        let kryptonite = Self.tidy(PersonaWriter.named(reply.kryptonite, first: first))
         var found = problems(in: (fixed == nil ? [title] : []) + [line, superpower, kryptonite], input: input)
         if fixed == nil, (current?.refusedNames ?? []).contains(where: { $0.caseInsensitiveCompare(title) == .orderedSame }) {
             found.append(Problem(kind: "refusedName", reason: "a name that the Owner refused"))

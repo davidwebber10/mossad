@@ -176,6 +176,15 @@ final class PersonPortraitWriterTests: XCTestCase {
 
     // MARK: The answer
 
+    func testASentenceThatEndsWithTwoPeriodsEndsWithOne() async throws {
+        let model = PortraitStubModel([with(["kryptonite": "A claim with no source loses P1. Bring the source..", "line": "P1 asks for the baseline.."])])
+        let (made, _) = try await PersonPortraitWriter(llm: model).write(samInput(), current: nil, sameRead: false, now: now)
+        let a = try XCTUnwrap(made.archetype)
+        XCTAssertEqual(a.kryptonite, "A claim with no source loses Sam. Bring the source.")
+        XCTAssertEqual(a.line, "Sam asks for the baseline.")
+        XCTAssertEqual(PersonPortraitWriter.tidy("She waits..."), "She waits...", "three periods are the writer's own")
+    }
+
     func testAGoodAnswerGivesTheArchetypeTheChipsAndTheDialsWithTheirMoments() async throws {
         let model = PortraitStubModel([Self.good])
         let input = samInput()
