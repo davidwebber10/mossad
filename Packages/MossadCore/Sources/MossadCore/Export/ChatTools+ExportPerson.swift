@@ -279,7 +279,7 @@ extension ChatTools {
         let byMeeting = Array(stats.meetings.filter { $0.talk > 0 }.prefix(8))
         if let longest = byMeeting.map(\.talk).max() {
             blocks += [.subsection("Talk time by meeting"),
-                       .bars(byMeeting.map { ExportBar("\(Self.personShort($0.title)), \(shortDay($0.start))", value: Self.personLength($0.talk), fraction: $0.talk / longest) })]
+                       .bars(byMeeting.map { ExportBar(personBarLabel($0.title, $0.start), value: Self.personLength($0.talk), fraction: $0.talk / longest) })]
         }
         let total = r.value.values.reduce(0, +)
         if total > 0 {
@@ -361,6 +361,12 @@ extension ChatTools {
     }
 
     private static func personMinutes(_ seconds: TimeInterval) -> ExportCell { .number((seconds / 60).rounded(), decimals: 0) }
+
+    /// "Budget check-in, Jan 12, 2027" beside a bar. The day holds no place to break, so a label of two lines never
+    /// ends with a year alone.
+    private func personBarLabel(_ title: String, _ start: Date) -> String {
+        "\(Self.personShort(title)), \(shortDay(start).replacingOccurrences(of: " ", with: "\u{A0}"))"
+    }
 
     /// A title for a bar's label, which has room for about two lines with its day: cut at a word.
     private static func personShort(_ title: String, limit: Int = 32) -> String {

@@ -470,7 +470,9 @@ final class ExportPersonTests: XCTestCase {
             if case .bars(let b) = block { return b.map(\.label) }
             return []
         }
-        let day = tools().shortDay(now.addingTimeInterval(-86_400))
+        // The day never breaks over two lines: a year alone on a line reads as a mistake.
+        let day = tools().shortDay(now.addingTimeInterval(-86_400)).replacingOccurrences(of: " ", with: "\u{A0}")
+        XCTAssertFalse(day.contains(" "))
         XCTAssertEqual(bars.first, "Quarter close with the platform…, \(day)", "cut at a word, with the day that tells two meetings apart")
         XCTAssertTrue(bars.contains { $0.hasPrefix("Sam / Avery, ") }, "a short title is whole")
         guard case .table(let meetings)? = group("Meetings", in: d).first else { return XCTFail("no meetings") }
@@ -601,27 +603,26 @@ final class ExportPersonTests: XCTestCase {
         return out + records().filter { $0.id == "inv" }
     }
 
-    /// The Pulse of the sample: its weeks, a month's name under the first week of each month, and facts that agree
-    /// with the meetings.
-    private func samplePulse() -> ExportWeeks {
+    /// A Pulse for a sample: a month's name under the first week of each month, and the month of the first meeting.
+    private func samplePulse(_ counts: [Int], state: String? = nil, facts: [ExportFact] = []) -> ExportWeeks {
         let month = Date.FormatStyle().month(.abbreviated)
+        func day(_ week: Int, _ back: Int) -> Date { now.addingTimeInterval(-Double((counts.count - 1 - week) * 7 + back) * 86_400) }
         var labels: [ExportWeeks.Label] = []
         var before = ""
-        for week in Self.sampleWeeks.indices {
-            let name = now.addingTimeInterval(-Double((Self.sampleWeeks.count - 1 - week) * 7 + 6) * 86_400).formatted(month)
+        for week in counts.indices {
+            let name = day(week, 6).formatted(month)
             if name != before { labels.append(ExportWeeks.Label(index: week, text: name)) }
             before = name
         }
-        let first = now.addingTimeInterval(-Double((Self.sampleWeeks.count - 1) * 7 + 1) * 86_400)
-        return ExportWeeks(counts: Self.sampleWeeks, labels: labels, state: "In rhythm · 11 weeks in a row", stateTone: .good,
-                           facts: [ExportFact("your usual rhythm", "Each week"), ExportFact("longest gap, twice", "2 weeks"),
-                                   ExportFact("first met", first.formatted(.dateTime.month(.abbreviated).year()))])
+        let first = day(counts.firstIndex { $0 > 0 } ?? 0, 1).formatted(.dateTime.month(.abbreviated).year())
+        return ExportWeeks(counts: counts, labels: labels, state: state, stateTone: .good, facts: facts + [ExportFact("first met", first)])
     }
 
     func testTheSampleOfAFullPerson() throws {
         try saveRichData()
         var extras = Self.fullExtras
-        extras.weeks = samplePulse()
+        extras.weeks = samplePulse(Self.sampleWeeks, state: "In rhythm · 11 weeks in a row",
+                                   facts: [ExportFact("your usual rhythm", "Each week"), ExportFact("longest gap, twice", "2 weeks")])
         let result = try XCTUnwrap(tools(records: sampleRecords()).exportPersonProfile("id-sam", extras: extras))
         let d = try document(result)
         XCTAssertEqual(sections(d).count, 14, "every part is filled")
@@ -641,7 +642,14 @@ final class ExportPersonTests: XCTestCase {
         XCTAssertGreaterThan(withRows.count, 1)
         for page in withRows { XCTAssertTrue(page.content.contains { $0.role == .tableHeader && $0.text == "PART" }) }
         for page in layout.pages.dropLast() { XCTAssertNotEqual(page.content.last?.role, .sectionLabel, "a label alone at a page's foot") }
+        // A4 is narrower and taller: the first page holds the same parts.
+        let a4 = PDFComposer.layout(d, page: .a4)
+        XCTAssertTrue(a4.pages[0].content.contains { $0.text == "first met" })
+        XCTAssertEqual(a4.pages[1].content.first?.text, "THE COACH’S READ")
         ExportSamples.write(result, "person-profile.pdf")
+        if let folder = ProcessInfo.processInfo.environment["MOSSAD_EXPORT_SAMPLES"], !folder.isEmpty {
+            try PDFComposer.data(d, page: .a4).write(to: URL(fileURLWithPath: folder).appendingPathComponent("person-profile-a4.pdf"))
+        }
     }
 
     func testTheSampleOfAThinPerson() throws {
@@ -649,6 +657,10 @@ final class ExportPersonTests: XCTestCase {
         let three = records(3).filter { $0.id != "inv" }.map { r -> CallRecord in
             var r = r
             r.calendarTitle = "Lee / Avery"
+            if let week = Int(r.id.dropFirst()) {
+                r.start = now.addingTimeInterval(-Double(week * 7 + 1) * 86_400)
+                r.end = r.start.addingTimeInterval(1800)
+            }
             r.speakerNames["them:A"] = "Lee Park"
             r.speakerPeople?["them:A"] = "id-lee"
             r.actionItems = []
@@ -656,8 +668,7 @@ final class ExportPersonTests: XCTestCase {
         }
         var counts = Array(repeating: 0, count: 26)
         for week in [23, 24, 25] { counts[week] = 1 }
-        let extras = PersonExportExtras(weeks: ExportWeeks(counts: counts, labels: Self.fullExtras.weeks?.labels ?? [],
-                                                           facts: [ExportFact("first met", "Jan 2027")]))
+        let extras = PersonExportExtras(weeks: samplePulse(counts))
         let result = try XCTUnwrap(tools(records: three, people: people + [lee]).exportPersonProfile("id-lee", extras: extras))
         let d = try document(result)
         XCTAssertNil(try hero(d).archetype)

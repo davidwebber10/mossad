@@ -234,6 +234,19 @@ final class PDFPersonBlocksTests: XCTestCase {
         XCTAssertGreaterThan(try first(shown, "3 weeks").x, try first(shown, "Each week").x + 100)
     }
 
+    func testOneMeetingInEachWeekIsNotARowOfFullBars() {
+        let weekly = PDFComposer.layout(document([.weeks(ExportWeeks(counts: Array(repeating: 1, count: 26)))]), page: .letter).pages[0]
+        let bars = rects(weekly).filter { $0.color == PDFStyle.weekBar }.map(\.rect)
+        XCTAssertEqual(bars.count, 26)
+        XCTAssertTrue(bars.allSatisfy { abs($0.height - PDFStyle.weeksPlot / 2) < 0.01 }, "one meeting is half of the height, so a week with two shows")
+        let two = PDFComposer.layout(document([.weeks(ExportWeeks(counts: [1, 2])), .text("After", .body)]), page: .letter).pages[0]
+        XCTAssertEqual(rects(two).filter { $0.color == PDFStyle.weekBar }.map(\.rect.height).max() ?? 0, PDFStyle.weeksPlot, accuracy: 0.01)
+        // The plot is as high as its highest bar: no empty band over low bars.
+        let one = PDFComposer.layout(document([.weeks(ExportWeeks(counts: [1, 1])), .text("After", .body)]), page: .letter).pages[0]
+        let after = { (page: PDFLayoutPage) in self.texts(page).first { $0.text == "After" }?.baseline ?? 0 }
+        XCTAssertEqual(after(two) - after(one), PDFStyle.weeksPlot / 2, accuracy: 0.01)
+    }
+
     func testTheToneOfTheStateIsItsColor() throws {
         for (tone, color) in [(ExportWeeks.Tone.good, PDFStyle.done), (.attention, PDFStyle.accent), (.plain, PDFStyle.secondary)] {
             let page = PDFComposer.layout(document([.weeks(ExportWeeks(counts: [1, 2], state: "Quiet for 6 weeks", stateTone: tone))]), page: .letter)

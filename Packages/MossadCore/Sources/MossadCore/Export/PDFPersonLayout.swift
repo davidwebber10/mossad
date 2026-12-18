@@ -128,8 +128,11 @@ extension PDFBlockLayout {
         let count = weeks.counts.count
         let between = min(PDFStyle.weeksBarGap, width / CGFloat(count * 3))
         let bar = min((width - between * CGFloat(count - 1)) / CGFloat(count), PDFStyle.weeksBarMax)
-        let most = max(weeks.counts.max() ?? 0, 1)
-        let foot = y + PDFStyle.weeksPlot
+        // The scale never ends under two meetings: a week with one is then half of the height, not all of it.
+        let highest = weeks.counts.max() ?? 0
+        let most = max(highest, 2)
+        // The plot is as high as its highest bar, so low bars leave no empty band over them.
+        let foot = y + max(PDFStyle.weeksPlot * CGFloat(highest) / CGFloat(most), PDFStyle.weeksEmpty * 2)
         func x(_ index: Int) -> CGFloat { left + CGFloat(index) * (bar + between) }
         for (i, meetings) in weeks.counts.enumerated() {
             // A week with no meeting keeps its place as a thin mark on the baseline.
