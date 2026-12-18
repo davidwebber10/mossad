@@ -77,6 +77,12 @@ public actor SmallTalkRunner {
         }
     }
 
+    /// The records as the coach reads them: the owner's lines under the owner's name of now.
+    static func records(paths: Paths, owner: String) -> [CallRecord] {
+        let identity = OwnerIdentity.read(name: owner, paths: paths)
+        return ProcessingQueue(paths: paths).allRecords().map(identity.withCurrentName)
+    }
+
     /// The group of a call, nil for one that is never read: it started more than 90 days before the step's first run.
     static func group(_ r: CallRecord, since: Date, now: Date) -> Group? {
         guard r.start >= since.addingTimeInterval(-olderDays * 86_400) else { return nil }
@@ -98,7 +104,7 @@ public actor SmallTalkRunner {
     /// the dollars. The dollars are nil when the model's price is not known. The step itself stops at `olderCap`.
     public static func estimate(paths: Paths, owner: String, now: Date = Date(), price: Price, calendar: Calendar = .current)
         -> (calls: Int, requests: Int, dollars: Double?) {
-        let records = PersonaRunner.records(paths: paths, owner: owner)
+        let records = Self.records(paths: paths, owner: owner)
         let saved = CoachPeople.read(paths: paths)
         let ledger = SmallTalkLedger.load(from: SmallTalkStore(paths: paths).directory)
         let older = due(records, ledger: ledger, since: ledger.since ?? now, saved: saved, owner: owner, now: now).filter { $0.group == .older }
@@ -125,7 +131,7 @@ public actor SmallTalkRunner {
             ledger.since = since
             ledger.save(to: store.directory)
         }
-        let records = PersonaRunner.records(paths: paths, owner: owner)
+        let records = Self.records(paths: paths, owner: owner)
         let due = Self.due(records, ledger: ledger, since: since, saved: CoachPeople.read(paths: paths), owner: owner, now: now())
         report.due = due.count
         var closed: [Group: String] = [:]
@@ -134,6 +140,7 @@ public actor SmallTalkRunner {
             if closed[group] != nil { continue }
             guard await enabled() else { report.stopped = "off"; break }
             if await isLive() { report.stopped = "a call is being recorded"; break }
+            guard isHere(r.id) else { continue }
             // The people may change during a long run: read them for each call.
             let saved = CoachPeople.read(paths: paths)
             let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled)
@@ -155,8 +162,8 @@ public actor SmallTalkRunner {
                     break
                 }
             }
-            // The usage log has the real clock, whatever clock the step was given.
-            let began = PersonaBudget.second(Date())
+            // The usage log has the real clock, whatever clock the step was given, and keeps whole seconds.
+            let began = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
             do {
                 let result = try await extractor.extract(r, speakers: speakers, owner: owner, saved: saved, calendar: calendar)
                 if result.sent {
@@ -165,6 +172,9 @@ public actor SmallTalkRunner {
                     charge(max(logged?(r.id, began) ?? 0, price.cost(result.inputTokens, result.outputTokens)), group, &ledger)
                     ledger.save(to: store.directory)
                 }
+                // The owner deleted the meeting or marked it for another profile while the request was out: its
+                // removal may have run already, so nothing of it is saved now.
+                guard isHere(r.id) else { continue }
                 // The call's facts, read again, replace its facts of before for every person: a voice named as
                 // someone else takes its facts from the first person.
                 let left = try store.replace(callID: r.id, with: result.facts)
@@ -173,7 +183,7 @@ public actor SmallTalkRunner {
                 report.calls += 1
                 report.facts += result.facts.filter { !left.contains($0.person) }.count
                 proposed += result.proposed
-            } catch let e as SummaryError where e.isReply {
+            } catch let e as SummaryError where Self.isReply(e) {
                 // The model answered, but not in the shape asked: asking again gives the same, so the call is left out.
                 report.requests += 1
                 charge(max(logged?(r.id, began) ?? 0, price.cost(input, 0)), group, &ledger)
@@ -205,6 +215,12 @@ public actor SmallTalkRunner {
         return report
     }
 
+    /// The meeting is still this profile's, as the disk says now: a run can be long.
+    private func isHere(_ id: String) -> Bool {
+        guard !DeleteLedger.ids(paths).contains(id), let r = try? CallRecord.load(from: paths.callDirectory(id)) else { return false }
+        return r.status == .written && r.moveTo == nil
+    }
+
     /// A new call has no cap, so its spend is not kept.
     private func charge(_ dollars: Double, _ group: Group, _ ledger: inout SmallTalkLedger) {
         guard dollars > 0 else { return }
@@ -222,6 +238,14 @@ public actor SmallTalkRunner {
         _ = try? store.replace(callID: r.id, with: [])
         ledger.markRead(r, saved: saved, owner: owner)
         ledger.save(to: store.directory)
+    }
+
+    /// A reply that came back in another shape: asking again gives the same.
+    static func isReply(_ e: SummaryError) -> Bool {
+        switch e {
+        case .malformed, .refused, .cutOff: true
+        default: false
+        }
     }
 
     /// The kind of an error for the log: its text can hold a path or the words of a reply.

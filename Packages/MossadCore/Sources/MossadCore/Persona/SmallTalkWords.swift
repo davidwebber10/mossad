@@ -34,7 +34,8 @@ public enum SmallTalkWords {
             "panic attack", "panic attacks", "ptsd", "trauma*", "disorder*", "bipolar", "ocd", "adhd", "autis*", "dyslex*", "mental*", "burnout",
             "burned out", "burnt out", "stress*", "insomnia", "sleep apnea", "health*", "checkup*", "check up", "scan", "scans", "mri", "x ray", "xray",
             "ultrasound", "diet", "dieting", "weight", "calorie*", "sober*", "sobriety", "alcohol*", "addict*", "drunk", "hangover*", "hungover",
-            "quit smoking", "patient", "patients", "inpatient", "outpatient", "bed rest", "sick leave",
+            "quit smoking", "patient", "patients", "inpatient", "outpatient", "bed rest", "sick leave", "replacement", "kidney*", "appendix",
+            "tonsil*", "chiropract*", "baby is due", "is due in", "is due on", "due any day",
         ],
         .religion: [
             "religio*", "church*", "mosque*", "synagogue*", "temple*", "chapel*", "cathedral*", "pray*", "god", "gods", "jesus", "christ",
@@ -67,7 +68,7 @@ public enum SmallTalkWords {
             "on a date", "blind date", "first date", "second date", "tinder", "grindr", "bumble", "hookup*", "one night stand", "boyfriend*",
             "girlfriend*", "lover*", "mistress", "crush", "flirt*", "pride parade", "pride month", "pride festival", "pride march", "pride event",
             "pride weekend", "gay pride", "at pride", "to pride", "came out as", "coming out as", "come out as", "comes out as", "intimate",
-            "romantic", "romance", "affair*",
+            "romantic", "romance", "affair*", "his husband", "her wife",
         ],
         .origin: [
             "nationality", "nationalities", "ethnic*", "racial*", "racis*", "mixed race", "biracial", "immigra*", "emigra*", "citizen*", "visa",
@@ -190,23 +191,46 @@ public enum SmallTalkWords {
     ]
     /// Named days whose capitals name no person.
     static let namedDays = ["New Year's Eve", "New Year's Day", "New Year's", "New Years", "New Year", "Labor Day", "Fourth of July", "Mother's Day",
-                            "Father's Day", "Valentine's Day", "Super Bowl", "World Cup", "Black Friday"]
-    /// A capitalised word after one of these is a place.
+                            "Father's Day", "Valentine's Day", "Super Bowl", "World Cup", "World Series", "Black Friday", "Olympics"]
+    /// A capitalised word after one of these is a place. Not "visits": the word after it can as well be a person.
     static let placeLeads: Set<String> = [
-        "in", "to", "from", "at", "near", "around", "through", "across", "of", "into", "on", "toward", "towards", "outside", "via",
-        "visit", "visits", "visited", "visiting", "tour", "tours", "toured", "touring", "explore", "explores", "explored", "exploring",
+        "in", "at", "near", "around", "through", "across", "into", "on", "toward", "towards", "outside", "via",
+        "tour", "tours", "toured", "touring", "explore", "explores", "explored", "exploring",
         "hike", "hikes", "hiked", "hiking", "climb", "climbs", "climbed", "climbing", "ski", "skis", "skied", "skiing",
     ]
-    /// After these, it is a person all the same: "engaged to", "a friend of".
-    static let personLeads: Set<String> = [
-        "married to", "engaged to", "talked to", "talks to", "talking to", "spoke to", "speaks to", "speaking to", "said to", "says to", "wrote to",
-        "writes to", "writing to", "sent to", "gave to", "goodbye to", "hello to", "hi to", "thanks to", "next to", "close to", "closer to",
-        "introduced to", "proposed to", "listened to", "listening to", "related to", "gift from", "present from", "visit from", "call from",
-        "calls from", "heard from", "hear from", "hears from", "letter from", "card from", "message from", "text from", "news from", "advice from",
-        "help from", "recipe from", "borrowed from", "learned from", "learns from", "inherited from", "tips from", "friend of", "friends of",
-        "son of", "daughter of", "photo of", "photos of", "picture of", "pictures of", "care of", "proud of", "fond of", "memory of", "memories of",
-        "honor of", "behalf of", "because of", "wedding of",
+    /// "to" and "from" lead to a place only after a word of travel in the words before them: "reads to" and "a puppy
+    /// from" lead to a person.
+    static let travelWords: Set<String> = [
+        "go", "goes", "going", "went", "gone", "fly", "flies", "flew", "flying", "flown", "travel", "travels", "traveled", "travelled", "traveling",
+        "travelling", "move", "moves", "moved", "moving", "drive", "drives", "drove", "driving", "trip", "trips", "visit", "back", "return",
+        "returns", "returned", "returning", "head", "heads", "headed", "heading", "off", "cruise", "cruises", "flight", "flights", "rode", "sail",
+        "sails", "sailed", "sailing", "ticket", "tickets", "home", "relocate", "relocates", "relocated", "relocating", "vacation", "getaway",
+        "hiked", "biked", "walked", "journey", "took", "take", "takes", "taking", "visiting", "came", "come", "comes", "coming",
     ]
+    /// With one of these before it, "to" or "from" leads to a person all the same: "gave the tickets back to".
+    static let handoverWords: Set<String> = [
+        "give", "gives", "gave", "giving", "given", "send", "sends", "sent", "sending", "hand", "hands", "handed", "lend", "lends", "lent", "read",
+        "reads", "reading", "say", "says", "said", "talk", "talks", "talked", "talking", "speak", "speaks", "spoke", "write", "writes", "wrote",
+        "sell", "sells", "sold", "pass", "passes", "passed", "introduce", "introduced", "married", "engaged", "close", "closer", "next", "thanks",
+        "gift", "present", "call", "calls", "heard", "hear", "letter", "card", "message", "text", "news", "advice", "help", "recipe", "borrowed",
+        "learned", "inherited",
+    ]
+    static let travelWindow = 4
+    /// "of" leads to a place only after a word of the map: "the coast of Maine".
+    static let mapWords: Set<String> = ["north", "south", "east", "west", "coast", "island", "islands", "city", "town", "state", "region", "part",
+                                        "parts", "tour", "mountains", "hills", "shore", "outskirts", "middle"]
+    /// The words of a country or a language that the check lets through before a food ("Italian food") or after a
+    /// word of study ("learning Spanish"). A fixed list: a first name can end like one ("Megan", "Julian").
+    static let cultures: Set<String> = [
+        "Italian", "French", "Spanish", "Mexican", "Chinese", "Japanese", "Korean", "Thai", "Indian", "Greek", "German", "Dutch", "Swiss", "Swedish",
+        "Danish", "Norwegian", "Finnish", "Irish", "Scottish", "English", "British", "Welsh", "American", "Canadian", "Brazilian", "Argentinian",
+        "Peruvian", "Chilean", "Colombian", "Cuban", "Caribbean", "Portuguese", "Turkish", "Lebanese", "Moroccan", "Egyptian", "Ethiopian",
+        "Vietnamese", "Indonesian", "Malaysian", "Filipino", "Australian", "Russian", "Polish", "Ukrainian", "Hungarian", "Czech", "Austrian",
+        "Belgian", "Icelandic", "Mediterranean", "European", "Asian", "African", "Hawaiian", "Cajun", "Tuscan", "Sicilian", "Bavarian",
+        "Scandinavian", "Nordic", "Persian", "Mandarin", "Cantonese", "Arabic", "Hindi", "Latin", "Hebrew", "Swahili", "Gaelic",
+    ]
+    /// A team, a band, or an event before one of these is no person: "a Packers fan".
+    static let eventNouns: Set<String> = ["fan", "fans", "game", "games", "concert", "concerts", "festival", "marathon", "tournament"]
     /// "Italian food" names a food, not a person.
     static let adjectiveNouns: Set<String> = [
         "food", "cooking", "cuisine", "restaurant", "restaurants", "lesson", "lessons", "class", "classes", "course", "wine", "wines", "cheese",
@@ -219,9 +243,9 @@ public enum SmallTalkWords {
                                              "practices", "practising", "practises", "teaches", "teaching"]
 
     /// Why a text names someone other than the person, or nil: a handle of the request, a name Mossad knows, or a
-    /// capitalised word that is not the person's own and not a place, a day, or an event by the words before it.
-    /// This is a guess that refuses in doubt ("plays Zelda" fails). It knowingly lets through a first name that
-    /// Mossad does not know after a word of travel ("visited Emma").
+    /// capitalised word that is not the person's own and not a place, a day, or an event by the words around it.
+    /// This is a guess that refuses in doubt ("plays Zelda" and "visits Japan" fail). It knowingly lets through a
+    /// first name that Mossad does not know after a word of place ("flies to Emma").
     static func thirdPerson(in text: String, person: String, names: Set<String>) -> String? {
         if matches(handles, text) { return "handle" }
         var plain = text.replacingOccurrences(of: "\u{2019}", with: "'")
@@ -250,14 +274,25 @@ public enum SmallTalkWords {
             let exempt = own.contains(word) || calendarWords.contains(word) || calendarWords.contains(singular) || acronym
             return Token(word: word, capital: capital, exempt: exempt, possessive: possessive)
         }
+        func leadsToAPlace(_ i: Int) -> Bool {
+            let lead = tokens[i].word.lowercased()
+            let before = tokens[max(0, i - travelWindow)..<i].map { $0.word.lowercased() }
+            switch lead {
+            case "to", "from": return before.contains(where: travelWords.contains) && !before.contains(where: handoverWords.contains)
+            case "of": return before.last.map(mapWords.contains) ?? false
+            default: return placeLeads.contains(lead)
+            }
+        }
         var place = [Bool](repeating: false, count: tokens.count)
         for (i, t) in tokens.enumerated() where t.capital && !t.exempt {
             if t.possessive { return "name" }
             let next = i + 1 < tokens.count ? tokens[i + 1].word.lowercased() : ""
             let before = i > 0 ? tokens[i - 1] : nil
             let lead = before?.word.lowercased() ?? ""
-            let isDemonym = matches("^" + demonym + "$", t.word)
-            if isDemonym, adjectiveNouns.contains(next) || languageLeads.contains(lead) { continue }
+            if cultures.contains(t.word), adjectiveNouns.contains(next) || languageLeads.contains(lead) { continue }
+            // "a Rolling Stones concert": the capitals up to the event's word.
+            let after = tokens[(i + 1)...].first { !$0.capital || $0.exempt || $0.possessive }
+            if let after, !after.capital, eventNouns.contains(after.word.lowercased()) { continue }
             guard let before else { return "name" }
             if before.capital {
                 // The same name goes on ("New York"), or the next of a list ("Rome, Florence").
@@ -268,8 +303,14 @@ public enum SmallTalkWords {
                 if i >= 2, place[i - 2] { place[i] = true; continue }
                 return "name"
             }
-            if lead == "the" { place[i] = true; continue }
-            if placeLeads.contains(lead), !personLeads.contains((i >= 2 ? tokens[i - 2].word.lowercased() + " " : "") + lead) { place[i] = true; continue }
+            if lead == "the" {
+                // "the Smiths" is a family; "in the Alps" is a place.
+                let alone = !(i + 1 < tokens.count && tokens[i + 1].capital && !tokens[i + 1].exempt)
+                if alone, t.word.hasSuffix("s"), !(i >= 2 && leadsToAPlace(i - 2)) { return "name" }
+                place[i] = true
+                continue
+            }
+            if leadsToAPlace(i - 1) { place[i] = true; continue }
             return "name"
         }
         return nil

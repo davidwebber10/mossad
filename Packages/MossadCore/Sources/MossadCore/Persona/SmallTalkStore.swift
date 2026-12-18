@@ -6,6 +6,9 @@ import Foundation
 public struct SmallTalkStore: Sendable {
     public let directory: URL
 
+    /// One change of the files at a time in this process: the step saves while the owner may delete a line.
+    private static let lock = NSRecursiveLock()
+
     public init(directory: URL) { self.directory = directory }
     public init(paths: Paths) { self.init(directory: paths.coach.appendingPathComponent("smalltalk")) }
 
@@ -13,11 +16,12 @@ public struct SmallTalkStore: Sendable {
         public var description: String { "A small talk file is from a later build; it is left as it is." }
     }
 
-    func url(_ person: String) -> URL {
-        // An id is a UUID; anything else is kept to letters, digits, and dashes so a file name cannot leave the folder.
-        let safe = String(person.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" }.map(Character.init))
-        return directory.appendingPathComponent("\(safe).json")
+    /// An id is a UUID; anything else is kept to letters, digits, and dashes so a file name cannot leave the folder.
+    private func safe(_ person: String) -> String {
+        String(person.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" }.map(Character.init))
     }
+
+    func url(_ person: String) -> URL { directory.appendingPathComponent("\(safe(person)).json") }
 
     /// The person's file, or nil when there is none. A file that does not decode is moved aside and throws.
     public func load(_ person: String) throws -> SmallTalkFile? {
@@ -69,6 +73,8 @@ public struct SmallTalkStore: Sendable {
     /// was left as it is.
     @discardableResult
     public func add(_ new: [SmallTalkFact]) throws -> Set<String> {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         let marks = marks()
         var left: Set<String> = []
         for (person, facts) in Dictionary(grouping: new, by: \.person).sorted(by: { $0.key < $1.key }) {
@@ -83,6 +89,8 @@ public struct SmallTalkStore: Sendable {
     /// in. Returns the people whose file was left as it is.
     @discardableResult
     public func replace(callID: String, with new: [SmallTalkFact]) throws -> Set<String> {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         let marks = marks()
         let byPerson = Dictionary(grouping: new.filter { $0.callID == callID }, by: \.person)
         var left: Set<String> = []
@@ -103,6 +111,8 @@ public struct SmallTalkStore: Sendable {
 
     /// Changes the one fact with this id, in the file that holds it. False when no file has it.
     private func change(factID: String, _ body: (inout SmallTalkFile, SmallTalkFact) -> Void) throws -> Bool {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         for person in people() {
             guard var file = try load(person), let fact = file.facts.first(where: { $0.id == factID }) else { continue }
             guard !file.isNewer else { throw NewerFile() }
@@ -134,6 +144,8 @@ public struct SmallTalkStore: Sendable {
     /// A meeting deleted or moved: its facts and its marks go from each file, and the ledger forgets it. It can run
     /// twice. A file that does not read or is from a later build is left.
     public func forget(callID: String) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         for person in people() {
             guard var file = try? load(person), !file.isNewer else { continue }
             let before = file
@@ -147,9 +159,17 @@ public struct SmallTalkStore: Sendable {
         if read || failed { ledger.save(to: directory) }
     }
 
-    /// The person was deleted, or the owner keeps no read on them: their file goes, with its marks.
+    /// The person was deleted, or the owner keeps no read on them: their file goes, with its marks and each copy of
+    /// it that was set aside.
     public func delete(person: String) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         try? FileManager.default.removeItem(at: url(person))
+        let aside = "\(safe(person)).unreadable-"
+        for file in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        where file.lastPathComponent.hasPrefix(aside) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     /// The ids with a file.

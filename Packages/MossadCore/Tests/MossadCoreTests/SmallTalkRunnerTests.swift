@@ -412,6 +412,40 @@ final class SmallTalkRunnerTests: XCTestCase {
         }
     }
 
+    func testAMeetingThatGoesDuringItsRequestKeepsNoFact() async throws {
+        await start()
+        try call("c1", day: first + 1)
+        try call("c2", day: first + 1.5)
+        let model = SmallTalkStubModel(facts: [trip])
+        let audio = paths.audio
+        // The owner deletes the newer meeting while its request is out; the other one gets a mark for another profile.
+        model.during = { id in
+            guard id == "c2" else { return }
+            try? FileManager.default.removeItem(at: audio.appendingPathComponent("c2"))
+            var other = try! CallRecord.load(from: audio.appendingPathComponent("c1"))
+            other.moveTo = "work"
+            try! other.save(to: audio.appendingPathComponent("c1"))
+        }
+        let report = await run(model, day: first + 2)
+        XCTAssertEqual(model.callIDs, ["c2"], "a meeting marked for another profile is not sent")
+        XCTAssertEqual([report.requests, report.calls, report.facts], [1, 0, 0])
+        XCTAssertTrue(store.people().isEmpty, "the removal ran before the reply: nothing may come after it")
+        XCTAssertFalse(ledger.wasRead("c2"))
+    }
+
+    func testAMovedMeetingTakesItsSmallTalk() async throws {
+        let r = try writtenCall(in: paths)
+        try store.add([SmallTalkFact(person: sam.id.rawValue, callID: r.id, date: r.start, pointer: PersonaPointer(callID: r.id, utterance: r.utterances[1]),
+                                     text: "Sam walks the zebra crossing each day.", kind: .hobby)])
+        let actions = CallForget.Actions(coach: { _ in }, stopShares: { _ in }, backup: { _ in true }, removeFolder: { _ in true })
+        for purpose in [CallForget.Purpose.move(gone: [], went: nil), .cut([])] {
+            let done = try await CallForget.run(.coach, callID: r.id, purpose: purpose, paths: paths, library: VoiceLibrary(directory: paths.voices),
+                                                ownerName: "Avery Webb", actions: actions, now: t0)
+            XCTAssertTrue(done)
+            XCTAssertTrue(store.people().isEmpty)
+        }
+    }
+
     func testAStopBeforeTheSmallTalkGoesOnAtTheNextRun() async throws {
         let r = try writtenCall(in: paths)
         try store.add([SmallTalkFact(person: sam.id.rawValue, callID: r.id, date: r.start, pointer: PersonaPointer(callID: r.id, utterance: r.utterances[1]),

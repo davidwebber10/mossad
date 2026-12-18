@@ -169,6 +169,57 @@ final class SmallTalkWordsTests: XCTestCase {
         refused("Sam is away in January.", ask: "Emma's wedding")
     }
 
+    func testANameThatOnlyLooksLikeAPlaceOrALanguageIsRefused() {
+        refused("Sam visited Emma in June.")
+        refused("Sam visits Japan in March.")
+        passes("Sam travels to Japan in March.")
+        refused("Sam takes Megan dancing on Fridays.")
+        refused("Sam watched Brian cooking all weekend.")
+        refused("Sam is teaching Julian music.")
+        passes("Sam takes Irish dancing lessons.")
+        passes("Sam is learning Mandarin.")
+    }
+
+    func testAPlaceNeedsAWordOfTravelBeforeToAndFrom() {
+        refused("Sam reads to Emma every night.")
+        refused("Sam gave the old bike to Emma.")
+        refused("Sam gave the tickets back to Emma.")
+        refused("Sam took a present to Emma.")
+        refused("Sam got a puppy from Emma.")
+        refused("Sam is the godparent of Emma.")
+        passes("Sam took the kids to Disney World.")
+        passes("Sam just got back from a cruise to Alaska.")
+        passes("Sam is back from Portugal.")
+        passes("Sam spent a week on the coast of Maine.")
+        passes("Sam moved from Texas to Ohio.")
+    }
+
+    func testAFamilyNameAfterTheIsRefusedAndAPlaceAfterItPasses() {
+        refused("Sam had dinner with the Smiths.")
+        refused("Sam had the Johnsons over on Saturday.")
+        passes("Sam skis in the Alps each winter.")
+        passes("Sam drove to the Hamptons for the weekend.")
+        passes("Sam saw the Rolling Stones in June.")
+    }
+
+    func testATeamOrABandBeforeItsEventPasses() {
+        passes("Sam is a big Packers fan.")
+        passes("Sam went to a Rolling Stones concert.")
+        passes("Sam has tickets to Wimbledon in July.", ask: "the Wimbledon tickets")
+        refused("Sam bought Megan tickets for the show.")
+        passes("Sam watched the Olympics all week.")
+        refused("Sam went to an Ana Ruiz concert.")
+        refused("Sam is a big fan of Emma.")
+    }
+
+    func testASpouseThatTellsAnOrientationAndADueDateAreRefused() {
+        refused("Sam and his husband went to Maine.", as: .sex)
+        refused("Sam and her wife bought a cabin.", as: .sex)
+        passes("Sam and the family went to Maine.")
+        refused("Sam's baby is due in March.", as: .health)
+        refused("Sam is getting a hip replacement.", as: .health)
+    }
+
     func testAPlaceADayAndAnEventPass() {
         passes("Sam goes to Italy in January, two weeks in Puglia.")
         passes("Sam's daughter graduates in June.")

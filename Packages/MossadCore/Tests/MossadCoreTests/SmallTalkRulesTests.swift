@@ -260,6 +260,20 @@ final class SmallTalkRulesTests: XCTestCase {
         XCTAssertEqual(store.people(), [])
     }
 
+    func testADeletedPersonLeavesNoFileAndNoCopySetAside() throws {
+        let store = SmallTalkStore(paths: paths)
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: store.directory.appendingPathComponent("p1.json"))
+        _ = store.facts(of: "p1")
+        try store.add([fact("Sam goes to Italy.", person: "p1"), fact("Ana bakes bread.", person: "p10", kind: .food)])
+        try Data("{".utf8).write(to: store.directory.appendingPathComponent("p10.json"))
+        _ = store.facts(of: "p10")
+        store.delete(person: "p1")
+        let names = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
+        XCTAssertFalse(names.contains { $0.hasPrefix("p1.") }, "\(names)")
+        XCTAssertTrue(names.contains { $0.hasPrefix("p10.unreadable") }, "another person's copy stays: \(names)")
+    }
+
     func testFactsOfAPersonAreNewestFirstWithTheFilesOfTheRecordsTheyTookIn() throws {
         var sam = person("Sam Carter")
         var old = person("Samuel Carter")

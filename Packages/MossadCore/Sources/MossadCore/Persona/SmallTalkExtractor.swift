@@ -93,7 +93,8 @@ public struct SmallTalkExtractor: Sendable {
         "Other" is anyone else. Each line is "L<number> | who | words".
         Give a fact only for a line of P1, P2, and so on, never for Owner or Other. Each fact has: line, the line number; \
         person, the handle of that line; quote, the person's own words from that line, 12 words at most, copied exactly; \
-        fact, one sentence of 14 words at most that starts with the person's handle ("P1 flies to Italy in January."); \
+        fact, one sentence of 14 words at most that starts with the person's handle ("P1 flies to Italy in January."), \
+        with a place after "to" or "in" ("travels to Japan", "a week in Lisbon"); \
         ask, a noun phrase of 6 words at most to ask about it ("the trip to Italy"), or ""; kind, one of \
         \(SmallTalkFact.Kind.allCases.map(\.rawValue).joined(separator: ", ")); day, the date the person named as \
         YYYY-MM-DD, worked out from the call's date ("on Saturday"), or "" when they named none.

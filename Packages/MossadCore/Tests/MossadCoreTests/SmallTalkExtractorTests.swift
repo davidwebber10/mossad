@@ -51,6 +51,7 @@ final class SmallTalkExtractorTests: XCTestCase {
             XCTAssertTrue(req.system.contains(subject), subject)
         }
         XCTAssertTrue(req.system.contains("OWN life"))
+        XCTAssertTrue(req.system.contains("\"to\" or \"in\""), "a place as the word check reads one")
         for kind in SmallTalkFact.Kind.allCases { XCTAssertTrue(req.system.contains(kind.rawValue), kind.rawValue) }
     }
 
@@ -261,6 +262,8 @@ enum SmallTalkCalls {
 final class SmallTalkStubModel: LanguageModel, @unchecked Sendable {
     let facts: [[String: Any]]
     var error: Error?
+    /// What happens on the Mac while the request is out.
+    var during: (@Sendable (String) -> Void)?
     private(set) var users: [String] = []
     private(set) var purposes: [UsageEvent.Purpose] = []
     private(set) var callIDs: [String] = []
@@ -276,6 +279,7 @@ final class SmallTalkStubModel: LanguageModel, @unchecked Sendable {
         users.append(user)
         purposes.append(purpose)
         callIDs.append(UsageContext.callID ?? "")
+        during?(UsageContext.callID ?? "")
         if let error { throw error }
         return try JSONDecoder().decode(Output.self, from: JSONSerialization.data(withJSONObject: ["facts": facts]))
     }
