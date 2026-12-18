@@ -136,6 +136,10 @@ public enum PeopleSteps {
             // A request that was on its way when "Keep a read" went off for a person can still save a line of them.
             let saved = CoachPeople.read(paths: paths), store = SmallTalkStore(paths: paths)
             for id in saved.notProfiled { (saved.ids(of: id) + [id]).forEach(store.delete(person:)) }
+            // A person who was deleted leaves no small talk behind. Only with the people known: a file that does not
+            // read says nothing about who is gone.
+            let orphans = store.removeOrphans(people: PeopleStore.peek(in: paths.people))
+            if orphans > 0 { out.lines.append("Small talk: \(orphans) \(orphans == 1 ? "file" : "files") of people who are gone removed") }
         }
 
         if s.runs(.reads), let model = s.read, !(await stop()) {

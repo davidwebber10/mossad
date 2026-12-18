@@ -50,6 +50,9 @@ public struct CoachPeople: Sendable {
     /// again points to nobody.
     public func knows(_ id: String) -> Bool { all[PersonID(rawValue: id)] != nil }
 
+    /// Whether an id is a live person now, or a record that a live person took in.
+    public func isLive(_ id: String) -> Bool { all[PersonID(rawValue: canonical(id))]?.isLive == true }
+
     /// The person an id stands for now: a merged record points to the one that took it in.
     public func canonical(_ id: String) -> String {
         var current = PersonID(rawValue: id)

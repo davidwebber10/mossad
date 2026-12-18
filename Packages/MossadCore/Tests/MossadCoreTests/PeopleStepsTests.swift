@@ -178,6 +178,45 @@ final class PeopleStepsTests: XCTestCase {
         XCTAssertEqual(store.people(), [sam])
     }
 
+    func testASmallTalkFileWithNoLivePersonIsRemoved() async throws {
+        var people = try XCTUnwrap(PeopleStore.peek(in: paths.people))
+        let sam = try XCTUnwrap(people.first { $0.displayName == "Sam Carter" }).id.rawValue
+        let ana = try XCTUnwrap(people.firstIndex { $0.displayName == "Ana Ruiz" }), lee = try XCTUnwrap(people.firstIndex { $0.displayName == "Lee Park" })
+        // Ana was deleted: the marker stays. Lee took in an older record. One file is of an id that nobody has.
+        people[ana].deleted = ReadFixture.now
+        var old = ReadFixture.person("Lee P.")
+        old.mergedInto = people[lee].id
+        people[lee].mergedFrom = [old.id]
+        people.append(old)
+        try PeopleStore(directory: paths.people).replaceAll(people)
+        let store = SmallTalkStore(paths: paths)
+        let ids = [sam, people[ana].id.rawValue, people[lee].id.rawValue, old.id.rawValue, "id-of-nobody"]
+        try store.add(ids.map {
+            SmallTalkFact(person: $0, callID: "old", date: ReadFixture.now, pointer: PersonaPointer(callID: "old", at: 4, line: "0a1b2c3d4e5f"), text: "Keeps bees.", kind: .pet)
+        })
+        XCTAssertEqual(store.people(), ids.sorted())
+        let out = await PeopleSteps.run(setup(StepsStubModel(), runs: [.smallTalk]))
+        XCTAssertEqual(store.people(), [sam, people[lee].id.rawValue, old.id.rawValue].sorted(), "the file of a record that a live person took in stays")
+        XCTAssertTrue(out.lines.contains("Small talk: 2 files of people who are gone removed"), "\(out.lines)")
+    }
+
+    func testNoSmallTalkFileIsRemovedWhenThePeopleCannotBeRead() async throws {
+        let store = SmallTalkStore(paths: paths)
+        try store.add([SmallTalkFact(person: "id-of-nobody", callID: "old", date: ReadFixture.now, pointer: PersonaPointer(callID: "old", at: 4, line: "0a1b2c3d4e5f"),
+                                     text: "Keeps bees.", kind: .pet)])
+        // Unknown is not false: a people file that does not read, an empty one, and none.
+        XCTAssertEqual(store.removeOrphans(people: nil), 0)
+        XCTAssertEqual(store.removeOrphans(people: []), 0)
+        XCTAssertEqual(store.people(), ["id-of-nobody"])
+        try Data("not json".utf8).write(to: paths.people.appendingPathComponent(PeopleStore.fileName))
+        _ = await PeopleSteps.run(setup(StepsStubModel(), runs: [.smallTalk]))
+        XCTAssertEqual(store.people(), ["id-of-nobody"])
+        try FileManager.default.removeItem(at: paths.people.appendingPathComponent(PeopleStore.fileName))
+        _ = await PeopleSteps.run(setup(StepsStubModel(), runs: [.smallTalk]))
+        XCTAssertEqual(store.people(), ["id-of-nobody"])
+        XCTAssertEqual(store.removeOrphans(people: [ReadFixture.person("Sam Carter")]), 1, "with the people known, it goes")
+    }
+
     func testTheFirstRoundOfTheReadsWaitsForTheYes() async {
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub))
