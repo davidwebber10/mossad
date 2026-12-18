@@ -96,16 +96,59 @@ final class PersonReadLaneTests: XCTestCase {
         XCTAssertEqual(lane.width, 1)
     }
 
-    func testASecondTooManyRequestsLeavesThePersonForTheNextRun() {
+    func testASecondTooManyRequestsAfterAReplyLeavesThePersonForTheNextRun() {
         var lane = PersonReadLane(width: 3)
-        lane.start("a")
+        ["a", "b"].forEach { lane.start($0) }
         XCTAssertTrue(lane.land("a", .busy))
+        lane.land("b", .reply)
         lane.start("a")
         XCTAssertFalse(lane.land("a", .busy), "once in a run")
         XCTAssertNil(lane.nextAgain)
         XCTAssertEqual(lane.failures, 0)
-        XCTAssertFalse(lane.ended)
+        XCTAssertFalse(lane.ended, "a reply came between the two")
         XCTAssertTrue(lane.mayStart, "the run goes on with the next person")
+    }
+
+    func testTwoTooManyRequestsWithNoReplyBetweenThemEndTheRunWithNoFailure() {
+        // One at a time: the person's one more try was not taken either.
+        var lane = PersonReadLane(width: 1)
+        lane.start("a")
+        XCTAssertTrue(lane.land("a", .busy))
+        XCTAssertNil(lane.end)
+        lane.start("a")
+        XCTAssertFalse(lane.land("a", .busy))
+        XCTAssertEqual(lane.end, .busy)
+        XCTAssertTrue(lane.ended)
+        XCTAssertFalse(lane.mayStart, "no new request starts")
+        XCTAssertEqual(lane.failures, 0, "no failure of anybody")
+
+        // Three out: the second answer of the kind ends the run, before anybody is tried again.
+        lane = PersonReadLane(width: 3)
+        ["a", "b", "c"].forEach { lane.start($0) }
+        lane.land("a", .busy)
+        lane.land("b", .busy)
+        XCTAssertEqual(lane.end, .busy)
+        lane.land("c", .reply)
+        XCTAssertEqual(lane.end, .busy, "a reply of one that was out does not start the run again")
+        XCTAssertNil(lane.nextAgain, "nobody is tried again in a run that ended")
+        XCTAssertFalse(lane.mayStart)
+    }
+
+    func testOnlyAReplyBetweenThemKeepsTheRunGoingAfterTooManyRequests() {
+        var lane = PersonReadLane(width: 3)
+        ["a", "b", "c"].forEach { lane.start($0) }
+        lane.land("a", .busy)
+        lane.land("b", .failed)
+        XCTAssertNil(lane.end)
+        lane.land("c", .busy)
+        XCTAssertEqual(lane.end, .busy, "a failure between them is no reply")
+        XCTAssertEqual(lane.failures, 1)
+
+        lane = PersonReadLane(width: 3)
+        ["a", "b"].forEach { lane.start($0) }
+        lane.land("a", .failed)
+        lane.land("b", .failed)
+        XCTAssertEqual(lane.end, .failures)
     }
 
     func testAPersonWhoWaitsForTheSecondTryIsNotTriedAfterTheRunEnded() {

@@ -18,6 +18,7 @@ class HeldReadModel: LanguageModel, @unchecked Sendable {
     private var waiting: [String: CheckedContinuation<Answer, any Error>] = [:]
     private var stopped: Set<String> = []
     private var names: [String] = []
+    private var texts: [String: String] = [:]
     private var out: Set<String> = []
     private var high = 0
     private var cancels = 0
@@ -44,6 +45,8 @@ class HeldReadModel: LanguageModel, @unchecked Sendable {
     var flying: Set<String> { lock.withLock { out } }
     var most: Int { lock.withLock { high } }
     var cancelled: Int { lock.withLock { cancels } }
+    /// What the last request of a person sent.
+    func pack(_ first: String) -> String { lock.withLock { texts[first] ?? "" } }
 
     func resetMost() { lock.withLock { high = out.count } }
     func answer(_ first: String, with answers: [Answer]) { lock.withLock { plan[first] = answers } }
@@ -85,6 +88,7 @@ class HeldReadModel: LanguageModel, @unchecked Sendable {
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int, purpose: UsageEvent.Purpose,
                                  as: Output.Type) async throws -> Output {
         let first = Self.first(in: user)
+        lock.withLock { texts[first] = user }
         defer { lock.withLock { _ = out.remove(first) } }
         let answer: Answer
         do {

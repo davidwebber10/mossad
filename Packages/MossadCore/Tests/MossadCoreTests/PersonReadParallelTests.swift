@@ -25,12 +25,13 @@ final class PersonReadParallelTests: XCTestCase {
 
     /// Sam and `more` other people, each over the bar with 6 read calls. The yes has `cap` dollars.
     @discardableResult
-    private func crowd(_ more: Int, cap: Double = 1_000) throws -> ReadFixture {
+    private func crowd(_ more: Int, cap: Double = 1_000, also: (inout ReadFixture) -> Void = { _ in }) throws -> ReadFixture {
         var f = ReadFixture.samOverTheBar()
         f.more = Self.others.prefix(more).map { ReadFixture.person($0) }
         for (n, p) in f.more.enumerated() {
             for i in 0..<6 { f.keep(f.usual("o\(n)x\(i)", daysAgo: Double(10 + i * 7), with: p.displayName, title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: p) }
         }
+        also(&f)
         try f.write(to: paths)
         approve(cap: cap)
         return f
@@ -74,13 +75,13 @@ final class PersonReadParallelTests: XCTestCase {
         func nextAnswer() -> XCTestExpectation { asks.count(asks.values.count + 1) }
     }
 
-    private func start(_ model: any LanguageModel, seen: Seen = Seen(), service: UsageEvent.Service = .claude, width: Int? = nil, watch: Duration? = nil,
+    private func start(_ model: any LanguageModel, seen: Seen = Seen(), service: UsageEvent.Service = .claude, width: Int? = nil,
                        spent: @escaping @Sendable (Date) -> Double = { _ in 0 }, isLive: @escaping @Sendable () async -> Bool = { false },
                        isOn: @escaping @Sendable () async -> Bool = { true }) {
         let time = now, paths = paths, name = fable
         running = Task {
             await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: name, service: service, width: width ?? PersonReadRun.width,
-                                    watch: watch, now: { time }, spent: { seen.asks.add(0); return spent($0) }, isLive: isLive, isOn: isOn,
+                                    now: { time }, spent: { seen.asks.add(0); return spent($0) }, isLive: isLive, isOn: isOn,
                                     progress: { seen.progress.add($0) },
                                     save: { name, brief in
                                         // As the app does: one writer of the coach's memory.
@@ -183,6 +184,62 @@ final class PersonReadParallelTests: XCTestCase {
         XCTAssertNil(out.stopped, "a request that waits for the ones that are out is not the cap")
         XCTAssertEqual([out.tried, out.written], [3, 3])
         XCTAssertTrue(ledger().firstRoundDone)
+    }
+
+    func testThePackOfAPersonWhoWaitsAtTheCapIsNotMadeAgainWhileNothingChanged() throws {
+        try crowd(1)
+        let context = PersonReadEvidence.Context.load(paths: paths, owner: ReadFixture.owner), who = due()
+        let pack = try XCTUnwrap(PersonReadEvidence.build(person: who[0].person, context: context, profile: CoachProfile()))
+        var held = PersonReadRun.Held(), made = 0
+        let make = { () -> PersonReadEvidence? in made += 1; return pack }
+        XCTAssertEqual(held.pack(of: "a", gone: [], memory: CoachProfile(), make: make), pack)
+        XCTAssertEqual(held.pack(of: "a", gone: [], memory: CoachProfile(), make: make), pack)
+        XCTAssertEqual(made, 1, "the same person, the same meetings, the same memory: the pack of before")
+        // A meeting left, the owner said something, or it is another person: the pack is made from what is here now.
+        _ = held.pack(of: "a", gone: ["c1"], memory: CoachProfile(), make: make)
+        XCTAssertEqual(made, 2)
+        var memory = CoachProfile()
+        memory.summary = "The owner said something since."
+        _ = held.pack(of: "a", gone: ["c1"], memory: memory, make: make)
+        XCTAssertEqual(made, 3)
+        _ = held.pack(of: "b", gone: ["c1"], memory: memory, make: make)
+        XCTAssertEqual(made, 4)
+        held.clear()
+        _ = held.pack(of: "b", gone: ["c1"], memory: memory, make: make)
+        XCTAssertEqual(made, 5, "a request that started keeps no pack")
+        // A person with no pack keeps none.
+        XCTAssertNil(held.pack(of: "c", gone: [], memory: memory, make: { nil }))
+        _ = held.pack(of: "b", gone: ["c1"], memory: memory, make: make)
+        XCTAssertEqual(made, 6)
+    }
+
+    func testAMeetingThatLeftWhileAPersonWaitedAtTheCapIsNotSent() async throws {
+        // One more meeting for each person, so the test knows the meeting of whoever waits.
+        let zebra = ["Sam": "zebra-s", "Kit": "zebra-k", "Rae": "zebra-r"]
+        try crowd(2) { f in
+            f.keep(f.usual("zebra-s", daysAgo: 3, subject: "the zebra carrier"))
+            for p in f.more {
+                let id = PersonNames.first(p.displayName) == "Kit" ? "zebra-k" : "zebra-r"
+                f.keep(f.usual(id, daysAgo: 3, with: p.displayName, subject: "the zebra carrier"), of: p)
+            }
+        }
+        let people = order(), c = costs()
+        let cap = max(c[0].worst, c[1].worst) + max(c[1].full, c[2].full) + 0.001
+        approve(cap: cap)
+        let model = HeldReadModel(), seen = Seen()
+        start(model, seen: seen)
+        try await wait(model.arrived(2))
+        XCTAssertTrue(model.pack(people[0]).contains("zebra"), "a meeting that is here is sent")
+        // The third person waits for an answer, and one of that person's meetings is deleted meanwhile.
+        try FileManager.default.removeItem(at: paths.callDirectory(try XCTUnwrap(zebra[people[2]])))
+        model.release(people[0])
+        try await wait(model.arrived(3))
+        XCTAssertEqual(model.asked[2], people[2])
+        XCTAssertFalse(model.pack(people[2]).contains("zebra"), "the pack is of the meetings that are here at the start of the request")
+        model.release(people[1])
+        model.release(people[2])
+        let out = await end()
+        XCTAssertEqual([out.tried, out.written, out.notSaved], [3, 3, 0])
     }
 
     func testTheRunStopsAtTheCapOnlyWithWhatIsSpentAndNobodyOut() async throws {
@@ -329,77 +386,192 @@ final class PersonReadParallelTests: XCTestCase {
         XCTAssertEqual(ledger().firstPeople, 3, "the request was sent and counts")
     }
 
+    func testAReadFromAMeetingThatLeftDuringTheRequestIsNotSavedWhileTheTwoOthersAre() async throws {
+        try crowd(2) { f in f.keep(f.usual("zebra", daysAgo: 3, subject: "the zebra carrier")) }
+        let people = order(), who = ids(), model = HeldReadModel(), seen = Seen()
+        start(model, seen: seen)
+        try await wait(model.arrived(3))
+        // Three requests are out, and one of Sam's meetings is deleted.
+        try FileManager.default.removeItem(at: paths.callDirectory("zebra"))
+        for (n, p) in people.enumerated() {
+            model.release(p)
+            try await wait(seen.landed(n + 1))
+        }
+        let out = await end()
+        let others = people.filter { $0 != "Sam" }
+        XCTAssertEqual([out.written, out.notSaved, out.failed], [2, 1, 0])
+        XCTAssertEqual(seen.saves.values, others, "the read was written from words that are gone")
+        XCTAssertEqual(read(), Set(others))
+        XCTAssertNil(ledger().people[who["Sam"] ?? ""], "nothing is noted: the person stays due")
+        XCTAssertEqual(order(), ["Sam"])
+
+        // The next run writes it from what is here.
+        start(HeldReadModel(answers: .good))
+        let next = await end()
+        XCTAssertEqual([next.tried, next.written], [1, 1])
+        XCTAssertEqual(read(), Set(people))
+    }
+
     // MARK: A call
 
-    func testACallThatStartsCancelsTheRequestsThatAreOutAndSavesNothingAndCountsNoFailure() async throws {
+    func testACallThatStartsCancelsNothingAndTheRequestsThatAreOutAreSavedAndNoNewRequestStarts() async throws {
         try crowd(3)
-        let model = HeldReadModel(), dollars = HeldReadModel.Dollars(), seen = Seen(), call = TurnedFlag()
+        let people = order(), model = HeldReadModel(), dollars = HeldReadModel.Dollars(), seen = Seen(), call = TurnedFlag()
         model.dollars = dollars
-        start(model, seen: seen, watch: .milliseconds(2), spent: { _ in dollars.now }, isLive: { call.isOn })
+        start(model, seen: seen, spent: { _ in dollars.now }, isLive: { call.isOn })
         try await wait(model.arrived(3))
         call.set()
+        // The provider bills a request that is cancelled: the three run to their end, and their reads are kept.
+        for (n, p) in people.prefix(3).enumerated() {
+            model.release(p)
+            try await wait(seen.landed(n + 1))
+        }
         let out = await end()
         XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual(model.cancelled, 0, "no request is cancelled")
+        XCTAssertEqual(model.asked.count, 3, "no new request starts")
+        XCTAssertEqual([out.tried, out.written, out.failed, out.notSaved, out.cancelled], [3, 3, 0, 0, 0])
+        XCTAssertEqual(seen.saves.values, Array(people.prefix(3)), "each answer is saved as any answer, in the order of the answers")
+        XCTAssertEqual(read(), Set(people.prefix(3)))
+        let l = ledger()
+        XCTAssertEqual(l.people.values.filter { $0.result == .written }.count, 3)
+        XCTAssertEqual(l.spent, 3, accuracy: 0.000_1, "their dollars go to the ledger as for any answer")
+        XCTAssertEqual(l.firstPeople, 3)
+        XCTAssertFalse(l.firstRoundDone)
+        XCTAssertEqual(seen.progress.values.map(\.done), [0, 1, 2, 3])
+        XCTAssertEqual(order(), [people[3]], "the person who did not start stays due")
+
+        // After the call, the next run writes the last one.
+        start(HeldReadModel(answers: .good), spent: { _ in 0 })
+        let after = await end()
+        XCTAssertEqual([after.tried, after.written], [1, 1])
+        XCTAssertTrue(ledger().firstRoundDone)
+    }
+
+    func testAFailureOfARequestThatIsOutDuringACallCountsAsUsual() async throws {
+        try crowd(3)
+        let people = order(), who = ids(), model = HeldReadModel(), seen = Seen(), call = TurnedFlag()
+        start(model, seen: seen, isLive: { call.isOn })
+        try await wait(model.arrived(3))
+        call.set()
+        model.release(people[0], .fails)
+        try await wait(seen.landed(1))
+        model.release(people[1])
+        model.release(people[2])
+        let out = await end()
+        XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual([out.written, out.failed, out.cancelled], [2, 1, 0])
+        XCTAssertEqual(ledger().people[who[people[0]] ?? ""]?.failures, 1)
+        XCTAssertEqual(model.asked.count, 3)
+    }
+
+    func testTheSwitchThatGoesOffCancelsNothingAndStartsNoNewRequest() async throws {
+        try crowd(3)
+        let people = order(), model = HeldReadModel(), seen = Seen(), off = TurnedFlag()
+        start(model, seen: seen, isOn: { !off.isOn })
+        try await wait(model.arrived(3))
+        off.set()
+        for (n, p) in people.prefix(3).enumerated() {
+            model.release(p)
+            try await wait(seen.landed(n + 1))
+        }
+        let out = await end()
+        XCTAssertEqual(out.stopped, "the coach is off")
+        XCTAssertEqual(model.cancelled, 0)
+        XCTAssertEqual(model.asked.count, 3)
+        // As with one request at a time: the run asks the switch before each person, and a read that was paid
+        // for is kept. With the reads off it shows nowhere.
+        XCTAssertEqual([out.written, out.failed, out.cancelled], [3, 0, 0])
+        XCTAssertEqual(ledger().people.count, 3)
+    }
+
+    func testNoSecondTryStartsDuringACall() async throws {
+        try crowd(1)
+        let people = order(), who = ids(), model = HeldReadModel(), seen = Seen(), call = TurnedFlag()
+        start(model, seen: seen, isLive: { call.isOn })
+        try await wait(model.arrived(2))
+        call.set()
+        // The reply was cut off and billed. Its shorter second try is a new request.
+        model.release(people[0], .cutOff)
+        try await wait(seen.landed(1))
+        XCTAssertEqual(model.asked.count, 2, "no second try")
+        model.release(people[1])
+        let out = await end()
+        XCTAssertEqual(model.asked.count, 2)
+        XCTAssertEqual([out.written, out.failed], [1, 1], "the reply that was cut off is the person's failure for now, as at the cap")
+        XCTAssertEqual(ledger().people[who[people[0]] ?? ""]?.result, .failed)
+    }
+
+    func testNoSecondTryStartsAfterTheSwitchWentOff() async throws {
+        try crowd(0)
+        let people = order(), model = HeldReadModel(), seen = Seen(), off = TurnedFlag()
+        start(model, seen: seen, isOn: { !off.isOn })
+        try await wait(model.arrived(1))
+        off.set()
+        model.release(people[0], .cutOff)
+        let out = await end()
+        XCTAssertEqual(model.asked.count, 1)
+        XCTAssertEqual(out.failed, 1)
+    }
+
+    func testAPersonWhomTheProviderDidNotTakeIsNotTriedAgainDuringACall() async throws {
+        try crowd(1)
+        let people = order(), model = HeldReadModel(), seen = Seen(), call = TurnedFlag()
+        start(model, seen: seen, isLive: { call.isOn })
+        try await wait(model.arrived(2))
+        let answer = seen.nextAnswer()
+        model.release(people[0], .busy)
+        try await wait(answer)
+        call.set()
+        model.release(people[1])
+        let out = await end()
+        XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual(model.asked.count, 2, "the one more try is a new request")
+        XCTAssertEqual([out.written, out.failed, out.busy], [1, 0, 1])
+        XCTAssertEqual(order(), [people[0]], "due at the next run")
+    }
+
+    // MARK: The run's own task is cancelled
+
+    func testARunWhoseOwnTaskIsCancelledEndsItsRequestsAndSavesNothingAndCountsNoFailure() async throws {
+        try crowd(3)
+        var l = ledger()
+        l.approval = PersonReadLedger.Approval(date: now, model: fable, cap: 1_000, people: 4)
+        l.save(to: paths.coach)
+        let model = HeldReadModel(), dollars = HeldReadModel.Dollars(), seen = Seen()
+        model.dollars = dollars
+        start(model, seen: seen, spent: { _ in dollars.now })
+        try await wait(model.arrived(3))
+        // The app quits.
+        running?.cancel()
+        let out = await end()
+        XCTAssertEqual(out.stopped, "the run was cancelled")
         XCTAssertEqual(model.cancelled, 3, "each request that was out ended with its task")
         XCTAssertEqual(model.asked.count, 3, "no new request starts")
         XCTAssertEqual([out.tried, out.written, out.failed, out.notSaved, out.cancelled], [3, 0, 0, 0, 3])
         XCTAssertTrue(seen.saves.values.isEmpty)
-        XCTAssertTrue(read().isEmpty, "nothing of them is saved as a read")
-        let l = ledger()
+        XCTAssertTrue(read().isEmpty)
+        l = ledger()
         XCTAssertTrue(l.people.isEmpty, "a cancelled request is no failure of the person: nothing is noted, and the person stays due")
         XCTAssertEqual(l.spent, 1.5, accuracy: 0.000_1, "what the cancelled requests cost counts against the cap of the yes")
-        XCTAssertEqual(l.firstPeople, 3, "the requests went")
+        XCTAssertEqual(l.firstPeople, 0, "a request that was cancelled is no request of the round")
+        XCTAssertEqual(l.approval?.people, 4, "and it takes nobody off the count of people of the yes")
         XCTAssertFalse(l.firstRoundDone)
         XCTAssertEqual(seen.progress.values.map(\.done), [0], "nobody is done")
         XCTAssertEqual(due().count, 4)
-
-        // After the call, the next run writes all four.
-        let next = HeldReadModel(answers: .good)
-        start(next, spent: { _ in 0 })
-        let after = await end()
-        XCTAssertEqual([after.tried, after.written], [4, 4])
-        XCTAssertTrue(ledger().firstRoundDone)
     }
 
-    func testTheSwitchThatGoesOffCancelsTheRequestsThatAreOut() async throws {
-        try crowd(3)
-        let model = HeldReadModel(), off = TurnedFlag()
-        start(model, watch: .milliseconds(2), isOn: { !off.isOn })
-        try await wait(model.arrived(3))
-        off.set()
-        let out = await end()
-        XCTAssertEqual(out.stopped, "the coach is off")
-        XCTAssertEqual([out.written, out.failed, out.cancelled], [0, 0, 3])
-        XCTAssertTrue(ledger().people.isEmpty)
-    }
-
-    func testAnAnswerThatWasInBeforeTheCallIsSavedAndTheOnesThatAreOutAreNot() async throws {
-        try crowd(3)
-        let people = order(), model = HeldReadModel(), seen = Seen(), call = TurnedFlag()
-        // No watch: the call is seen before the next person.
-        start(model, seen: seen, isLive: { call.isOn })
-        try await wait(model.arrived(3))
-        call.set()
-        model.release(people[0])
-        let out = await end()
-        XCTAssertEqual(out.stopped, "a call")
-        XCTAssertEqual(seen.saves.values, [people[0]], "a whole answer that came is saved, as before")
-        XCTAssertEqual([out.written, out.cancelled, out.failed], [1, 2, 0])
-        XCTAssertEqual(model.asked.count, 3)
-        XCTAssertEqual(ledger().people.count, 1)
-    }
-
-    func testARequestThatDoesNotEndWhenItIsCancelledIsNotSavedWhenItComesBack() async throws {
+    func testARequestThatDoesNotEndWhenItsTaskIsCancelledIsNotSavedWhenItComesBack() async throws {
         try crowd(2)
-        let people = order(), model = HeldReadModel(deaf: true), seen = Seen(), call = TurnedFlag()
-        start(model, seen: seen, watch: .milliseconds(2), isLive: { call.isOn })
+        let people = order(), model = HeldReadModel(deaf: true), seen = Seen()
+        start(model, seen: seen)
         try await wait(model.arrived(3))
-        call.set()
+        running?.cancel()
         try await wait(model.sawCancel(3))
-        // The client did not end with its task: its answers come during the call.
+        // The client did not end with its task: its answers come after the stop.
         people.forEach { model.release($0) }
         let out = await end()
-        XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual(out.stopped, "the run was cancelled")
         XCTAssertEqual([out.written, out.cancelled, out.failed], [0, 3, 0])
         XCTAssertTrue(seen.saves.values.isEmpty)
         XCTAssertTrue(read().isEmpty)
@@ -490,11 +662,26 @@ final class PersonReadParallelTests: XCTestCase {
         XCTAssertEqual(seen.progress.values.map(\.done), Array(0...5))
     }
 
-    func testASecondTooManyRequestsLeavesThePersonForTheNextRunWithNoFailure() async throws {
+    func testASecondTooManyRequestsAfterAReplyLeavesThePersonForTheNextRunWithNoFailure() async throws {
         try crowd(3)
-        let people = order(), who = ids(), model = HeldReadModel(answers: .good), seen = Seen()
-        model.answer(people[1], with: [.busy, .busy])
+        let people = order(), who = ids(), model = HeldReadModel(), seen = Seen()
         start(model, seen: seen)
+        try await wait(model.arrived(3))
+        var answer = seen.nextAnswer()
+        model.release(people[1], .busy)
+        try await wait(answer)
+        model.release(people[0])
+        try await wait(seen.landed(1))
+        model.release(people[2])
+        try await wait(model.arrived(4))
+        XCTAssertEqual(model.asked[3], people[1])
+        answer = seen.nextAnswer()
+        model.release(people[1], .busy)
+        try await wait(answer)
+        // Replies came between the two: the run goes on with the next person, and this one waits for the next run.
+        try await wait(model.arrived(5))
+        XCTAssertEqual(model.asked[4], people[3])
+        model.release(people[3])
         let out = await end()
         XCTAssertEqual(model.asked.filter { $0 == people[1] }.count, 2, "once more in this run, and not a third time")
         XCTAssertEqual([out.tried, out.written, out.failed, out.busy], [4, 3, 0, 2])
@@ -518,6 +705,65 @@ final class PersonReadParallelTests: XCTestCase {
         XCTAssertEqual(next.decision, .done)
     }
 
+    func testAProviderThatIsBusyForEveryRequestGetsThreeRequestsAtThreeAtOnceAndNoPersonGetsAFailure() async throws {
+        try crowd(12)
+        let model = HeldReadModel(answers: .busy), seen = Seen()
+        start(model, seen: seen)
+        let out = await end()
+        // The three that were out. The second answer ends the run before anybody is tried again.
+        XCTAssertEqual(model.asked.count, 3)
+        XCTAssertEqual(Set(model.asked).count, 3)
+        XCTAssertEqual(out.stopped, "the provider is busy")
+        XCTAssertEqual([out.tried, out.written, out.failed, out.busy], [3, 0, 0, 3])
+        let l = ledger()
+        XCTAssertTrue(l.people.isEmpty, "no failure of any person, and no wait of 20 hours")
+        XCTAssertEqual(l.firstPeople, 0)
+        XCTAssertFalse(l.firstRoundDone)
+        XCTAssertEqual(seen.progress.values.map(\.done), [0])
+        XCTAssertEqual(due().count, 13, "the next run starts fresh")
+
+        // The next run does the same, and no more.
+        let next = HeldReadModel(answers: .busy)
+        start(next)
+        _ = await end()
+        XCTAssertEqual(next.asked.count, 3)
+    }
+
+    func testAProviderThatIsBusyForEveryRequestGetsTwoRequestsAtOneAtATime() async throws {
+        try crowd(12)
+        let people = order(), model = HeldReadModel(answers: .busy)
+        start(model, width: 1)
+        let out = await end()
+        XCTAssertEqual(model.asked, [people[0], people[0]], "the person, and the person's one more try")
+        XCTAssertEqual(out.stopped, "the provider is busy")
+        XCTAssertEqual([out.tried, out.failed, out.busy], [1, 0, 2])
+        XCTAssertTrue(ledger().people.isEmpty)
+    }
+
+    func testAReplyBetweenTwoBusyAnswersKeepsTheRunGoing() async throws {
+        try crowd(3)
+        let people = order(), model = HeldReadModel(), seen = Seen()
+        start(model, seen: seen)
+        try await wait(model.arrived(3))
+        var answer = seen.nextAnswer()
+        model.release(people[0], .busy)
+        try await wait(answer)
+        model.release(people[1])
+        try await wait(seen.landed(1))
+        answer = seen.nextAnswer()
+        model.release(people[2], .busy)
+        try await wait(answer)
+        // One at a time now: the two are tried again, in the order of their answers, then the last person.
+        for (n, p) in [people[0], people[2], people[3]].enumerated() {
+            try await wait(model.arrived(4 + n))
+            XCTAssertEqual(model.asked[3 + n], p)
+            model.release(p)
+        }
+        let out = await end()
+        XCTAssertNil(out.stopped)
+        XCTAssertEqual([out.tried, out.written, out.failed, out.busy], [4, 4, 0, 2])
+    }
+
     func testTooManyRequestsWithAPriceThatIsNotKnownGivesThePersonBackToTheCount() async throws {
         try crowd(1)
         var l = ledger()
@@ -526,7 +772,7 @@ final class PersonReadParallelTests: XCTestCase {
         let people = order(), model = HeldReadModel(answers: .good)
         model.answer(people[0], with: [.busy])
         let time = now, paths = paths
-        let out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "some/new-model", service: .openrouter, watch: nil,
+        let out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "some/new-model", service: .openrouter,
                                           now: { time }, spent: { _ in 0 }, isLive: { false })
         XCTAssertEqual([out.tried, out.written, out.busy], [2, 2, 1], "the yes was for 2 people, and both have their read")
         XCTAssertEqual(model.asked.count, 3)
@@ -575,10 +821,12 @@ final class PersonReadParallelTests: XCTestCase {
         (out.tried, out.written, out.failed, out.requests) = (5, 2, 0, 2)
         XCTAssertEqual(PeopleSteps.line(out), "Person reads: 5 people tried, 2 written, 0 failed, 2 requests")
         out.cancelled = 3
-        out.stopped = "a call"
-        XCTAssertEqual(PeopleSteps.line(out), "Person reads: 5 people tried, 2 written, 0 failed, 2 requests, 3 cancelled, stopped: a call")
+        out.stopped = "the run was cancelled"
+        XCTAssertEqual(PeopleSteps.line(out), "Person reads: 5 people tried, 2 written, 0 failed, 2 requests, 3 cancelled, stopped: the run was cancelled")
         out = PersonReadRun.Outcome()
         (out.tried, out.written, out.requests, out.busy) = (4, 3, 3, 2)
         XCTAssertEqual(PeopleSteps.line(out), "Person reads: 4 people tried, 3 written, 0 failed, 3 requests, 2 not taken by the provider")
+        out.stopped = "the provider is busy"
+        XCTAssertEqual(PeopleSteps.line(out), "Person reads: 4 people tried, 3 written, 0 failed, 3 requests, 2 not taken by the provider, stopped: the provider is busy")
     }
 }

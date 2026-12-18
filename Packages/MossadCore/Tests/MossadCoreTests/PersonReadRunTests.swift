@@ -235,7 +235,7 @@ final class PersonReadRunTests: XCTestCase {
         // The call starts after person 4: the check at the start and 4 checks say no, the next says yes.
         final class Checks: @unchecked Sendable { var count = 0 }
         let checks = Checks()
-        out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1, watch: nil,
+        out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1,
                                       now: { ReadFixture.now }, spent: { _ in 0 }, isLive: { checks.count += 1; return checks.count > 5 })
         XCTAssertEqual(out.stopped, "a call")
         XCTAssertEqual(out.tried, 4)
@@ -264,7 +264,7 @@ final class PersonReadRunTests: XCTestCase {
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
         final class Checks: @unchecked Sendable { var count = 0 }
         let checks = Checks()
-        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1, watch: nil,
+        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1,
                                           now: { ReadFixture.now }, spent: { _ in 0 }, isLive: { false }, isOn: { checks.count += 1; return checks.count <= 1 })
         XCTAssertEqual(out.stopped, "the coach is off")
         XCTAssertEqual(out.tried, 1)

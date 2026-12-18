@@ -111,15 +111,15 @@ public enum PersonReadRun {
         /// What the row offers, for the check of the yes (`YesOffer.approves`).
         public var offer: YesOffer?
         /// Why the run ended early: "a call", "the coach is off", "the cap", "the cap of the rewrites", "an error",
-        /// "the people could not be read", "the run was cancelled".
+        /// "the provider is busy", "the people could not be read", "the run was cancelled".
         public var stopped: String?
         /// How far the first round is. Nil when no round runs: before the yes, and after the round.
         public var progress: PersonReadBacklog.Progress?
         /// The reads that came back and were not saved: the person went away or keeps no read since the request
         /// went, or a meeting of the pack left.
         public var notSaved = 0
-        /// The requests that were out when a call started or the switch went off: ended, with nothing saved and no
-        /// failure of the person.
+        /// The requests that were out when the run's own task was cancelled: ended, with nothing saved and no
+        /// failure of the person. A call or the switch off cancels nothing.
         public var cancelled = 0
         /// The answers "too many requests" or "overloaded" of the provider: no failure of the person.
         public var busy = 0
@@ -157,12 +157,12 @@ public enum PersonReadRun {
         llm is any ContextLimitedModel || service == .local ? 1 : max(1, most)
     }
 
-    /// How often a run with requests out looks for a call, or for the switch that went off.
-    public static let watch = Duration.seconds(2)
-
     /// Two failures with no reply between them, in the order the answers arrive, end the run: the provider does not
     /// answer, and the people left stay due.
     static let failuresInARow = 2
+    /// Two answers "too many requests" or "overloaded" with no reply between them end the run, with no failure of
+    /// anybody: the next run starts fresh.
+    static let busyInARow = 2
     /// The room left of a yes is kept in hundredths of a cent, rounded down: a request that fits exactly still fits.
     static let roomSlack = 0.000_1
 
@@ -182,15 +182,8 @@ public enum PersonReadRun {
         case failed(String)
         /// "Too many requests" or "overloaded".
         case busy
-        /// The run stopped its requests before this one's answer.
+        /// The run's own task was cancelled before this one's answer.
         case cancelled
-    }
-
-    enum Event: Sendable {
-        case landed(Int, Reply)
-        /// The watch saw a call, or the switch off.
-        case stop(String)
-        case idle
     }
 
     /// What the run does about the next person.
@@ -199,10 +192,24 @@ public enum PersonReadRun {
         case skip
         /// Not beside the requests that are out: asked again after the next answer.
         case wait
-        case stop(String, cancels: Bool)
+        case stop(String)
         /// The pack cannot hold a pattern: noted, with no request.
         case none(PersonReadLedger.Entry, first: Bool)
         case send(PersonReadEvidence, PersonReadLedger.Entry, full: Double, first: Bool)
+    }
+
+    /// The pack of a person who waits at a cap for an answer. The run reads the meetings and the coach's memory
+    /// again at each try; while both are as they were, the pack of before is the pack of now.
+    struct Held {
+        private var last: (person: String, gone: Set<String>, memory: CoachProfile, pack: PersonReadEvidence)?
+
+        mutating func pack(of person: String, gone: Set<String>, memory: CoachProfile, make: () -> PersonReadEvidence?) -> PersonReadEvidence? {
+            if let last, last.person == person, last.gone == gone, last.memory == memory { return last.pack }
+            last = make().map { (person, gone, memory, $0) }
+            return last?.pack
+        }
+
+        mutating func clear() { last = nil }
     }
 
     /// What the run keeps of a request that is out.
@@ -213,21 +220,13 @@ public enum PersonReadRun {
         var calls: [String]
     }
 
-    /// Looks for a call, and for the switch that went off, while requests are out: they take minutes.
-    static func watching(every pause: Duration, isLive: @escaping @Sendable () async -> Bool, isOn: @escaping @Sendable () async -> Bool) async -> Event {
-        while true {
-            do { try await Task.sleep(for: pause) } catch { return .idle }
-            if await isLive() { return .stop("a call") }
-            if !(await isOn()) { return .stop("the coach is off") }
-        }
-    }
-
     /// `spent(since)`: the coach's dollars in the usage log from a time on. `save`: how the app saves a read through
     /// its one writer of the coach's memory; nil saves to the folder here. `facts`: the app's rows of history.
-    /// `isLive` and `isOn` are asked before each person, and each `watch` while requests are out (nil: only before
-    /// each person): a call or the coach turned off ends the run, the requests that are out are cancelled with
-    /// nothing saved and no failure of their people, and the next run goes on with them. `progress` gets the first
-    /// round's count at its start and after each person.
+    /// `isLive` and `isOn` are asked before each person, and before the second try after a reply that was cut off:
+    /// with a call or the coach turned off no new request starts, and the next run goes on with the next person.
+    /// The requests that are out run to their end and are saved as any answer: the provider bills a request that
+    /// is cancelled, so a cancel would only throw its price away. Only a run whose own task is cancelled ends its
+    /// requests. `progress` gets the first round's count at its start and after each person.
     ///
     /// A run can take many minutes, so it reads the people and the meetings again before each person and before each
     /// save: a person who went away or keeps no read since the start is not asked, a meeting that left is not in
@@ -236,7 +235,7 @@ public enum PersonReadRun {
     /// The money with several requests out: `PersonReadFlight`. How many are out, the failures in a row, and a
     /// provider with no room: `PersonReadLane`.
     public static func run(llm: any LanguageModel, paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]? = nil,
-                           perRun: Int = PersonReadBacklog.perRun, width: Int = PersonReadRun.width, watch: Duration? = PersonReadRun.watch,
+                           perRun: Int = PersonReadBacklog.perRun, width: Int = PersonReadRun.width,
                            now: @escaping @Sendable () -> Date = Date.init,
                            spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
                            isOn: @escaping @Sendable () async -> Bool = { true },
@@ -270,7 +269,7 @@ public enum PersonReadRun {
         var left = firsts ?? 0, firstTried = 0, rewrites = 0, changed = false
         // The dollars of the run that the ledger has: each answer adds what was spent since the answer before it.
         var counted = 0.0
-        var sent: [Int: Sent] = [:], asked: Set<String> = []
+        var sent: [Int: Sent] = [:], asked: Set<String> = [], held = Held()
         let round = left > 0 ? PersonReadBacklog.progress(candidates: candidates, ledger: ledger, retrying: estimate.retrying) : nil
         out.progress = round
         if let round { await progress?(round) }
@@ -311,8 +310,8 @@ public enum PersonReadRun {
             if isFirst, left <= 0 { return .skip }
             // The first round has no limit of people for a run; a rewrite has.
             if !isFirst, rewrites >= perRun { return .skip }
-            if await isLive() { return .stop("a call", cancels: true) }
-            guard await isOn() else { return .stop("the coach is off", cancels: true) }
+            if await isLive() { return .stop("a call") }
+            guard await isOn() else { return .stop("the coach is off") }
             // The people as they are now: "Keep a read" may be off for this person since the start, or the person
             // deleted or merged.
             switch subject(candidate.person, start: context.saved, now: CoachPeople.read(paths: paths)) {
@@ -321,7 +320,7 @@ public enum PersonReadRun {
                 changed = true
                 return .skip
             case .unknown:
-                return .stop("the people could not be read", cancels: false)
+                return .stop("the people could not be read")
             }
             // The dollars of each kind go to its own cap: a rewrite waits for the first round's requests.
             if !isFirst, sent.values.contains(where: \.isFirst) { return .wait }
@@ -329,7 +328,10 @@ public enum PersonReadRun {
             let gone = Set(context.readCalls(of: candidate.person).filter { !isHere($0, paths: paths) })
             if !gone.isEmpty { changed = true }
             let memory = CoachProfile.peek(in: paths.coach)
-            guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: memory, gone: gone) else { return .skip }
+            let pack = held.pack(of: candidate.person, gone: gone, memory: memory) {
+                PersonReadEvidence.build(person: candidate.person, context: context, profile: memory, gone: gone)
+            }
+            guard let evidence = pack else { return .skip }
             let entry = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls - gone.count, result: .tooFew)
             guard evidence.canStand else {
                 if isFirst { left -= 1 }
@@ -343,7 +345,7 @@ public enum PersonReadRun {
             let before: Double
             if isFirst {
                 guard let spent = await flight.startFirst(candidate.person, full: full, worst: worst) else {
-                    return lane.flying.isEmpty ? .stop("the cap", cancels: false) : .wait
+                    return lane.flying.isEmpty ? .stop("the cap") : .wait
                 }
                 (before, left) = (spent, left - 1)
             } else {
@@ -354,10 +356,11 @@ public enum PersonReadRun {
                     // The people stay due.
                     let due = candidates[index...].filter { !($0.due == .first && !ledger.firstRoundDone) }.count
                     Log.info(capLine(due: due, room: room))
-                    return .stop("the cap of the rewrites", cancels: false)
+                    return .stop("the cap of the rewrites")
                 }
                 (before, rewrites) = (spent, rewrites + 1)
             }
+            held.clear()
             // With nobody out, the dollars of the ledger count from here, as with one request at a time.
             if lane.flying.isEmpty { counted = before }
             return .send(evidence, entry, full: full, first: isFirst)
@@ -427,18 +430,18 @@ public enum PersonReadRun {
                 (entry, counts, done) = (nil, false, false)
                 if was.isFirst { left += 1 } else { rewrites -= 1 }
             case .cancelled:
-                // No failure of the person either. What the request cost until it ended counts.
+                // No failure of the person either, and no request of the round's count. What the request cost
+                // until it ended counts.
                 lane.land(candidate.person, .cancelled)
                 Log.info("Person read: 1 request cancelled, nothing saved")
                 out.cancelled += 1
-                (entry, done) = (nil, false)
+                (entry, counts, done) = (nil, false, false)
             }
             await note(candidate, first: was.isFirst, entry: entry, dollars: dollars, went: true, counts: counts, done: done)
-            if lane.ended, out.stopped == nil { out.stopped = "an error" }
+            if let end = lane.end, out.stopped == nil { out.stopped = end == .busy ? "the provider is busy" : "an error" }
         }
 
-        await withTaskGroup(of: Event.self) { group in
-            if let watch { group.addTask { await Self.watching(every: watch, isLive: isLive, isOn: isOn) } }
+        await withTaskGroup(of: (Int, Reply).self) { group in
             var next = 0
             while true {
                 // The run's own task was cancelled: its requests end with it, and no new one starts.
@@ -453,9 +456,7 @@ public enum PersonReadRun {
                     let candidate = candidates[index]
                     switch step {
                     case .skip, .wait: break
-                    case .stop(let why, let cancels):
-                        out.stopped = why
-                        if cancels { group.cancelAll() }
+                    case .stop(let why): out.stopped = why
                     case .none(let entry, let isFirst):
                         await note(candidate, first: isFirst, entry: entry, dollars: 0, went: false, counts: true, done: true)
                     case .send(let evidence, let entry, let full, let isFirst):
@@ -465,30 +466,28 @@ public enum PersonReadRun {
                         let person = candidate.person, at = now()
                         group.addTask {
                             do {
-                                // A reply that was cut off is paid for. One more request goes only when it fits in
-                                // the cap with what is spent and what the others that are out may cost; else the
-                                // person is failed for now.
-                                let result = try await writer.read(evidence, now: at, secondTry: { await flight.secondTry(person, full: full, first: isFirst) })
-                                // An answer that comes after the run stopped its requests is not saved.
-                                return .landed(index, Task.isCancelled ? .cancelled : .read(result))
+                                // A reply that was cut off is paid for. One more request is a new request: none
+                                // with a call or the switch off, and only when it fits in the cap with what is
+                                // spent and what the others that are out may cost. Else the person is failed for
+                                // now.
+                                let result = try await writer.read(evidence, now: at, secondTry: {
+                                    if await isLive() { return false }
+                                    guard await isOn() else { return false }
+                                    return await flight.secondTry(person, full: full, first: isFirst)
+                                })
+                                // An answer that comes after the run's task was cancelled is not saved.
+                                return (index, Task.isCancelled ? .cancelled : .read(result))
                             } catch {
-                                if Task.isCancelled || error is CancellationError { return .landed(index, .cancelled) }
-                                return .landed(index, PersonReadWriter.isBusy(error) ? .busy : .failed("\(error)"))
+                                if Task.isCancelled || error is CancellationError { return (index, .cancelled) }
+                                return (index, PersonReadWriter.isBusy(error) ? .busy : .failed("\(error)"))
                             }
                         }
                     }
                 }
-                guard !lane.flying.isEmpty, let event = await group.next() else { break }
-                switch event {
-                case .landed(let index, let reply): await land(index, reply)
-                case .stop(let why):
-                    // A call started, or the switch went off, while requests are out: they end now.
-                    if out.stopped == nil { out.stopped = why }
-                    group.cancelAll()
-                case .idle: break
-                }
+                // A call or the switch off stops only the starts: the requests that are out run to their end.
+                guard !lane.flying.isEmpty, let (index, reply) = await group.next() else { break }
+                await land(index, reply)
             }
-            group.cancelAll()
         }
 
         // The first round ends when it had its yes and nobody waits for a first read any more: also nobody whose
