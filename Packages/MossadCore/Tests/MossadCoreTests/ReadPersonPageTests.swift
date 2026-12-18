@@ -95,6 +95,14 @@ final class ReadPersonPageTests: XCTestCase {
         XCTAssertTrue(read("id-lou").contains("The coach's read: not yet. The coach is reading your calls with Lou."))
     }
 
+    func testAReadWithNoHeadlineStartsWithItsSections() throws {
+        var memory = try CoachProfile.load(from: world.paths.coach)
+        memory.people["Sam Carter"]?.brief?.headline = ""
+        try memory.save(to: world.paths.coach)
+        let text = read("id-sam")
+        XCTAssertTrue(text.contains("The coach's read (from 30 calls):\nHow Sam thinks:\n- Sam tests a new idea"), text)
+    }
+
     func testTheNewPartsAreOfTheOverview() {
         let meetings = read("id-sam", sections: ["meetings"])
         for part in newParts { XCTAssertFalse(meetings.contains(part), part) }

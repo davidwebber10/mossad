@@ -39,6 +39,15 @@ final class PersonPageLeavesTests: XCTestCase {
         XCTAssertNil(input.people.first { $0.name == "Ana Ruiz" }?.brief)
         XCTAssertEqual(input.people.first { $0.name == "Sam Carter" }?.brief?.style, PersonBrief.currentStyle, "the read of now stays")
 
+        // The prep page's maker itself, with the memory as the app holds it.
+        let meeting = UpcomingMeeting(title: "Review", start: invite.start, end: invite.end, attendees: invite.attendees, platform: .meet,
+                                      link: URL(string: "https://meet.google.com/abc-defg-hij"))
+        let page = MeetingPrep(meeting: meeting, owner: PersonPageWorld.owner, records: world.records, facts: nil, commitments: nil,
+                               people: tools.fullDirectory, now: PersonPageWorld.now, memory: memory, saved: tools.coachPeople)
+        XCTAssertEqual(page.coach.people.map(\.name).sorted(), ["Ana Ruiz", "Sam Carter"])
+        XCTAssertNil(page.coach.people.first { $0.name == "Ana Ruiz" }?.brief)
+        XCTAssertNotNil(page.coach.people.first { $0.name == "Sam Carter" }?.brief)
+
         XCTAssertFalse(try digest().contains("OLDER READ"))
 
         // What the sync sends, with and without the owner's name: the people file says who the owner is.

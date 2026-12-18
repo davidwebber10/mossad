@@ -35,7 +35,7 @@ extension ChatTools {
         guard let brief = page.read else {
             return (page.readNeeds ?? page.readComing).map { ["The coach's read: not yet. \($0)"] } ?? []
         }
-        var lines = ["The coach's read (from \(brief.calls) \(brief.calls == 1 ? "call" : "calls")): \(brief.headline)"]
+        var lines = ["The coach's read (from \(brief.calls) \(brief.calls == 1 ? "call" : "calls")):" + (brief.headline.nonBlank.map { " \($0)" } ?? "")]
         for section in brief.sections where !section.points.isEmpty {
             lines.append("\(section.title):")
             lines += section.points.map { point in
