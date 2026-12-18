@@ -24,6 +24,8 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
     /// What a real model does with its usage log: one row for each request.
     var log: UsageLog?
     var tokens: (input: Int, output: Int, model: String)?
+    /// What happens on the Mac while a request is out, by the request's number from 1.
+    var onRequest: ((Int) -> Void)?
 
     init(writer: [String: Any]) { self.writer = writer }
 
@@ -40,6 +42,7 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
 
     private func answer<Output: Decodable>(_ request: Request) throws -> Output {
         requests.append(request)
+        onRequest?(requests.count)
         if tooLargeAt.contains(requests.count) { throw SummaryError.http(400, #"{"error":{"message":"prompt is too long: 250000 tokens > 200000 maximum"}}"#) }
         if fails || failsAt.contains(requests.count) { throw SummaryError.http(500, "") }
         if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: request.purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }

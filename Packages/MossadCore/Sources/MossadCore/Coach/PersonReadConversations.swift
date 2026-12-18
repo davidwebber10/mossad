@@ -2,9 +2,11 @@ import Foundation
 
 extension PersonReadEvidence {
     /// The pack of one person: the newest read calls whole, up to the budget. Nil for a person with no read call.
-    public static func build(person: String, context c: Context, profile: CoachProfile, budget: Int = packCharacters) -> PersonReadEvidence? {
+    /// `gone`: the calls that left this profile since the context was made (a Delete, a move): nothing of them is
+    /// in the pack, and no habit counts them.
+    public static func build(person: String, context c: Context, profile: CoachProfile, budget: Int = packCharacters, gone: Set<String> = []) -> PersonReadEvidence? {
         let person = c.saved.isEmpty ? person : c.saved.canonical(person)
-        guard let read = c.read[person], !read.isEmpty else { return nil }
+        guard let read = c.read[person]?.filter({ !gone.contains($0.key) }), !read.isEmpty else { return nil }
         let records = read.keys.compactMap { c.records[$0] }.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
         let name = c.saved.name(of: person) ?? records.last.flatMap { r in read[r.id]?.sorted().first.flatMap { r.speakerNames[$0] } } ?? ""
 

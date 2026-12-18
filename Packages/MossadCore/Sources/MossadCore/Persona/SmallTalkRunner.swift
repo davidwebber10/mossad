@@ -220,10 +220,7 @@ public actor SmallTalkRunner {
     }
 
     /// The meeting is still this profile's, as the disk says now: a run can be long.
-    private func isHere(_ id: String) -> Bool {
-        guard !DeleteLedger.ids(paths).contains(id), let r = try? CallRecord.load(from: paths.callDirectory(id)) else { return false }
-        return r.status == .written && r.moveTo == nil
-    }
+    private func isHere(_ id: String) -> Bool { PersonReadRun.isHere(id, paths: paths) }
 
     /// A new call has no cap, so its spend is not kept.
     private func charge(_ dollars: Double, _ group: Group, _ ledger: inout SmallTalkLedger) {
