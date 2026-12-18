@@ -141,7 +141,11 @@ final class ExportPersonPageTests: XCTestCase {
         let d = try document(world.tools(personas: false).exportPersonProfile("id-sam"))
         XCTAssertNil(try hero(d).archetype)
         XCTAssertEqual(try hero(d).powers, [])
-        XCTAssertEqual(Array(sections(d).prefix(5)), ["Pulse", "You and Sam", "Small talk", "Signature phrases", "By the numbers"])
+        XCTAssertEqual(Array(sections(d).prefix(4)), ["Pulse", "You and Sam", "Signature phrases", "By the numbers"], "small talk goes with the reads")
+        for words in ["Puglia", "Otto", "cup final", "Only what Sam said"] { XCTAssertFalse(d.allText.contains { $0.contains(words) }, words) }
+        // The same for extras that hold small talk: the document's own rule, not only the page's.
+        let given = try document(world.tools(personas: false).exportPersonProfile("id-sam", extras: PersonExportExtras(smallTalk: [ExportItem("Sam got a puppy.", trailing: nil)])))
+        XCTAssertFalse(sections(given).contains("Small talk"))
         let both = group("You and Sam", in: d)
         XCTAssertEqual(both.count, 2, "the split and the tiles, without the sentences from the habits")
         XCTAssertFalse(d.blocks.contains(.pageBreak))

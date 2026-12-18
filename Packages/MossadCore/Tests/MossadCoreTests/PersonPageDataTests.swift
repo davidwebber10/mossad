@@ -230,12 +230,14 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertEqual(off.readPoints, [:])
         XCTAssertNil(off.readNeeds)
         XCTAssertNil(off.readComing)
-        // The counts and the person's own words stay.
+        // Small talk is the coach's memory of the person too: it goes with the reads.
+        XCTAssertFalse(on.smallTalk.isEmpty || on.askAbout.isEmpty)
+        XCTAssertEqual(off.smallTalk, [])
+        XCTAssertEqual(off.askAbout, [])
+        // The counts and the person's phrases stay.
         XCTAssertEqual(off.pulse, on.pulse)
         XCTAssertEqual(off.talk, on.talk)
         XCTAssertEqual(off.phrases, on.phrases)
-        XCTAssertEqual(off.smallTalk, on.smallTalk)
-        XCTAssertEqual(off.askAbout, on.askAbout)
         // And the reads off never says "needs more" of a thin person.
         XCTAssertNil(try XCTUnwrap(page("id-ana", personas: false)).readNeeds)
     }
@@ -285,6 +287,18 @@ final class PersonPageDataTests: XCTestCase {
         XCTAssertEqual(none.smallTalk, [])
         XCTAssertEqual(none.askAbout, [])
         XCTAssertNotNil(none.read, "the rest of the page stays")
+    }
+
+    func testSmallTalkShowsOnlyWhereTheReadsShow() throws {
+        // The reads of people off, or the coach off: the place shows no read, so it shows no small talk.
+        for (coach, reads) in [(true, false), (false, true), (false, false)] {
+            let shows = MCPServer.showsPersonas(coachEnabled: coach, personaEnabled: reads, personaInMCP: true)
+            let p = try XCTUnwrap(page("id-sam", personas: shows))
+            XCTAssertEqual(p.smallTalk, [], "coach \(coach), reads \(reads)")
+            XCTAssertEqual(p.askAbout, [], "coach \(coach), reads \(reads)")
+        }
+        let on = try XCTUnwrap(page("id-sam", personas: MCPServer.showsPersonas(coachEnabled: true, personaEnabled: true, personaInMCP: true)))
+        XCTAssertEqual(on.smallTalk.count, 4)
     }
 
     func testAMeetingThatLeftGivesNothing() throws {

@@ -6,7 +6,8 @@ extension ChatTools {
     /// Nil for an id that is no live person; a merged record is read as the person who took it in. The place is
     /// this value of the tools: `personaTraits` says whether the coach's read shows here. `phrases`: the person's
     /// phrases when the caller keeps them; nil counts them now, over every meeting. `smallTalk` false reads no
-    /// small talk at all. A meeting that `records` does not hold gives nothing.
+    /// small talk at all, and small talk is the coach's memory of a person, so it shows only where the read does.
+    /// A meeting that `records` does not hold gives nothing.
     public func personPage(_ id: String, phrases: [SignaturePhrase]? = nil, smallTalk: Bool = true, now: Date? = nil,
                            calendar: Calendar = .current) -> PersonPageData? {
         guard let p = saved.person(id) else { return nil }
@@ -33,7 +34,7 @@ extension ChatTools {
         page.talk = Self.talk(PersonRelation(name: name, personID: pid, owner: owner, records: records, nameIsUnique: true, now: now, calendar: calendar))
         page.phrases = phrases ?? SignaturePhrases.compute(records: records, saved: people, owner: owner, names: phraseNames, now: now)[pid] ?? []
         guard let paths else { return page }
-        if smallTalk, settings.smallTalk {
+        if smallTalk, settings.smallTalk, page.showsRead {
             let standing = SmallTalkRules.standing(SmallTalkStore(paths: paths).facts(of: pid, saved: people, readOnly: true), records: byID, saved: people)
             page.smallTalk = SmallTalkRules.shown(standing)
             page.askAbout = SmallTalkRules.askAbout(standing, now: now, calendar: calendar)
