@@ -171,34 +171,148 @@ final class PersonReadRunTests: XCTestCase {
         XCTAssertEqual(out.tried, 0)
     }
 
-    func testThreePeopleForARunNoRequestWhileACallRecordsAndWordsForAnybodyAreDropped() async throws {
+    /// Sam and `more` other people, each over the bar with 6 read calls.
+    private func people(_ more: Int) -> ReadFixture {
         var f = ReadFixture.samOverTheBar()
-        f.more = ["Kit Moss", "Rae Lind"].map { ReadFixture.person($0) }
-        for (n, p) in [f.ana, f.lee, f.more[0], f.more[1]].enumerated() {
-            for i in 0..<6 { f.keep(f.usual("o\(n)\(i)", daysAgo: Double(10 + i * 7), with: p.displayName, title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: p) }
+        let names = ["Kit Moss", "Rae Lind", "Jo Frey", "Max Hale", "Ida Voss", "Ned Crane", "Uma Bell", "Cal Reyes", "Fay Hart", "Gus Lane", "Pia Dunn", "Ty Marsh"]
+        f.more = names.prefix(more).map { ReadFixture.person($0) }
+        for (n, p) in f.more.enumerated() {
+            for i in 0..<6 { f.keep(f.usual("o\(n)x\(i)", daysAgo: Double(10 + i * 7), with: p.displayName, title: i.isMultiple(of: 2) ? "Freight plan" : "Hiring sync"), of: p) }
         }
-        try write(f)
+        return f
+    }
+
+    func testAfterTheYesTheFirstRoundGoesThroughEveryPersonInOneRun() async throws {
+        try write(people(12))
+        var state = PersonReadBacklog.state(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        XCTAssertEqual(state.estimate.people, 13)
+        XCTAssertNil(state.progress, "nothing runs before the yes")
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        state = PersonReadBacklog.state(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        XCTAssertEqual(state.progress, PersonReadBacklog.Progress(done: 0, of: 13))
+
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        model.writers = PersonReadWriterTests.drafts(13)
+        final class Seen: @unchecked Sendable { var all: [PersonReadBacklog.Progress] = [] }
+        let seen = Seen()
+        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
+                                          spent: { _ in 0 }, isLive: { false }, progress: { seen.all.append($0) })
+        XCTAssertNil(out.stopped)
+        XCTAssertEqual(out.tried, 13)
+        XCTAssertEqual(out.written, 13)
+        XCTAssertEqual(model.requests.count, 26, "a writer's request and a judge's for each person, in one run")
+        XCTAssertEqual(model.requests.map(\.isJudge), (0..<13).flatMap { _ in [false, true] }, "one person after the other")
+        XCTAssertEqual(seen.all.map(\.done), Array(0...13))
+        XCTAssertEqual(Set(seen.all.map(\.of)), [13])
+        XCTAssertEqual(out.progress, PersonReadBacklog.Progress(done: 13, of: 13))
+        XCTAssertEqual(out.decision, .done)
+        let ledger = PersonReadLedger.load(from: paths.coach)
+        XCTAssertTrue(ledger.firstRoundDone)
+        XCTAssertEqual(ledger.firstPeople, 13)
+        XCTAssertEqual(CoachProfile.peek(in: paths.coach).people.values.filter { $0.brief?.style == 3 }.count, 13)
+
+        // A second run after the round sends nothing.
+        out = await run(model)
+        XCTAssertEqual(model.requests.count, 26)
+        XCTAssertEqual(out.tried, 0)
+        XCTAssertNil(out.progress)
+        XCTAssertNil(PersonReadBacklog.state(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now).progress)
+        XCTAssertEqual(PersonReadBacklog.Progress(done: 4, of: 13).text, "The coach is writing the reads: 4 of 13 people done.")
+    }
+
+    func testACallStopsTheFirstRoundAndTheNextRunGoesOnWithTheNextPerson() async throws {
+        try write(people(12))
         PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        model.writers = PersonReadWriterTests.drafts(13)
         var out = await run(model, live: true)
         XCTAssertEqual(out.stopped, "a call")
         XCTAssertTrue(model.requests.isEmpty)
+
+        // The call starts after person 4: the check at the start and 4 checks say no, the next says yes.
+        final class Checks: @unchecked Sendable { var count = 0 }
+        let checks = Checks()
+        out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
+                                      spent: { _ in 0 }, isLive: { checks.count += 1; return checks.count > 5 })
+        XCTAssertEqual(out.stopped, "a call")
+        XCTAssertEqual(out.tried, 4)
+        XCTAssertEqual(model.requests.count, 8)
+        XCTAssertEqual(out.progress, PersonReadBacklog.Progress(done: 4, of: 13))
+        let first = PersonReadLedger.load(from: paths.coach)
+        XCTAssertFalse(first.firstRoundDone)
+        XCTAssertEqual(first.people.count, 4)
+        XCTAssertEqual(PersonReadBacklog.state(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now).progress,
+                       PersonReadBacklog.Progress(done: 4, of: 13))
+
+        // The next run starts at person 5 and sends nothing for the first 4 again.
         out = await run(model)
+        XCTAssertNil(out.stopped)
+        XCTAssertEqual(out.tried, 9)
+        XCTAssertEqual(model.requests.count, 26)
+        let after = PersonReadLedger.load(from: paths.coach)
+        XCTAssertTrue(after.firstRoundDone)
+        XCTAssertEqual(after.people.count, 13)
+        for (id, entry) in first.people { XCTAssertEqual(after.people[id], entry) }
+    }
+
+    func testTheCoachTurnedOffStopsTheRoundAndOneFailureDoesNot() async throws {
+        try write(people(3))
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        model.writers = PersonReadWriterTests.drafts(4)
+        final class Checks: @unchecked Sendable { var count = 0 }
+        let checks = Checks()
+        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
+                                          spent: { _ in 0 }, isLive: { false }, isOn: { checks.count += 1; return checks.count <= 1 })
+        XCTAssertEqual(out.stopped, "the coach is off")
+        XCTAssertEqual(out.tried, 1)
+        // One request that fails is remembered and the round goes on; two in a row stop the run, and the others stay due.
+        model.failsAt = [2]
+        out = await run(model)
+        XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 3)
+        XCTAssertEqual(out.failed, 1)
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people.values.filter { $0.result == .failed }.count, 1)
+    }
+
+    func testTwoFailuresInARowStopTheRunAndTheOthersStayDue() async throws {
+        try write(people(3))
+        PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        model.fails = true
+        let out = await run(model)
+        XCTAssertEqual(out.stopped, "an error")
+        XCTAssertEqual(out.tried, 2)
+        XCTAssertEqual(model.requests.count, 2)
+        let ledger = PersonReadLedger.load(from: paths.coach)
+        XCTAssertEqual(ledger.people.count, 2)
+        XCTAssertFalse(ledger.firstRoundDone, "two people were not tried")
+    }
+
+    func testThreeRewritesForARunAndWordsForAnybodyAreDropped() async throws {
+        let f = people(4)
+        try write(f)
+        // Everybody has a read from the first round, and 3 calls more since it.
+        var profile = CoachProfile()
+        for p in [f.sam] + f.more { profile.setBrief(read(calls: 3, daysAgo: 5), for: p.displayName, people: f.saved) }
+        try profile.save(to: paths.coach)
+        var ledger = PersonReadLedger()
+        ledger.firstRoundDone = true
+        ledger.approval = PersonReadLedger.Approval(date: now, model: "claude-sonnet-4-5", cap: 20, people: nil)
+        ledger.save(to: paths.coach)
+        let model = ReadStubModel(writer: PersonReadWriterTests.draft())
+        var out = await run(model)
+        XCTAssertEqual(out.tried, PersonReadBacklog.perRun)
+        XCTAssertNil(out.progress, "no round runs")
         // The stub writes the same words for everybody. Two people may have them; for the third they are words for
-        // anybody, so code drops them, the judge is not asked, and nothing is saved.
+        // anybody, so code drops them, the judge is not asked, and the read of before stays.
         XCTAssertEqual(out.written, 2)
         XCTAssertEqual(model.requests.count, 5)
-        XCTAssertFalse(PersonReadLedger.load(from: paths.coach).firstRoundDone, "two people still wait")
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).rewrites.count, 3)
         out = await run(model)
         XCTAssertEqual(out.tried, 2)
-        XCTAssertEqual(out.written, 0)
         XCTAssertEqual(model.requests.count, 7)
-        let ledger = PersonReadLedger.load(from: paths.coach)
-        XCTAssertTrue(ledger.firstRoundDone)
-        XCTAssertEqual(ledger.people.values.filter { $0.result == .written }.count, 2)
-        XCTAssertEqual(ledger.people.values.filter { $0.result == .tooFew }.count, 3)
-        XCTAssertEqual(CoachProfile.peek(in: paths.coach).people.values.filter { $0.brief?.style == 3 }.count, 2)
+        XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people.values.filter { $0.result == .tooFew }.count, 3)
     }
 
     func testADraftWithTooFewSectionsSavesNothingAndWaitsForThreeMoreCalls() async throws {
@@ -230,7 +344,7 @@ final class PersonReadRunTests: XCTestCase {
         guard case .wait(.capReached) = out.decision else { return XCTFail("\(out.decision)") }
         model.fails = true
         out = await run(model)
-        XCTAssertEqual(out.stopped, "an error")
+        XCTAssertEqual(out.failed, 1)
         XCTAssertEqual(PersonReadLedger.load(from: paths.coach).people.values.first?.result, .failed)
         XCTAssertNil(CoachProfile.peek(in: paths.coach).people["Sam Carter"]?.brief)
     }

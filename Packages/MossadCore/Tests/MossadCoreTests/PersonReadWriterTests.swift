@@ -13,9 +13,13 @@ final class ReadStubModel: LanguageModel, @unchecked Sendable {
     }
 
     var writer: [String: Any]
+    /// A draft for each writer's request in turn, when the people of a run must not get the same words.
+    var writers: [[String: Any]] = []
     var yes: [String: [String]] = [:]
     var silent: Set<String> = []
     var fails = false
+    /// The writer's requests that fail, counted from 1.
+    var failsAt: Set<Int> = []
     private(set) var requests: [Request] = []
     /// What a real model does with its usage log: one row for each request.
     var log: UsageLog?
@@ -29,9 +33,10 @@ final class ReadStubModel: LanguageModel, @unchecked Sendable {
         let props = schema["properties"] as? [String: Any] ?? [:]
         let isJudge = props["points"] != nil
         requests.append(Request(system: system, user: user, effort: effort, purpose: purpose, isJudge: isJudge))
-        if fails { throw SummaryError.http(500, "") }
+        if fails || (!isJudge && failsAt.contains(requests.filter { !$0.isJudge }.count)) { throw SummaryError.http(500, "") }
         if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }
         var object = writer
+        if !isJudge, !writers.isEmpty { object = writers[min(requests.filter { !$0.isJudge }.count - 1, writers.count - 1)] }
         if isJudge {
             let ids = user.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3).prefix { $0 != " " }) }
             object = ["points": ids.filter { !silent.contains($0) }.map { id -> [String: Any] in
@@ -60,6 +65,22 @@ final class PersonReadWriterTests: XCTestCase {
             "expects": [ReadStubModel.insight("P1 holds people to the date they gave, also when nobody asks.", ["M1", "M2"])],
             "watch_out": [ReadStubModel.insight("P1 checks with Operations before a yes.", ["M1", "M2", "M3"])],
         ]
+    }
+
+    /// The draft with words of its own for each of `count` people, so no point is "words for anybody".
+    static func drafts(_ count: Int) -> [[String: Any]] {
+        let starts = ["ba", "ce", "di", "fo", "gu", "ha", "je", "ki", "lo", "mu", "na", "pe", "ri", "so", "tu", "ve"]
+        let ends = ["lam", "ten", "vik", "sor", "dun", "pym"]
+        return (0..<count).map { i in
+            let own = ", as with " + ends.map { starts[i % starts.count] + $0 }.joined(separator: " ")
+            func vary(_ value: Any) -> Any {
+                if let list = value as? [[String: Any]] { return list.map { vary($0) } }
+                guard var point = value as? [String: Any], let text = point["text"] as? String else { return value }
+                point["text"] = text.dropLast() + own + "."
+                return point
+            }
+            return draft().mapValues(vary)
+        }
     }
 
     private let evidence = ReadFixture.samOverTheBar().evidence()!

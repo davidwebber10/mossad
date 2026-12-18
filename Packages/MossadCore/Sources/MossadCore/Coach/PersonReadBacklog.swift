@@ -267,6 +267,30 @@ public enum PersonReadBacklog {
         return out
     }
 
+    // MARK: How far the first round is
+
+    /// The people of the first round who were tried, of all its people. For the page and Settings while it runs.
+    public struct Progress: Equatable, Sendable {
+        public var done: Int
+        public var of: Int
+
+        public init(done: Int, of: Int) {
+            self.done = done
+            self.of = of
+        }
+
+        public var text: String { "The coach is writing the reads: \(done) of \(of) \(of == 1 ? "person" : "people") done." }
+    }
+
+    /// Nil before the owner's yes and after the round. `candidates`: the people due now.
+    public static func progress(candidates: [Candidate], ledger: PersonReadLedger) -> Progress? {
+        guard !ledger.firstRoundDone, ledger.approval != nil else { return nil }
+        let waiting = Set(candidates.filter { $0.due == .first }.map(\.person))
+        let all = waiting.union(ledger.people.keys)
+        guard !all.isEmpty else { return nil }
+        return Progress(done: all.count - waiting.count, of: all.count)
+    }
+
     // MARK: The cap of the rewrites
 
     /// What the reads outside the first round may still spend. They have no yes of their own.
@@ -307,13 +331,13 @@ public enum PersonReadBacklog {
     /// The estimate of the first round and what the run would do now, for the row in Settings > Coach. It reads the
     /// profile and sends nothing.
     public static func state(paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]? = nil,
-                             now: Date = Date()) -> (estimate: Estimate, decision: Decision) {
+                             now: Date = Date()) -> (estimate: Estimate, decision: Decision, progress: Progress?) {
         let context = PersonReadEvidence.Context.load(paths: paths, owner: owner, facts: facts ?? [])
         let profile = CoachProfile.peek(in: paths.coach)
         let ledger = PersonReadLedger.load(from: paths.coach)
-        let estimate = estimate(candidates: due(context: context, profile: profile, ledger: ledger, now: now), context: context, profile: profile, model: model,
-                                service: service, now: now)
-        return (estimate, decide(ledger: ledger, estimate: estimate, now: now))
+        let candidates = due(context: context, profile: profile, ledger: ledger, now: now)
+        let estimate = estimate(candidates: candidates, context: context, profile: profile, model: model, service: service, now: now)
+        return (estimate, decide(ledger: ledger, estimate: estimate, now: now), progress(candidates: candidates, ledger: ledger))
     }
 
     /// The owner's yes in Settings > Coach: for this model, with the cap of its estimate.

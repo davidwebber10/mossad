@@ -91,21 +91,30 @@ extension CoachProfile {
     }
 }
 
-/// One run of the reads in the app: up to 3 people, the first round only after the owner's yes, never while a
-/// call records. The cost is the coach's, with no call.
+/// One run of the reads in the app. After the owner's yes, the first round goes through every person over the bar
+/// in this one run, one person after the other; the rewrites after it are 3 people for a run. Never while a call
+/// records. The cost is the coach's, with no call.
 public enum PersonReadRun {
     public struct Outcome: Sendable, Equatable {
         /// The people whose requests went, and the reads that were saved.
         public var tried = 0
         public var written = 0
         public var requests = 0
+        /// The people whose request failed: tried again after `PersonReadBacklog.retryHours`.
+        public var failed = 0
         public var decision: PersonReadBacklog.Decision = .done
         public var estimate: PersonReadBacklog.Estimate?
         /// The line for Settings > Coach while the first round waits, and what a yes would give.
         public var note: String?
         public var yesGives: Double?
+        /// Why the run ended early: "a call", "the coach is off", "the cap", "the cap of the rewrites", "an error".
         public var stopped: String?
+        /// How far the first round is. Nil when no round runs: before the yes, and after the round.
+        public var progress: PersonReadBacklog.Progress?
     }
+
+    /// Two requests in a row that fail end the run: the provider does not answer, and the people left stay due.
+    static let failuresInARow = 2
 
     /// The one log line when the rewrites stop at their cap: counts only.
     static func capLine(due: Int, room: PersonReadBacklog.Room) -> String {
@@ -119,9 +128,13 @@ public enum PersonReadRun {
 
     /// `spent(since)`: the coach's dollars in the usage log from a time on. `save`: how the app saves a read through
     /// its one writer of the coach's memory; nil saves to the folder here. `facts`: the app's rows of history.
+    /// `isLive` and `isOn` are asked before each person: a call or the coach turned off ends the run, and the next
+    /// run goes on with the next person. `progress` gets the first round's count at its start and after each person.
     public static func run(llm: any LanguageModel, paths: Paths, owner: String, model: String, service: UsageEvent.Service, facts: [MeetingFacts]? = nil,
                            perRun: Int = PersonReadBacklog.perRun, now: @escaping @Sendable () -> Date = Date.init,
                            spent: @escaping @Sendable (Date) -> Double, isLive: @escaping @Sendable () async -> Bool,
+                           isOn: @escaping @Sendable () async -> Bool = { true },
+                           progress: (@Sendable (PersonReadBacklog.Progress) async -> Void)? = nil,
                            save: (@Sendable (_ name: String, _ brief: PersonBrief) async throws -> Void)? = nil) async -> Outcome {
         var out = Outcome()
         if await isLive() { out.stopped = "a call"; return out }
@@ -143,12 +156,18 @@ public enum PersonReadRun {
         let price = PersonReadBacklog.price(service: service, model: model)
         let writer = PersonReadWriter(llm: llm)
         let phase = PersonaBudget.second(now())
-        var left = firsts ?? 0, firstTried = 0
+        var left = firsts ?? 0, firstTried = 0, rewrites = 0, failures = 0
+        let round = left > 0 ? PersonReadBacklog.progress(candidates: candidates, ledger: ledger) : nil
+        out.progress = round
+        if let round { await progress?(round) }
 
-        for (index, candidate) in candidates.enumerated() where out.tried < perRun {
+        for (index, candidate) in candidates.enumerated() {
             let isFirst = candidate.due == .first && !ledger.firstRoundDone
             if isFirst, left <= 0 { continue }
+            // The first round has no limit of people for a run; a rewrite has.
+            if !isFirst, rewrites >= perRun { continue }
             if await isLive() { out.stopped = "a call"; break }
+            guard await isOn() else { out.stopped = "the coach is off"; break }
             guard let evidence = PersonReadEvidence.build(person: candidate.person, context: context, profile: profile, now: now()) else { continue }
             var entry = PersonReadLedger.Entry(date: now(), calls: candidate.bar.calls, result: .tooFew)
             let base = spent(phase)
@@ -168,12 +187,14 @@ public enum PersonReadRun {
                         out.stopped = "the cap of the rewrites"
                         break
                     }
+                    rewrites += 1
                 }
                 out.tried += 1
                 sent = true
                 do {
                     let result = try await writer.read(evidence, now: now())
                     out.requests += result.requests
+                    failures = 0
                     // Counts and kinds only, never a name or a word of a point.
                     Log.info("Person read: \(result.logLine)")
                     if let brief = result.brief {
@@ -192,7 +213,9 @@ public enum PersonReadRun {
                 } catch {
                     Log.error("A person's read failed: \(error)")
                     entry.result = .failed
-                    out.stopped = "an error"
+                    out.failed += 1
+                    failures += 1
+                    if failures >= failuresInARow { out.stopped = "an error" }
                 }
             }
             if isFirst {
@@ -210,6 +233,11 @@ public enum PersonReadRun {
                 ledger.note(rewrite: max(0, spent(phase) - base), at: now())
             }
             ledger.save(to: paths.coach)
+            if isFirst, let round {
+                let step = PersonReadBacklog.Progress(done: min(round.of, round.done + firstTried), of: round.of)
+                out.progress = step
+                await progress?(step)
+            }
             if out.stopped != nil { break }
         }
 
