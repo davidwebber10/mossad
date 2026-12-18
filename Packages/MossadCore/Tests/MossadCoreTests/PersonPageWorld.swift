@@ -318,6 +318,10 @@ struct PersonPageWorld {
         coach.updateFacts(add: [CoachFact(kind: .relationship, text: "Sam leads the platform budget", person: "id-sam"),
                                 CoachFact(kind: .relationship, text: "Dana FACT", person: "id-dana")], remove: [])
         try coach.save(to: paths.coach)
+        // Sam has a read: the first round of the reads is over.
+        var reads = PersonReadLedger()
+        reads.firstRoundDone = true
+        reads.save(to: paths.coach)
     }
 
     private func saveLists() throws {

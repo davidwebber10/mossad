@@ -131,15 +131,4 @@ extension PersonaReads {
               let persona = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly).persona(of: id, saved: saved) else { return nil }
         return PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
     }
-
-    /// The shown archetype of each person who has one, by the id of now: for a list. Never the owner's.
-    public static func archetypes(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [String: PersonaArchetype] {
-        let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly)
-        var out: [String: PersonaArchetype] = [:]
-        for id in readable(store, saved: saved) {
-            guard saved.name(of: id) != nil, let persona = store.persona(of: id, saved: saved), persona.archetype != nil else { continue }
-            out[id] = PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
-        }
-        return out
-    }
 }

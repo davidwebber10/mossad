@@ -644,7 +644,6 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertNil(try store.load(avery.id.rawValue)?.archetype)
         XCTAssertNil(try store.load(off.id.rawValue)?.archetype)
         XCTAssertEqual(PersonaReads.archetype(of: sam.id.rawValue, paths: paths, saved: saved, answers: [])?.name, "The Auditor")
-        XCTAssertEqual(Set(PersonaReads.archetypes(paths: paths, saved: saved, answers: []).keys), [sam.id.rawValue])
         XCTAssertNil(PersonaReads.archetype(of: avery.id.rawValue, paths: paths, saved: saved, answers: []))
 
         let again = await runner(model, at: 30 * 3600).run(since: nil, only: [], isLive: { false })
@@ -657,10 +656,33 @@ final class PersonaArchetypeTests: XCTestCase {
             try store.save(file)
             XCTAssertNil(PersonaReads.archetype(of: p.id.rawValue, paths: paths, saved: saved, answers: []))
         }
-        XCTAssertEqual(Set(PersonaReads.archetypes(paths: paths, saved: saved, answers: []).keys), [sam.id.rawValue])
         // Nothing of it goes to the phone.
         let copy = SyncedPersonas(Array(PersonaReads.all(paths: paths, saved: saved, answers: []).values))
         XCTAssertFalse(String(decoding: SharedPayload.personas(copy).data, as: UTF8.self).contains("Auditor"))
+    }
+
+    func testTheRunnerAsksForNoCountedArchetypeOfAPersonWithARead() async throws {
+        try writePeople([avery, sam, ana])
+        let store = PersonaStore(paths: paths)
+        for p in [sam, ana] { try store.save(persona(three, id: p.id.rawValue)) }
+        // Sam has a read that shows: the portrait writes Sam's archetype from it. Ana has none.
+        var memory = CoachProfile()
+        memory.setBrief(PersonBrief(headline: "Sam checks the number before the story.", sections: [], calls: 6, updated: t0), for: "Sam Carter",
+                        people: CoachPeople(people: [avery, sam, ana]))
+        try memory.save(to: paths.coach)
+        let model = ArchetypeStubModel(archetypes: [good])
+        let report = await runner(model).run(since: nil, only: [], isLive: { false })
+        XCTAssertEqual(report.requests, 1, "Ana only")
+        XCTAssertNil(try store.load(sam.id.rawValue)?.archetype)
+        XCTAssertEqual(try store.load(ana.id.rawValue)?.archetype?.name, "The Auditor")
+
+        // One that was written from a read stays as it is, with or without the read.
+        var file = try XCTUnwrap(try store.load(ana.id.rawValue))
+        file.archetype = PersonaArchetype(name: "The Planner", line: "Ana plans the week first.", superpower: "S", kryptonite: "K", written: t0, fromRead: true)
+        try store.save(file)
+        let again = await runner(model, at: 30 * 3600).run(since: nil, only: [], isLive: { false })
+        XCTAssertEqual(again.requests, 0)
+        XCTAssertEqual(try store.load(ana.id.rawValue)?.archetype?.name, "The Planner")
     }
 
     func testOneRunWritesForFivePeopleInAllSentencesFirstAndOnePersonWaitsForTheGap() async throws {

@@ -89,6 +89,8 @@ public enum PeopleSteps {
         public var persona: PersonaBacklog.Outcome?
         public var smallTalk: SmallTalkRunner.Report?
         public var reads: PersonReadRun.Outcome?
+        /// The portraits, which follow the reads under the reads' duty.
+        public var portraits: PersonPortraitRun.Outcome?
         /// The steps that ran, in their order.
         public var ran: [Duty] = []
         /// One line for the log for each step that did something: counts and a stop reason, never a name, a
@@ -98,7 +100,7 @@ public enum PeopleSteps {
         /// Something on a page may have changed.
         public var changed: Bool {
             let p = persona.map { $0.newCalls.calls + $0.olderCalls.calls + $0.newCalls.people + $0.newCalls.archetypes } ?? 0
-            return p + (smallTalk?.calls ?? 0) + (reads?.written ?? 0) > 0
+            return p + (smallTalk?.calls ?? 0) + (reads?.written ?? 0) > 0 || portraits?.changed == true
         }
     }
 
@@ -152,6 +154,17 @@ public enum PeopleSteps {
             out.reads = done
             if let line = line(done, off: !(await on())) { out.lines.append(line) }
         }
+
+        // The portraits, right after the reads and by their gates: a read that this run wrote gets its card now.
+        if s.runs(.reads), let model = s.read, !(await stop()) {
+            var done = await PersonPortraitRun.run(
+                llm: model.llm, paths: paths, owner: s.owner, model: model.name, service: model.service, now: s.now,
+                spent: { from in usage.all().filter { $0.purpose == .coach && $0.callID == nil && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
+                isLive: stop)
+            if done.stopped == "a call", !(await on()) { done.stopped = "the switch went off" }
+            out.portraits = done
+            if let line = done.line { out.lines.append(line) }
+        }
         return out
     }
 
@@ -189,7 +202,9 @@ public enum PeopleSteps {
     static func line(_ out: PersonReadRun.Outcome, off: Bool = false) -> String? {
         // A round that waits (the yes, the cap) says so in Settings, not in each run's log.
         guard out.tried > 0 else { return nil }
-        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.failed) failed, \(out.requests) requests" + reason(out.stopped, off: off)
+        return "Person reads: \(out.tried) people tried, \(out.written) written, \(out.failed) failed, \(out.requests) requests"
+            + (out.cancelled > 0 ? ", \(out.cancelled) cancelled" : "") + (out.busy > 0 ? ", \(out.busy) not taken by the provider" : "")
+            + reason(out.stopped, off: off)
     }
 }
 

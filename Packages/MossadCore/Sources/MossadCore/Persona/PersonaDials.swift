@@ -18,9 +18,12 @@ public struct PersonaDial: Codable, Equatable, Sendable, Identifiable {
     public var traitID: String?
     /// "In your 1:1s" when the dot reads one setting only; "You: in your 1:1s" when only the ring does.
     public var help: String?
+    /// The moment that a click on the dot opens, for a dot that the person's portrait places: the first of its
+    /// moments whose line is still the person's. Nil for a counted dot and for a dot with no such moment.
+    public var link: URL?
 
     public init(id: String, left: String, right: String, person: Double? = nil, owner: Double? = nil, leans: Side? = nil, traitID: String? = nil,
-                help: String? = nil) {
+                help: String? = nil, link: URL? = nil) {
         self.id = id
         self.left = left
         self.right = right
@@ -29,6 +32,7 @@ public struct PersonaDial: Codable, Equatable, Sendable, Identifiable {
         self.leans = leans
         self.traitID = traitID
         self.help = help
+        self.link = link
     }
 }
 
@@ -55,13 +59,40 @@ public enum PersonaDials {
     /// All on one side is this far from that end.
     static let endInset = 0.12
 
-    public static func make(person: [PersonaTrait], owner: [PersonaTrait], oneOnOne: Bool) -> [PersonaDial] {
+    /// `portrait` and `ownerPortrait`: where the People model placed the person and the owner (`PersonaPortrait`).
+    /// For each dimension a portrait's place wins, and the counted habits fill in where it says nothing. `link`:
+    /// the moment that a portrait's dot opens.
+    public static func make(person: [PersonaTrait], owner: [PersonaTrait], oneOnOne: Bool, portrait: PersonaPortrait? = nil, ownerPortrait: PersonaPortrait? = nil,
+                            link: (PersonaPortrait.Dial) -> URL? = { _ in nil }) -> [PersonaDial] {
         specs.map { spec in
+            let id = spec.dimension.rawValue
+            let ring = ownerPortrait?.dial(id).map { Place(at: $0.place.at, leans: $0.place.side) } ?? place(spec, traits: owner, oneOnOne: oneOnOne)
+            if let placed = portrait?.dial(id) {
+                return PersonaDial(id: id, left: spec.left, right: spec.right, person: placed.place.at, owner: ring?.at, leans: placed.place.side,
+                                   help: help(dot: nil, ring: ring?.setting), link: link(placed))
+            }
             let dot = place(spec, traits: person, oneOnOne: oneOnOne)
-            let ring = place(spec, traits: owner, oneOnOne: oneOnOne)
-            return PersonaDial(id: spec.dimension.rawValue, left: spec.left, right: spec.right, person: dot?.at, owner: ring?.at, leans: dot?.leans,
+            return PersonaDial(id: id, left: spec.left, right: spec.right, person: dot?.at, owner: ring?.at, leans: dot?.leans,
                                traitID: dot?.traitID, help: help(dot: dot?.setting, ring: ring?.setting))
         }
+    }
+
+    /// For "You and <first name>": the side of each of the two on each dimension where a portrait places at least
+    /// one of them, from the same source as that dimension's dial. Nil for a side that is not known or in the middle.
+    public static func sides(person: [PersonaTrait], owner: [PersonaTrait], oneOnOne: Bool, portrait: PersonaPortrait?,
+                             ownerPortrait: PersonaPortrait?) -> [PersonaDimension: PersonaPairs.Sides] {
+        var out: [PersonaDimension: PersonaPairs.Sides] = [:]
+        func side(_ placed: PersonaPortrait.Dial?, _ spec: Spec, _ traits: [PersonaTrait]) -> PersonaPairs.Side? {
+            if let placed { return placed.place.side.map { PersonaPairs.Side(side: $0) } }
+            let counted = place(spec, traits: traits, oneOnOne: oneOnOne)
+            return counted?.leans.map { PersonaPairs.Side(side: $0, setting: counted?.setting) }
+        }
+        for spec in specs {
+            let theirs = portrait?.dial(spec.dimension.rawValue), mine = ownerPortrait?.dial(spec.dimension.rawValue)
+            guard theirs != nil || mine != nil else { continue }
+            out[spec.dimension] = PersonaPairs.Sides(person: side(theirs, spec, person), owner: side(mine, spec, owner))
+        }
+        return out
     }
 
     /// Whether a trait is known enough for a dot or a sentence (`PersonaPairs`): shown or confirmed. Code measures

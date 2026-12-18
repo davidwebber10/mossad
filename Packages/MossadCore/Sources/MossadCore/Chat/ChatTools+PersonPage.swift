@@ -42,30 +42,73 @@ extension ChatTools {
         guard page.showsRead else { return page }
 
         let answers = profile.answers
-        let traits = PersonaReads.traits(of: pid, paths: paths, saved: people, answers: answers, readOnly: true)
-        let mine = PersonaReads.ownerTraits(paths: paths, saved: people, answers: answers, readOnly: true)
-        let dials = PersonaDials.make(person: traits, owner: mine, oneOnOne: page.oneOnOne)
-        // Six tracks with no dot say nothing.
-        page.dials = dials.contains { $0.person != nil } ? dials : []
-        page.pairs = PersonaPairs.rows(person: traits, owner: mine, first: first, oneOnOne: page.oneOnOne)
-        if let archetype = PersonaReads.archetype(of: pid, paths: paths, saved: people, answers: answers, readOnly: true) {
-            page.archetype = archetype
-            page.archetypeChips = archetype.traits.prefix(3).compactMap { id in traits.first { $0.id == id && $0.isShown } }.map {
-                PersonPageData.Chip(id: $0.id, words: PersonaChipWords.words(dimension: $0.dimension, value: $0.value), calls: $0.supportCalls)
-            }
-            page.archetypeCalls = Set(traits.filter(\.isShown).flatMap { $0.support.map(\.callID) }).count
-        }
-
         let bar = PersonReadBar.all(records: records, ledger: PersonaLedger.load(from: PersonaStore(paths: paths).directory), saved: people, owner: owner)[pid]
-        switch PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief) {
+        let reads = PersonReadLedger.load(from: paths.coach)
+        let status = PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief,
+                                         round: reads.round(model: peopleModel, now: now), triesAgain: reads.triesAgain(person: pid, now: now))
+        switch status {
         case .read(let brief):
             page.read = brief
             page.readPoints = Self.readPoints(brief, person: pid, records: byID, saved: people)
-        case .needsMore(let line): page.readNeeds = line
+        // A request that failed has no button in Settings: its line is plain, as the line of the bar is.
+        case .needsMore(let line), .triesAgain(let line): page.readNeeds = line
         case .reading(let line): page.readComing = line
+        case .waitsForYes(let line): page.readNeedsYes = line
+        }
+
+        let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: true)
+        // What the People model made of the read shows only with the read itself. The owner's own places are no
+        // part of a person's read: they show beside any dials.
+        // A dial, a chip, or a tile that stands on a point the owner called not right goes with the point, at once.
+        let points = page.read?.pointIDs
+        let whole = points == nil ? nil : store.persona(of: pid, saved: people)?.portrait
+        let portrait = points.flatMap { whole?.standing(on: $0) }
+        let me = people.owner.map(people.canonical)
+        let ownerPortrait = me.flatMap { people.notProfiled.contains($0) ? nil : store.persona(of: $0, saved: people)?.portrait }
+        // A moment whose line is no longer the person's, or whose meeting is not here, is no proof.
+        func link(_ moments: [PersonaPointer]) -> URL? {
+            for m in moments {
+                guard let r = byID[m.callID], let line = m.utterance(in: r, person: pid, saved: people) else { continue }
+                return PersonaPointer(callID: r.id, at: line.start, line: m.line).link
+            }
+            return nil
+        }
+        let traits = PersonaReads.traits(of: pid, paths: paths, saved: people, answers: answers, readOnly: true)
+        let mine = PersonaReads.ownerTraits(paths: paths, saved: people, answers: answers, readOnly: true)
+        let dials = PersonaDials.make(person: traits, owner: mine, oneOnOne: page.oneOnOne, portrait: portrait, ownerPortrait: ownerPortrait, link: { link($0.moments) })
+        // Six tracks with no dot say nothing.
+        page.dials = dials.contains { $0.person != nil } ? dials : []
+        // Each sentence from the same source as its dial.
+        page.pairs = PersonaPairs.rows(person: traits, owner: mine, first: first, oneOnOne: page.oneOnOne,
+                                       sides: PersonaDials.sides(person: traits, owner: mine, oneOnOne: page.oneOnOne, portrait: portrait, ownerPortrait: ownerPortrait))
+        if let archetype = PersonaReads.archetype(of: pid, paths: paths, saved: people, answers: answers, readOnly: true) {
+            if archetype.fromRead {
+                // Written from the read: it shows where the read shows.
+                if let read = page.read {
+                    page.archetype = archetype
+                    if let whole, let points {
+                        if whole.superpowerGone(read: points) { page.archetype?.superpower = "" }
+                        if whole.kryptoniteGone(read: points) { page.archetype?.kryptonite = "" }
+                    }
+                    page.archetypeChips = (portrait?.chips ?? []).enumerated().map {
+                        PersonPageData.Chip(id: "portrait|\($0.offset)", words: $0.element.words, link: link($0.element.moments))
+                    }
+                    page.archetypeCalls = portrait?.calls ?? read.calls
+                }
+            } else {
+                page.archetype = archetype
+                page.archetypeChips = archetype.traits.prefix(3).compactMap { id in traits.first { $0.id == id && $0.isShown } }.map {
+                    PersonPageData.Chip(id: $0.id, words: PersonaChipWords.words(dimension: $0.dimension, value: $0.value), calls: $0.supportCalls)
+                }
+                page.archetypeCalls = Set(traits.filter(\.isShown).flatMap { $0.support.map(\.callID) }).count
+            }
         }
         return page
     }
+
+    /// The People model of now by the settings, which the owner's yes to the first reads is for. Nil while the
+    /// provider has no model chosen.
+    var peopleModel: String? { ModelJob.people.resolved(provider: settings.aiProvider, choices: settings.models).nonBlank }
 
     /// The words that are no phrase of a person: the names of people and companies.
     var phraseNames: Set<String> {

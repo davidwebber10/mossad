@@ -22,7 +22,7 @@ extension ChatTools {
             var lines = ["How \(page.first) works (the coach's archetype\(from)): \(a.name). \(a.line)"]
             if let s = a.superpower.nonBlank { lines.append("Superpower: \(s)") }
             if let k = a.kryptonite.nonBlank { lines.append("Kryptonite: \(k)") }
-            if !page.archetypeChips.isEmpty { lines.append("Stands on: " + page.archetypeChips.map { "\($0.words) (\($0.callsText))" }.joined(separator: ", ")) }
+            if !page.archetypeChips.isEmpty { lines.append("Stands on: " + page.archetypeChips.map { chip in chip.callsText.map { "\(chip.words) (\($0))" } ?? chip.words }.joined(separator: ", ")) }
             parts.append(lines.joined(separator: "\n"))
         }
         if let pulse = page.pulse {
@@ -36,7 +36,7 @@ extension ChatTools {
     /// stand behind it; the words of a moment are on the page only.
     func readParts(_ page: PersonPageData) -> [String] {
         guard let brief = page.read else {
-            return (page.readNeeds ?? page.readComing).map { ["The coach's read: not yet. \($0)"] } ?? []
+            return (page.readNeeds ?? page.readNeedsYes ?? page.readComing).map { ["The coach's read: not yet. \($0)"] } ?? []
         }
         var lines = ["The coach's read (from \(brief.calls) \(brief.calls == 1 ? "call" : "calls")):" + (brief.headline.nonBlank.map { " \($0)" } ?? "")]
         for section in brief.sections where !section.points.isEmpty {

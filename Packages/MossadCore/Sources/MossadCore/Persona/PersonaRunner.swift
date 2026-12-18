@@ -310,7 +310,9 @@ public actor PersonaRunner {
         let store = pass.store, saved = pass.saved
         guard let persona = store.persona(of: person, saved: saved) else { return true }
         let traits = PersonaTraits.build(persona, answers: pass.profile.answers)
-        guard PersonaArchetype.needsWrite(current: persona.archetype, traits: traits) else { return true }
+        // A person with a read that shows gets the archetype from it (`PersonPortraitRun`), never from the habits.
+        let hasRead = pass.profile.note(on: name, people: saved)?.value.brief?.shows(ofOwner: false) == true
+        guard PersonaArchetype.needsWrite(current: persona.archetype, traits: traits, hasRead: hasRead) else { return true }
         // First means never asked for: a first request with no usable reply has the usual pace from then on, so
         // it is not sent again at each run.
         let first = persona.archetype == nil && pass.ledger.archetypes[person] == nil

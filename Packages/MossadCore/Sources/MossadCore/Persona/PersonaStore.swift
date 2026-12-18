@@ -45,12 +45,16 @@ public struct PersonaStore: Sendable {
         return try StoredFile.load(Persona.self, from: url(person), decoder: .coach, recovery: .local)
     }
 
+    /// Whether this build may write the person's file: not a file of a later build. A step asks before a request
+    /// whose answer it could not save.
+    public func canSave(_ person: String) -> Bool {
+        guard let data = try? Data(contentsOf: url(person)), let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int else { return true }
+        return version <= Persona.currentVersion
+    }
+
     /// Writes the file, unless the file on disk is from a later build.
     public func save(_ persona: Persona) throws {
-        if let data = try? Data(contentsOf: url(persona.person)), let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int,
-           version > Persona.currentVersion {
-            throw NewerFile(person: persona.person)
-        }
+        guard canSave(persona.person) else { throw NewerFile(person: persona.person) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var p = persona
         p.version = min(p.version, Persona.currentVersion)
@@ -95,6 +99,8 @@ public struct PersonaStore: Sendable {
         // One archetype: the person's own, else the newest of the records they took in, by the id of now.
         let own = files.first { $0.person == out.person }?.archetype
         out.archetype = (own ?? files.compactMap(\.archetype).max { $0.written < $1.written })?.rekeyed(to: out.person)
+        // One portrait, by the same rule. Its moments are pointers to lines, with no person id.
+        out.portrait = files.first { $0.person == out.person }?.portrait ?? files.compactMap(\.portrait).max { $0.written < $1.written }
         return out
     }
 
@@ -127,14 +133,17 @@ public struct PersonaStore: Sendable {
         }
     }
 
-    /// A deleted meeting: its evidence goes from each file, and the ledger forgets it.
+    /// A deleted meeting: its evidence goes from each file, with its moments in each portrait, and the ledger
+    /// forgets it. A portrait that only loses a proof keeps the file's date: that dates the evidence.
     @discardableResult
     public func forget(callID: String, at date: Date = Date()) -> Int {
         var changed = 0
         Self.changing {
-            for var p in all() where p.calls.contains(callID) {
-                p.replace(callID: callID, with: [], at: date)
-                if (try? save(p)) != nil { changed += 1 }
+            for var p in all() {
+                let hadEvidence = p.calls.contains(callID)
+                if hadEvidence { p.replace(callID: callID, with: [], at: date) }
+                let hadMoments = p.portrait?.forget(callID: callID) ?? false
+                if hadEvidence || hadMoments, (try? save(p)) != nil { changed += 1 }
             }
         }
         var ledger = PersonaLedger.load(from: directory)

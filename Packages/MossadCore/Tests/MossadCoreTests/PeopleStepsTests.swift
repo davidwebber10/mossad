@@ -4,7 +4,7 @@ import XCTest
 /// One model for the three steps: it says which step asked, by the request's schema, and answers each with nothing
 /// to keep, except the read's writer, which answers as `ReadStubModel` does.
 final class StepsStubModel: LanguageModel, @unchecked Sendable {
-    enum Kind: String { case persona, smallTalk, read }
+    enum Kind: String { case persona, smallTalk, read, portrait }
     let read = ReadStubModel(writer: PersonReadWriterTests.draft())
     private(set) var kinds: [Kind] = []
     private(set) var purposes: [UsageEvent.Purpose] = []
@@ -19,6 +19,11 @@ final class StepsStubModel: LanguageModel, @unchecked Sendable {
         if props["evidence"] != nil { kinds.append(.persona); return try empty(["evidence": []]) }
         if props["facts"] != nil { kinds.append(.smallTalk); return try empty(["facts": []]) }
         if props["traits"] != nil { kinds.append(.persona); throw SummaryError.malformed }
+        // The portrait of a person, or the owner's dials alone.
+        if props["dials"] != nil {
+            kinds.append(.portrait)
+            return try empty(props["name"] != nil ? PersonPortraitWriterTests.good : ["dials": []])
+        }
         kinds.append(.read)
         return try await read.json(system: system, user: user, schema: schema, effort: effort, purpose: purpose, as: Output.self)
     }
@@ -71,7 +76,7 @@ final class PeopleStepsTests: XCTestCase {
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub))
         XCTAssertEqual(out.ran, [.personas, .smallTalk, .reads])
-        XCTAssertEqual(stub.order, [.persona, .smallTalk, .read], "\(stub.kinds)")
+        XCTAssertEqual(stub.order, [.persona, .smallTalk, .read, .portrait], "\(stub.kinds)")
         XCTAssertEqual(out.persona?.newCalls.calls, 1)
         XCTAssertEqual(out.smallTalk?.requests, 7, "each call of the last 90 days")
         XCTAssertEqual(out.reads?.written, 1)
@@ -80,12 +85,21 @@ final class PeopleStepsTests: XCTestCase {
         // The small talk step's requests are the persona step's for the usage log, the read's the coach's.
         XCTAssertEqual(Set(zip(stub.kinds, stub.purposes).filter { $0.0 == .smallTalk }.map(\.1)), [.persona])
         XCTAssertEqual(Set(zip(stub.kinds, stub.purposes).filter { $0.0 == .read }.map(\.1)), [.coach])
+        // The portraits follow the reads under the reads' duty: the owner's dials, then the card of the read just written.
+        XCTAssertEqual(zip(stub.kinds, stub.purposes).filter { $0.0 == .portrait }.map(\.1), [.coach, .coach])
+        XCTAssertEqual(out.portraits?.owner, true)
+        XCTAssertEqual(out.portraits?.people, 1)
+        let saved = CoachPeople.read(paths: paths)
+        let sam = try XCTUnwrap(PersonaStore(paths: paths).persona(of: try XCTUnwrap(saved.id(of: "Sam Carter")), saved: saved))
+        XCTAssertEqual(sam.archetype?.fromRead, true)
+        XCTAssertEqual(sam.portrait?.readUpdated, CoachProfile.peek(in: paths.coach).people["Sam Carter"]?.brief?.updated)
     }
 
     func testTheLogLinesHoldCountsAndNeverAName() async throws {
         yes()
         let out = await PeopleSteps.run(setup(StepsStubModel()))
-        XCTAssertEqual(out.lines.count, 2, "the small talk step writes its own line: \(out.lines)")
+        XCTAssertEqual(out.lines.count, 3, "the small talk step writes its own line: \(out.lines)")
+        XCTAssertEqual(out.lines[2], "Person portrait: 1 due, 2 requests, 1 portraits, 1 archetypes, 0 refused, the owner's dials written, 0 failed, 0 not saved")
         XCTAssertEqual(out.lines[0], "Persona step: 1 new calls, 0 older calls, 2 requests, sentences for 0 people, 0 archetypes")
         XCTAssertEqual(out.lines[1], "Person reads: 1 people tried, 1 written, 0 failed, 1 requests")
         for line in out.lines {
@@ -146,7 +160,8 @@ final class PeopleStepsTests: XCTestCase {
         stub = StepsStubModel()
         out = await PeopleSteps.run(setup(stub, runs: [.smallTalk, .reads]))
         XCTAssertEqual(out.ran, [.smallTalk, .reads])
-        XCTAssertEqual(stub.order, [.smallTalk, .read])
+        XCTAssertEqual(stub.order, [.smallTalk, .read, .portrait])
+        XCTAssertNotNil(out.portraits)
         stub = StepsStubModel()
         out = await PeopleSteps.run(setup(stub, runs: []))
         XCTAssertEqual(out, PeopleSteps.Outcome())
@@ -156,7 +171,7 @@ final class PeopleStepsTests: XCTestCase {
         yes()
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub, smallTalk: false))
-        XCTAssertEqual(stub.order, [.persona, .read])
+        XCTAssertEqual(stub.order, [.persona, .read, .portrait])
         XCTAssertEqual(out.smallTalk?.requests, 0)
         XCTAssertEqual(out.smallTalk?.stopped, "off")
     }
@@ -221,6 +236,11 @@ final class PeopleStepsTests: XCTestCase {
         let stub = StepsStubModel()
         let out = await PeopleSteps.run(setup(stub))
         XCTAssertEqual(stub.order, [.persona, .smallTalk], "no request for a read before the owner's yes")
+        // Nobody has a read, so no person gets a portrait, and the owner's dials, which show only beside a
+        // person's, are not asked for either: nothing of the owner's calls goes before the yes.
+        XCTAssertFalse(stub.kinds.contains(.portrait))
+        XCTAssertEqual(out.portraits?.due, 0)
+        XCTAssertNil(out.portraits?.line)
         guard case .wait(let wait)? = out.reads?.decision else { return XCTFail("\(String(describing: out.reads))") }
         XCTAssertEqual(wait.title, "Read for 1 person")
         XCTAssertNotNil(out.reads?.yesGives)

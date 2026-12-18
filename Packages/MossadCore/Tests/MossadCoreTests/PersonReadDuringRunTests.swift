@@ -24,10 +24,12 @@ final class PersonReadDuringRunTests: XCTestCase {
         }
     }
 
+    /// One request at a time: these tests go by the order of the run's looks at the call. A person
+    /// who went away while three requests were out is in `PersonReadParallelTests`.
     private func run(_ model: ReadStubModel, looks: Looks = Looks()) async -> PersonReadRun.Outcome {
         let time = now
-        return await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: fable, service: .claude, now: { time }, spent: { _ in 0 },
-                                       isLive: { looks.look(); return false })
+        return await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: fable, service: .claude, width: 1,
+                                       now: { time }, spent: { _ in 0 }, isLive: { looks.look(); return false })
     }
 
     private func approve() {

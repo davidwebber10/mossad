@@ -6,6 +6,9 @@ import MossadCore
 /// `--read-trial --all [--limit N]`, with `--model <id or alias>` for another model than the trial's own and
 /// `--estimate-only` to send nothing. A debug build only. It writes the read of a person from the profile's own
 /// calls with the profile's provider and key, and prints it with the dropped points and their reasons, to stdout.
+/// With `--portrait "<person>"` (or `--portrait --people "<a>,<b>"`, `--portrait --all [--limit N]`) it sends the
+/// portrait's request for the person's saved read, and with `--owner-portrait` the request for the owner's dials,
+/// and prints the answer and what the checks keep of it (`PersonPortraitTrial`).
 /// It saves nothing in the profile and takes no folder lock, so Mossad may stay open. It stops when a call records.
 /// The key comes from the Keychain and is never printed.
 enum ReadTrialCommand {

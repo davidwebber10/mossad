@@ -135,10 +135,13 @@ final class PersonReadRunTests: XCTestCase {
         f.ledger.save(to: store.directory)
     }
 
-    private func run(_ model: ReadStubModel, live: Bool = false, spent: @escaping @Sendable (Date) -> Double = { _ in 0 }) async -> PersonReadRun.Outcome {
+    /// `width` 1: a test of the order of the people, one request at a time. The tests of several requests at the
+    /// same time are `PersonReadParallelTests`.
+    private func run(_ model: ReadStubModel, live: Bool = false, width: Int = PersonReadRun.width,
+                     spent: @escaping @Sendable (Date) -> Double = { _ in 0 }) async -> PersonReadRun.Outcome {
         let live = live
-        return await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
-                                       spent: spent, isLive: { live })
+        return await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: width,
+                                       now: { ReadFixture.now }, spent: spent, isLive: { live })
     }
 
     func testTheFirstRoundWaitsForTheYesThenWritesAndSavesTheRead() async throws {
@@ -232,8 +235,8 @@ final class PersonReadRunTests: XCTestCase {
         // The call starts after person 4: the check at the start and 4 checks say no, the next says yes.
         final class Checks: @unchecked Sendable { var count = 0 }
         let checks = Checks()
-        out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
-                                      spent: { _ in 0 }, isLive: { checks.count += 1; return checks.count > 5 })
+        out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1,
+                                      now: { ReadFixture.now }, spent: { _ in 0 }, isLive: { checks.count += 1; return checks.count > 5 })
         XCTAssertEqual(out.stopped, "a call")
         XCTAssertEqual(out.tried, 4)
         XCTAssertEqual(model.requests.count, 4)
@@ -245,7 +248,7 @@ final class PersonReadRunTests: XCTestCase {
                        PersonReadBacklog.Progress(done: 4, of: 13))
 
         // The next run starts at person 5 and sends nothing for the first 4 again.
-        out = await run(model)
+        out = await run(model, width: 1)
         XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 9)
         XCTAssertEqual(model.requests.count, 13)
@@ -261,13 +264,13 @@ final class PersonReadRunTests: XCTestCase {
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
         final class Checks: @unchecked Sendable { var count = 0 }
         let checks = Checks()
-        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: { ReadFixture.now },
-                                          spent: { _ in 0 }, isLive: { false }, isOn: { checks.count += 1; return checks.count <= 1 })
+        var out = await PersonReadRun.run(llm: model, paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, width: 1,
+                                          now: { ReadFixture.now }, spent: { _ in 0 }, isLive: { false }, isOn: { checks.count += 1; return checks.count <= 1 })
         XCTAssertEqual(out.stopped, "the coach is off")
         XCTAssertEqual(out.tried, 1)
         // One request that fails is remembered and the round goes on; two in a row stop the run, and the others stay due.
         model.failsAt = [2]
-        out = await run(model)
+        out = await run(model, width: 1)
         XCTAssertNil(out.stopped)
         XCTAssertEqual(out.tried, 3)
         XCTAssertEqual(out.failed, 1)
@@ -279,7 +282,7 @@ final class PersonReadRunTests: XCTestCase {
         PersonReadBacklog.approve(paths: paths, owner: ReadFixture.owner, model: "claude-sonnet-4-5", service: .claude, now: now)
         let model = ReadStubModel(writer: PersonReadWriterTests.draft())
         model.fails = true
-        let out = await run(model)
+        let out = await run(model, width: 1)
         XCTAssertEqual(out.stopped, "an error")
         XCTAssertEqual(out.tried, 2)
         XCTAssertEqual(model.requests.count, 2)

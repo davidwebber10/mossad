@@ -82,9 +82,7 @@ public struct PersonaArchetypeWriter: Sendable {
     /// has them. `reasons`: why the answer before was refused, as the word check says it (the reasons name a word
     /// of the answer, never the answer).
     static func user(_ traits: [PersonaTrait], current: PersonaArchetype?, name: String, read: [String] = [], reasons: [String] = []) -> String {
-        // The first name and nothing else of the name: so that "he", "she", or "they" can fit the person.
-        var parts = [PersonNames.first(name).nonBlank.map { "P1's first name: \($0)" }].compactMap { $0 }
-        if !reasons.isEmpty { parts.append("Your earlier answer was refused. Write it again without these: " + reasons.joined(separator: "; ")) }
+        var parts = [firstNameLine(name), refusedLine(reasons)].compactMap { $0 }
         parts.append(traits.prefix(maxTraits).enumerated().map { i, t in
             var line = "T\(i + 1) | \(PersonaDimension.title(of: t.dimension)): \(PersonaDimension.words(t.value))"
             if let c = t.condition { line += " | only \(c.words)" }
@@ -92,16 +90,34 @@ public struct PersonaArchetypeWriter: Sendable {
             if let statement = t.text?.statement.nonBlank { line += " | " + handled(statement, name: name) }
             return line
         }.joined(separator: "\n"))
-        if let fixed = fixedName(current) {
-            parts.append("The Owner gave P1 this name, and it stays: \(handled(fixed, name: name)). Write the line, the tiles, the traits, and the symbol to fit it. "
-                + "The name in your answer is not used.")
-        } else {
-            if let now = current?.name.nonBlank { parts.append("The name now: \(now). Keep it when it still fits.") }
-            if let refused = current?.refusedNames, !refused.isEmpty { parts.append("The Owner refused these names, never use them: " + refused.joined(separator: ", ")) }
-        }
+        parts += nameLines(current: current, name: name, rest: "the line, the tiles, the traits, and the symbol")
         let known = read.compactMap(\.nonBlank).prefix(maxReadLines).map { "- " + handled(String($0.prefix(readLineCharacters)), name: name) }
         if !known.isEmpty { parts.append("What is known of how P1 thinks:\n" + known.joined(separator: "\n")) }
         return parts.joined(separator: "\n\n")
+    }
+
+    // MARK: The lines that the portrait's request has too (`PersonPortraitWriter`)
+
+    /// The first name and nothing else of the name: so that "he", "she", or "they" can fit the person.
+    static func firstNameLine(_ name: String) -> String? {
+        PersonNames.first(name).nonBlank.map { "P1's first name: \($0)" }
+    }
+
+    /// `reasons` name a word of the answer before, never the answer.
+    static func refusedLine(_ reasons: [String]) -> String? {
+        reasons.isEmpty ? nil : "Your earlier answer was refused. Write it again without these: " + reasons.joined(separator: "; ")
+    }
+
+    /// What a request says of the name: the owner's own name, which stays, or the name of now and the names that
+    /// the owner refused. `rest`: the other parts of the answer.
+    static func nameLines(current: PersonaArchetype?, name: String, rest: String) -> [String] {
+        if let fixed = fixedName(current) {
+            return ["The Owner gave P1 this name, and it stays: \(handled(fixed, name: name)). Write \(rest) to fit it. The name in your answer is not used."]
+        }
+        var lines: [String] = []
+        if let now = current?.name.nonBlank { lines.append("The name now: \(now). Keep it when it still fits.") }
+        if let refused = current?.refusedNames, !refused.isEmpty { lines.append("The Owner refused these names, never use them: " + refused.joined(separator: ", ")) }
+        return lines
     }
 
     /// The archetype to save, or nil when none is due (`PersonaArchetype.needsWrite`). An answer that fails the
