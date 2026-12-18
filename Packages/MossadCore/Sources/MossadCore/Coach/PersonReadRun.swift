@@ -7,17 +7,21 @@ public enum PersonReadStatus: Equatable, Sendable {
     case needsMore(String)
     /// Over the bar, and the read in the style of now is not written yet.
     case reading(String)
-    /// Over the bar, and the first round of the reads waits for the owner's yes in Settings > Coach.
+    /// Over the bar, and the first round of the reads waits for the owner's yes in Settings › Coach.
     case waitsForYes(String)
+    /// Over the bar, and the person's last request failed: the coach tries again by itself.
+    case triesAgain(String)
 
-    public static let yesLine = "Mossad writes this read after your yes in Settings > Coach."
+    public static let yesLine = "Mossad writes this read after your yes in Settings › Coach."
 
     /// `bar`: nil for a person with no read call. `brief`: the person's read as the memory has it, in any style.
     /// `round`: where the first round is, as the ledger says it (`PersonReadLedger.round`); nil when it is not known.
-    public static func of(first: String, bar: PersonReadBar?, brief: PersonBrief?, round: PersonReadRound? = nil) -> PersonReadStatus {
+    /// `triesAgain`: the person's last request failed and its next try waits (`PersonReadLedger.triesAgain`).
+    public static func of(first: String, bar: PersonReadBar?, brief: PersonBrief?, round: PersonReadRound? = nil, triesAgain: Bool = false) -> PersonReadStatus {
         if let brief, brief.shows(ofOwner: false) { return .read(brief) }
         let bar = bar ?? PersonReadBar(calls: 0, days: 0, talkSeconds: 0)
         if let line = bar.line(first: first) { return .needsMore(line) }
+        if triesAgain { return .triesAgain("The coach could not write a read of \(first). It tries again within a day.") }
         if round == .needsYes { return .waitsForYes(yesLine) }
         return .reading("The coach is reading your calls with \(first).")
     }
@@ -25,7 +29,7 @@ public enum PersonReadStatus: Equatable, Sendable {
     public var line: String? {
         switch self {
         case .read: nil
-        case .needsMore(let line), .reading(let line), .waitsForYes(let line): line
+        case .needsMore(let line), .reading(let line), .waitsForYes(let line), .triesAgain(let line): line
         }
     }
 }

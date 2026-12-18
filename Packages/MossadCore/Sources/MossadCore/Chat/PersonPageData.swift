@@ -143,11 +143,12 @@ public struct PersonPageData: Codable, Equatable, Sendable {
     public var read: PersonBrief?
     /// A detail for the headline and for each point of `read`, by `id(of:)`.
     public var readPoints: [String: PointDetail]
-    /// Under the bar: "Mossad needs more calls with Sam for a read: 3 of 5".
+    /// Under the bar: "Mossad needs more calls with Sam for a read: 3 of 5". Over it, after a request that failed:
+    /// "The coach could not write a read of Sam. It tries again within a day."
     public var readNeeds: String?
     /// Over the bar with no read yet: "The coach is reading your calls with Sam."
     public var readComing: String?
-    /// Over the bar while the first reads wait for the owner: "Mossad writes this read after your yes in Settings > Coach."
+    /// Over the bar while the first reads wait for the owner: "Mossad writes this read after your yes in Settings › Coach."
     public var readNeedsYes: String?
 
     public init(person: String, name: String, first: String, isOwner: Bool = false, sharedName: Bool = false, showsRead: Bool = false,

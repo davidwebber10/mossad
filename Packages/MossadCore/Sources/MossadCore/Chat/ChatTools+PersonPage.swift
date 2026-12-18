@@ -43,13 +43,15 @@ extension ChatTools {
 
         let answers = profile.answers
         let bar = PersonReadBar.all(records: records, ledger: PersonaLedger.load(from: PersonaStore(paths: paths).directory), saved: people, owner: owner)[pid]
-        let round = PersonReadLedger.load(from: paths.coach).round(model: peopleModel, now: now)
-        let status = PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief, round: round)
+        let reads = PersonReadLedger.load(from: paths.coach)
+        let status = PersonReadStatus.of(first: first, bar: bar, brief: memory.note(on: name, people: people)?.value.brief,
+                                         round: reads.round(model: peopleModel, now: now), triesAgain: reads.triesAgain(person: pid, now: now))
         switch status {
         case .read(let brief):
             page.read = brief
             page.readPoints = Self.readPoints(brief, person: pid, records: byID, saved: people)
-        case .needsMore(let line): page.readNeeds = line
+        // A request that failed has no button in Settings: its line is plain, as the line of the bar is.
+        case .needsMore(let line), .triesAgain(let line): page.readNeeds = line
         case .reading(let line): page.readComing = line
         case .waitsForYes(let line): page.readNeedsYes = line
         }
