@@ -230,6 +230,10 @@ public enum PersonReadBacklog {
     /// `capOutputTokens`.
     static func capCost(input: Int, price: (Int, Int) -> Double) -> Double { price(input, capOutputTokens) }
 
+    /// The most that one request can cost: a reply of the whole output limit. What a request that is out keeps of
+    /// a cap while other requests start beside it.
+    static func worstCost(input: Int, price: (Int, Int) -> Double) -> Double { price(input, PersonReadWriter.outputLimit) }
+
     /// The dollars of several requests. Each is priced by itself: a model can price a request by the length of its
     /// own prompt (Haiku 5.5), so the tokens of all requests are never priced as one long prompt.
     static func dollars(of requests: [(input: Int, output: Int)], price: (Int, Int) -> Double) -> Double {

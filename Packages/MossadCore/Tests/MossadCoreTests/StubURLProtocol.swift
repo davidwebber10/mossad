@@ -17,6 +17,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var responseURL: ((Recorded) -> URL?)?
     /// An answer whose connection breaks after its data arrived: the load ends with this error.
     nonisolated(unsafe) static var failure: ((Recorded) -> (any Error)?)?
+    /// An answer whose connection stays open after its data arrived, as a stream that is not over: the load ends
+    /// only when its task is cancelled.
+    nonisolated(unsafe) static var staysOpen = false
 
     static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -25,6 +28,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         responseHeaders = nil
         responseURL = nil
         failure = nil
+        staysOpen = false
         return URLSession(configuration: config)
     }
 
@@ -49,6 +53,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(url: Self.responseURL?(recorded) ?? request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"].merging(Self.responseHeaders?(recorded) ?? [:]) { $1 })!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
+        if Self.staysOpen { return }
         if let error = Self.failure?(recorded) {
             // A moment later, as a connection breaks: the data that arrived is read first.
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { [self] in client?.urlProtocol(self, didFailWithError: error) }
