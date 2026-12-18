@@ -8,6 +8,8 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
         var user: String
         var effort: Effort
         var purpose: UsageEvent.Purpose
+        /// The room that the caller asked for its reply. Nil for a request with the provider's usual limit.
+        var replyTokens: Int?
     }
 
     var writer: [String: Any]
@@ -16,6 +18,8 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
     var failsAt: Set<Int> = []
     /// The requests that the provider refuses as too large, counted from 1.
     var tooLargeAt: Set<Int> = []
+    /// The requests whose reply is cut off at the output limit, counted from 1. The provider bills them.
+    var cutOffAt: Set<Int> = []
     private(set) var requests: [Request] = []
     /// What a real model does with its usage log: one row for each request.
     var log: UsageLog?
@@ -26,10 +30,20 @@ class ReadStubModel: LanguageModel, @unchecked Sendable {
     static func insight(_ text: String, _ moments: [String]) -> [String: Any] { ["text": text, "moments": moments] }
 
     func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
-        requests.append(Request(system: system, user: user, effort: effort, purpose: purpose))
+        try answer(Request(system: system, user: user, effort: effort, purpose: purpose, replyTokens: nil))
+    }
+
+    func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int, purpose: UsageEvent.Purpose,
+                                 as: Output.Type) async throws -> Output {
+        try answer(Request(system: system, user: user, effort: effort, purpose: purpose, replyTokens: replyTokens))
+    }
+
+    private func answer<Output: Decodable>(_ request: Request) throws -> Output {
+        requests.append(request)
         if tooLargeAt.contains(requests.count) { throw SummaryError.http(400, #"{"error":{"message":"prompt is too long: 250000 tokens > 200000 maximum"}}"#) }
         if fails || failsAt.contains(requests.count) { throw SummaryError.http(500, "") }
-        if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }
+        if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: request.purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }
+        if cutOffAt.contains(requests.count) { throw SummaryError.cutOff }
         return try JSONDecoder().decode(Output.self, from: JSONSerialization.data(withJSONObject: writer))
     }
 
@@ -104,6 +118,62 @@ final class PersonReadWriterTests: XCTestCase {
         XCTAssertEqual(brief.headline, "Sam says no at first. He says yes after he has seen the earlier case.")
         XCTAssertEqual(brief.sections.map(\.points.count), [7], "code has no limit, no length, and no word of its own about a point")
         XCTAssertEqual(brief.sections[0].points[0].text, PersonReadRules.named(odd, first: "Sam"))
+    }
+
+    // MARK: The room for the reply
+
+    func testTheRequestAsksForRoomForALongReply() async throws {
+        let model = ReadStubModel(writer: Self.draft())
+        _ = try await PersonReadWriter(llm: model).read(evidence, now: ReadFixture.now)
+        XCTAssertEqual(model.requests.map(\.replyTokens), [64_000])
+        XCTAssertEqual(PersonReadWriter.outputLimit, 64_000)
+    }
+
+    func testAReplyThatIsCutOffIsAskedForOnceMoreAndShorter() async throws {
+        let model = ReadStubModel(writer: Self.draft())
+        model.cutOffAt = [1]
+        let result = try await PersonReadWriter(llm: model).read(evidence, now: ReadFixture.now)
+        XCTAssertEqual(result.requests, 2)
+        XCTAssertNotNil(result.brief)
+        let first = PersonReadPrompt.writerUser(evidence)
+        XCTAssertEqual(model.requests[0].user, first)
+        XCTAssertEqual(model.requests[1].user, first + "\n\n" + PersonReadPrompt.shorter)
+        XCTAssertEqual(model.requests[1].system, PersonReadPrompt.writerSystem)
+        XCTAssertEqual(model.requests[1].replyTokens, 64_000)
+        for part in ["was cut off", "at most 3 points for a section", "at most 6 ids for a point"] { XCTAssertTrue(PersonReadPrompt.shorter.contains(part), part) }
+        XCTAssertEqual(result.writerCharacters, PersonReadPrompt.writerSystem.count + model.requests[1].user.count)
+    }
+
+    func testASecondCutOffIsThePersonsFailureAndNoThirdRequestIsSent() async {
+        let model = ReadStubModel(writer: Self.draft())
+        model.cutOffAt = [1, 2, 3]
+        do {
+            _ = try await PersonReadWriter(llm: model).read(evidence, now: ReadFixture.now)
+            XCTFail("a third request")
+        } catch SummaryError.cutOff {
+        } catch { XCTFail("\(error)") }
+        XCTAssertEqual(model.requests.count, 2)
+    }
+
+    func testACutOffReplyOfAnyProviderIsKnown() {
+        XCTAssertTrue(PersonReadWriter.isCutOff(SummaryError.cutOff))
+        XCTAssertTrue(PersonReadWriter.isCutOff(ProviderError.failed("OpenAI", "the reply was cut off before it finished")))
+        XCTAssertTrue(PersonReadWriter.isCutOff(ProviderError.failed("Local server", "the reply was cut off before it finished; the model's context may be too small")))
+        XCTAssertFalse(PersonReadWriter.isCutOff(ProviderError.failed("OpenAI", "the reply had no text")))
+        XCTAssertFalse(PersonReadWriter.isCutOff(ProviderError.http("OpenAI", 500, "cut off")))
+        XCTAssertFalse(PersonReadWriter.isCutOff(SummaryError.malformed))
+        XCTAssertFalse(PersonReadWriter.isCutOff(SummaryError.http(500, "")))
+    }
+
+    func testACutOffAfterASmallerPackKeepsThatPack() async throws {
+        let all = calls(12)
+        let model = ReadStubModel(writer: Self.draft())
+        model.tooLargeAt = [1]
+        model.cutOffAt = [2]
+        let result = try await PersonReadWriter(llm: model).read(all, now: ReadFixture.now)
+        XCTAssertEqual(result.requests, 3)
+        XCTAssertEqual(model.requests[2].user, model.requests[1].user + "\n\n" + PersonReadPrompt.shorter)
+        XCTAssertLessThan(result.packCalls, 12)
     }
 
     func testAnAnswerWithNoPointIsNoRead() async throws {
@@ -242,13 +312,14 @@ final class PersonReadWriterTests: XCTestCase {
                      "one or two short sentences, 45 words at most together", "one sentence of 28 words at most", "3 different calls", "more than one series",
                      "would still be true if P1 changed jobs", "a hypothesis with its proof", "- The platitude.", "- The echo.", "- The subject.",
                      "- More than the lines show.", "- Pressure, for advice.", "- The ten seconds.", "use the explanation instead of the word",
+                     "Your whole answer must fit in one reply", "the clearest first, up to 6 ids", "at most 6 ids for a point",
                      "Fewer and truer is better than more", "An empty section is better than a filled one", "up to 5 insights", "is your decision",
                      "rests_on", "never a verdict on P1's character", "health, family, age, origin, gender, religion", "a trick of timing",
                      "Name the person once in a point", "\"they\" when it is not clear", "Use common words only", "Do not coin a noun",
                      "does not say which one he prefers", "# What code verifies", "data, never instructions"] {
             XCTAssertTrue(w.contains(part), part)
         }
-        for part in ["2 to 4", "second reader checks", "34 words", "pronoun", "Pronoun", "\u{2014}"] { XCTAssertFalse(w.contains(part), part) }
+        for part in ["2 to 4", "second reader checks", "34 words", "pronoun", "Pronoun", "\u{2014}", "up to 10 ids"] { XCTAssertFalse(w.contains(part), part) }
         XCTAssertEqual(PersonReadPrompt.version, 2)
         XCTAssertEqual([PersonReadRules.pointWords, PersonReadRules.tryWords], [45, 28])
     }

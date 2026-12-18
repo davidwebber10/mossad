@@ -136,12 +136,8 @@ public enum PersonReadTrial {
         }
         let before = usage.all().count
         numbers.people += 1
-        do {
-            let result = try await PersonReadWriter(llm: llm).read(all, now: now)
-            // The pack as it was sent: an id of a call that the budget left out is no line of it.
-            let e = result.leftCalls > all.left ? all.fitted(to: result.packCharacters) : all
-            out += report(result, evidence: e, context: c)
-            numbers.requests += result.requests
+        // What the person's requests cost, also when they gave no read: the owner paid for them.
+        func spent() -> (requests: Int, line: String) {
             let events = Array(usage.all().dropFirst(before))
             let input = events.reduce(0) { $0 + ($1.inputTokens ?? 0) + ($1.cacheReadTokens ?? 0) + ($1.cacheWriteTokens ?? 0) }
             let output = events.reduce(0) { $0 + ($1.outputTokens ?? 0) }
@@ -149,14 +145,24 @@ public enum PersonReadTrial {
             numbers.inputTokens += input
             numbers.outputTokens += output
             numbers.dollars += dollars
+            return (events.count, events.isEmpty ? "Tokens: not known (the model kept no count). Cost: not known."
+                                                 : "Tokens: \(input) in, \(output) out. Cost: " + String(format: "$%.2f", dollars) + ".")
+        }
+        do {
+            let result = try await PersonReadWriter(llm: llm).read(all, now: now)
+            // The pack as it was sent: an id of a call that the budget left out is no line of it.
+            let e = result.leftCalls > all.left ? all.fitted(to: result.packCharacters) : all
+            out += report(result, evidence: e, context: c)
+            numbers.requests += result.requests
             out += ["", "SIZES"]
             out.append("Pack: \(result.packCalls) of \(result.packCalls + result.leftCalls) calls with lines of this person fit (\(result.leftCalls) older left out), "
                 + "\(result.packCharacters) characters of conversations, \(e.table.count) lines with an id. Habits in the index: \(e.habits.count).")
             out.append("Characters: \(result.writerCharacters) to the writer. Requests: \(result.requests).")
-            out.append(events.isEmpty ? "Tokens: not known (the model kept no count). Cost: not known."
-                                      : "Tokens: \(input) in, \(output) out. Cost: " + String(format: "$%.2f", dollars) + ".")
+            out.append(spent().line)
         } catch {
-            out += ["", "THE NEW READ", "No read: \(error)"]
+            let cost = spent()
+            numbers.requests += cost.requests
+            out += ["", "THE NEW READ", "No read: \(error)", "Requests: \(cost.requests). " + cost.line]
         }
         return out
     }
