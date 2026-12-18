@@ -97,7 +97,7 @@ final class PersonaEvalTests: XCTestCase {
         func persona(_ provider: String, _ model: String, key: String?) -> PeopleSteps.Model? {
             d.set(provider, forKey: "aiProvider")
             d.set(model, forKey: "aiModel")
-            return ServiceSettings.read(d, fullUserName: "Dana Lee").peopleModels(key: { _ in key }, usage: nil).persona
+            return ServiceSettings.read(d, fullUserName: "Avery Webb").peopleModels(key: { _ in key }, usage: nil).persona
         }
         XCTAssertEqual(persona("anthropic", "claude-opus-5-5", key: "k")?.name, "claude-sonnet-5-5")
         XCTAssertNil(persona("anthropic", "", key: nil), "no key: skip")
