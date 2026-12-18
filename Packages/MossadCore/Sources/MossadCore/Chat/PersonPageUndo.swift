@@ -1,8 +1,9 @@
 import Foundation
 
 /// "Not right" on the person page costs words for good, so it waits: the part is hidden at once, one line offers
-/// Undo, and only an edit whose wait ran out is saved. An edit that waits lives in the page alone: Undo, a quit, or
-/// the page's close drops it and nothing was saved. Pure: the caller gives the clock.
+/// Undo, and an edit is saved when its wait runs out or when its page goes away first (another person, a rename, the
+/// window's close: the line with Undo is gone, and the click was made). An edit that waits lives in the page alone:
+/// Undo drops it, and so does a quit of the app in that time, and nothing was saved. Pure: the caller gives the clock.
 public struct PersonPageUndo: Equatable, Sendable {
     /// Seconds from the click to the save.
     public static let wait: TimeInterval = 6
@@ -61,6 +62,14 @@ public struct PersonPageUndo: Equatable, Sendable {
     public mutating func due(at now: Date) -> [PersonPageEdit] {
         let out = waiting.filter { now.timeIntervalSince($0.since) >= Self.wait }.map(\.edit)
         waiting.removeAll { out.contains($0.edit) }
+        return out
+    }
+
+    /// The page closed: every edit that still waits, in the order of the clicks. They leave: each is given once, to
+    /// save. One that Undo took back is not among them.
+    public mutating func closed() -> [PersonPageEdit] {
+        let out = waiting.map(\.edit)
+        waiting = []
         return out
     }
 

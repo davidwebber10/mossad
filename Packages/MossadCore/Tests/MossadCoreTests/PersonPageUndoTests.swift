@@ -67,6 +67,30 @@ final class PersonPageUndoTests: XCTestCase {
         XCTAssertEqual(undo.due(at: at(30)), [.notRight(point: "r2"), .archetypeRefused, .notRight(point: "r1")])
     }
 
+    func testThePageClosedGivesEachEditThatWaitsToSaveOnce() {
+        var undo = PersonPageUndo()
+        undo.mark(.notRight(point: "r2"), at: t0)
+        undo.mark(.archetypeRefused, at: at(1))
+        undo.mark(.notRight(point: "r1"), at: at(2))
+        undo.undo(.notRight(point: "r2"))
+        // Another person, a rename, the window's close: the click was made, so it is saved, whatever is left of the wait.
+        XCTAssertEqual(undo.closed(), [.archetypeRefused, .notRight(point: "r1")], "in the order of the clicks, and never one that Undo took back")
+        XCTAssertTrue(undo.isEmpty)
+        XCTAssertNil(undo.next)
+        XCTAssertEqual(undo.closed(), [], "never saved twice")
+        XCTAssertEqual(undo.due(at: at(60)), [])
+    }
+
+    func testAPageThatClosesAfterTheWaitSavesNothingTwice() {
+        var undo = PersonPageUndo()
+        undo.mark(.notRight(point: "r1"), at: t0)
+        undo.mark(.notRight(point: "r2"), at: at(5))
+        XCTAssertEqual(undo.due(at: at(7)), [.notRight(point: "r1")])
+        XCTAssertEqual(undo.closed(), [.notRight(point: "r2")])
+        var none = PersonPageUndo()
+        XCTAssertEqual(none.closed(), [])
+    }
+
     // MARK: What the page hides meanwhile
 
     func testAMarkedPointShowsTheLineAndTheAdviceThatRestsOnItIsHidden() throws {

@@ -123,7 +123,7 @@ private struct PersonReadProof: View {
                 }
                 Button("Not right", action: notRight)
                     .buttonStyle(SettingsTextButtonStyle(color: Palette.tertiary))
-                    .help("Mossad takes this away and never writes it again. You can undo it for a few seconds.")
+                    .help("Mossad takes this away and never writes it again. You can undo it for a few seconds, while this page is open.")
             }
             if open, let proofs = detail?.proofs, !proofs.isEmpty {
                 VStack(alignment: .leading, spacing: Rhythm.itemGap) {

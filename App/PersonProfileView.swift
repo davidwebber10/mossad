@@ -39,8 +39,8 @@ struct PersonProfileView: View {
     @State private var pageIsSample = false
     /// The trait that a chip or a dial of the Overview opened the Knowledge tab for.
     @State private var knowledgeFocus: String?
-    /// The "Not right" clicks that wait for Undo. They live in this page alone: a quit or the page's close in that
-    /// time saves nothing.
+    /// The "Not right" clicks that wait for Undo. They live in this page alone: the page saves them when it goes
+    /// away (`onDisappear`), and a quit of the app in that time saves nothing.
     @State private var undo = PersonPageUndo()
 
     private var tabs: [Tab] { profile.isOwner ? [.overview, .meetings, .tasks, .voice] : Tab.allCases }
@@ -87,7 +87,11 @@ struct PersonProfileView: View {
             if CommandLine.arguments.contains("--ui-preview"),
                let t = ProcessInfo.processInfo.environment["MOSSAD_PERSON_TAB"].flatMap({ Tab(rawValue: $0.capitalized) }) { previewTab = t }
         }
-        .onDisappear { controller.personPageGone() }
+        .onDisappear {
+            // Another person, a rename, the window's close: the line with Undo is gone, so each click that waits is saved.
+            for edit in undo.closed() { apply(edit) }
+            controller.personPageGone()
+        }
     }
 
     @ViewBuilder
@@ -167,7 +171,7 @@ struct PersonProfileView: View {
     }
 
     /// A click on the Overview. "Not right" waits for Undo first (`PersonPageUndo`): the part is hidden and nothing
-    /// is saved until its wait runs out.
+    /// is saved until its wait runs out or the page goes away.
     private func act(_ edit: PersonPageEdit) {
         let waits = withAnimation(.smooth) { undo.mark(edit, at: Date()) }
         if !waits { apply(edit) }

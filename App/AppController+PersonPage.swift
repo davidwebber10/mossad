@@ -46,6 +46,8 @@ extension AppController {
     func applyPersonPage(_ edit: PersonPageEdit, person id: String, name: String) {
         guard !isInert, !isSecondCopy else { return }
         let paths = paths, saved = personaPeople, now = Date()
+        // A page that closed for a rename still holds the name of before: the person is found by the id.
+        let name = saved.name(of: saved.canonical(id)) ?? name
         if case .notRight(let point) = edit {
             // The coach's memory has one writer; the next read is told never to write these words again.
             Self.answerWriter.async {

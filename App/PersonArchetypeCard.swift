@@ -101,7 +101,7 @@ struct PersonArchetypeCard: View {
                 .help("What Mossad saw in the calls with \(first)")
             Button("Not right") { act(.archetypeRefused) }
                 .buttonStyle(Self.quiet)
-                .help("This does not fit \(first). Mossad takes it away and never uses this name for \(first) again. You can undo it for a few seconds.")
+                .help("This does not fit \(first). Mossad takes it away and never uses this name for \(first) again. You can undo it for a few seconds, while this page is open.")
             Button("Rename…") { renaming = true }
                 .buttonStyle(Self.quiet)
                 .help("Give it your own name. Mossad keeps your name.")
