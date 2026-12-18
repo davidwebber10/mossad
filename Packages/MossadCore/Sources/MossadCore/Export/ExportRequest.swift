@@ -10,17 +10,13 @@ public struct ExportRequest: Sendable {
     public var listed: [String]?
     /// The shares as the server listed them for the Shares page; nil when the page has no answer.
     public var remoteShares: [ServerShare]?
-    /// What the person page adds to the profile PDF: the archetype, the Pulse, the read, the style, and the rest.
-    public var personExtras: PersonExportExtras
 
-    public init(kind: ExportKind, item: String? = nil, period: DateInterval? = nil, listed: [String]? = nil, remoteShares: [ServerShare]? = nil,
-                personExtras: PersonExportExtras = PersonExportExtras()) {
+    public init(kind: ExportKind, item: String? = nil, period: DateInterval? = nil, listed: [String]? = nil, remoteShares: [ServerShare]? = nil) {
         self.kind = kind
         self.item = item
         self.period = period
         self.listed = listed
         self.remoteShares = remoteShares
-        self.personExtras = personExtras
     }
 }
 
@@ -57,7 +53,7 @@ extension ChatTools {
     public func export(_ request: ExportRequest) -> ExportResult? {
         let item = request.item
         switch request.kind {
-        case .personProfile: return item.flatMap { exportPersonProfile($0, extras: request.personExtras) }
+        case .personProfile: return item.flatMap { exportPersonProfile($0) }
         case .personMeetings: return item.flatMap(exportPersonMeetings)
         case .people: return exportPeople()
         case .meeting: return item.flatMap { exportMeeting($0, transcript: false) }

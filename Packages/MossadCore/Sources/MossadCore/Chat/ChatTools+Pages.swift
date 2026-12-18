@@ -116,7 +116,7 @@ extension ChatTools {
         guard let paths else { return [] }
         let saved = coachPeople
         let full = profile, now = now
-        let shown = full.withoutCoachData(on: saved)
+        let shown = full.withoutCoachData(on: saved, owner: owner)
         let recent = records.filter { now.timeIntervalSince($0.start) <= FindingRules.expiryDays * 86_400 }
         let reads = allowed && settings.personaReads
         let traits = reads ? PersonaFindings.cards(PersonaReads.sources(paths: paths, saved: saved, answers: shown.answers, readOnly: true),

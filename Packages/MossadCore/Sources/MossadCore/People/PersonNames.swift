@@ -79,6 +79,16 @@ public enum PersonNames {
         return inner.contains("@") ? inner.replacingOccurrences(of: "mailto:", with: "") : nil
     }
 
+    /// The first name a page says for a saved name: the given name as it is written, so "Carter, Sam" and
+    /// "CARTER Sam" give "Sam". Text that is no name (an address, a label such as "Speaker C") stays whole.
+    public static func first(_ name: String) -> String {
+        let whole = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = parse(whole)
+        guard parsed.isName, let given = parsed.given else { return whole }
+        let words = withoutBrackets(whole).split { $0.isWhitespace || $0 == "," }.map(String.init)
+        return words.first { key($0) == given } ?? whole
+    }
+
     /// Without "<...>", "(...)", and "[...]".
     private static func withoutBrackets(_ text: String) -> String {
         var out = "", depth = 0

@@ -21,7 +21,11 @@ public enum PDFComposer {
         let width = size.width - PDFStyle.marginX * 2
         var blocks = PDFBlockLayout(fonts: fonts, left: left, width: width)
         blocks.header(document)
-        for (index, block) in document.blocks.enumerated() { blocks.add(block, index: index) }
+        for (index, block) in document.blocks.enumerated() {
+            blocks.add(block, index: index)
+            // One line of secondary text right over bars is their caption.
+            if case .text(_, .secondary) = block, index + 1 < document.blocks.count, case .bars = document.blocks[index + 1] { blocks.holdNext() }
+        }
 
         let paginator = PDFPaginator(slices: blocks.slices, headers: blocks.headers, top: PDFStyle.marginTop,
                                      bottom: size.height - PDFStyle.marginBottom, width: width)

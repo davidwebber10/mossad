@@ -151,7 +151,7 @@ public struct PersonReadEvidence: Sendable, Equatable {
     /// The other people's names: a point that holds one is not shown.
     public var names: Set<String>
 
-    public var first: String { name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name }
+    public var first: String { PersonNames.first(name) }
 
     /// The characters of the conversations.
     public var characters: Int { conversations.reduce(0) { $0 + $1.characters } }

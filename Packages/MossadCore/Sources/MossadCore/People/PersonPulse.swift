@@ -2,8 +2,8 @@ import Foundation
 
 /// The rhythm of the meetings with one person, for the person page's Pulse and the band's week bars. Pure: the
 /// caller gives the starts, `now`, and the Mac's calendar, whose own first weekday starts each week.
-public struct PersonPulse: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
+public struct PersonPulse: Codable, Equatable, Sendable {
+    public enum State: Codable, Equatable, Sendable {
         /// Whole rhythm periods back from now that each had a meeting, 3 or more.
         case inRhythm(periods: Int)
         /// Whole weeks since the last meeting.
@@ -12,7 +12,7 @@ public struct PersonPulse: Equatable, Sendable {
     }
 
     /// The longest time between two meetings of the last 12 months.
-    public struct Gap: Equatable, Sendable {
+    public struct Gap: Codable, Equatable, Sendable {
         /// Days of the calendar from the one meeting's day to the next one's.
         public var days: Int
         /// The start of each of the two days.

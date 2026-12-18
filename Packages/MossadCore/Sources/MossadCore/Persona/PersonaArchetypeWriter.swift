@@ -67,7 +67,8 @@ public struct PersonaArchetypeWriter: Sendable {
     /// The person's name as the handle, in a sentence that code or another step wrote with the name.
     static func handled(_ text: String, name: String) -> String {
         var names = [(name, "P1")]
-        if let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init), first != name { names.append((first, "P1")) }
+        let first = PersonNames.first(name)
+        if first != name { names.append((first, "P1")) }
         return PersonaExtractor.replaceNames(text, names)
     }
 
@@ -82,7 +83,7 @@ public struct PersonaArchetypeWriter: Sendable {
     /// of the answer, never the answer).
     static func user(_ traits: [PersonaTrait], current: PersonaArchetype?, name: String, read: [String] = [], reasons: [String] = []) -> String {
         // The first name and nothing else of the name: so that "he", "she", or "they" can fit the person.
-        var parts = [name.split(whereSeparator: \.isWhitespace).first.map { "P1's first name: \($0)" }].compactMap { $0 }
+        var parts = [PersonNames.first(name).nonBlank.map { "P1's first name: \($0)" }].compactMap { $0 }
         if !reasons.isEmpty { parts.append("Your earlier answer was refused. Write it again without these: " + reasons.joined(separator: "; ")) }
         parts.append(traits.prefix(maxTraits).enumerated().map { i, t in
             var line = "T\(i + 1) | \(PersonaDimension.title(of: t.dimension)): \(PersonaDimension.words(t.value))"
@@ -142,7 +143,7 @@ public struct PersonaArchetypeWriter: Sendable {
                      reasons: [String]) async throws -> PersonaArchetype {
         let reply = try await llm.json(system: Self.system, user: Self.user(shown, current: current, name: name, read: read, reasons: reasons), schema: Self.schema,
                                        effort: .low, purpose: .persona, as: Output.self)
-        let first = name.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? name
+        let first = PersonNames.first(name)
         let sent = Dictionary(uniqueKeysWithValues: shown.enumerated().map { ("T\($0.offset + 1)", $0.element.id) })
         func plain(_ id: String) -> String { id.trimmingCharacters(in: .whitespaces) }
         // The owner's own name stays, and the reply's name is not read.
