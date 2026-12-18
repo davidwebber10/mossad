@@ -143,8 +143,10 @@ final class PersonaArchetypeTests: XCTestCase {
         let changed = traits(persona(three + [(dimension: "decision", value: "in_the_room", days: 9)]))
         XCTAssertTrue(PersonaArchetype.needsWrite(current: a, traits: changed), "the basis changed")
 
+        // The owner's name: the same rule. The name stays, and the rest is written again for the new basis.
         a.ownerNamed = true
-        XCTAssertFalse(PersonaArchetype.needsWrite(current: a, traits: changed), "never the owner's name")
+        XCTAssertTrue(PersonaArchetype.needsWrite(current: a, traits: changed))
+        XCTAssertFalse(PersonaArchetype.needsWrite(current: a, traits: now))
     }
 
     func testTwoRefusalsInARowAndARefusedAnswerWaitForANewBasis() {
@@ -306,13 +308,32 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertGreaterThan(PersonaWords.archetypeTileWords, PersonaArchetype.tileWords)
     }
 
-    func testNoNameOfAPersonAndNeverThePersonsOwnNameInTheName() {
-        XCTAssertEqual(problems(name: "The Carter Method"), ["name: carter"], "the person's own name is never in the name")
-        XCTAssertEqual(problems(name: "The Sam"), ["name: sam"])
-        XCTAssertEqual(problems(name: "The Ruiz Filter"), ["name: ruiz"])
+    func testTheNameFieldRefusesThePersonsOwnNameAWholeSavedNameAndASavedFirstName() {
+        XCTAssertEqual(problems(name: "The Carter Method"), ["name: carter"], "the person's own last name")
+        XCTAssertEqual(problems(name: "The Sam"), ["name: sam"], "the person's own first name")
+        XCTAssertEqual(problems(name: "The Ana Ruiz"), ["name: ana ruiz"], "a whole saved name")
+        XCTAssertEqual(problems(name: "The Ana Filter"), ["name: ana"], "a saved first name")
+        // A capital word of the name is no person because some saved person has it as a surname.
+        XCTAssertEqual(problems(name: "The Driver", names: ["Lee Driver", "Ana Ruiz"]), [])
+        XCTAssertEqual(problems(name: "The Ruiz Filter"), [], "a surname alone")
+        XCTAssertEqual(problems(name: "The Lee Driver", names: ["Lee Driver"]), ["name: lee driver"])
+        // A saved first name that is also an ordinary word of a role is no person in a name.
+        XCTAssertEqual(problems(name: "The Hunter", names: ["Hunter Park", "Grace Webb"]), [])
+        XCTAssertEqual(problems(name: "The Grace Note", names: ["Hunter Park", "Grace Webb"]), [])
+        XCTAssertEqual(problems(name: "The Hunter Park", names: ["Hunter Park"]), ["name: hunter park"], "but the whole name is")
+        XCTAssertEqual(problems(name: "The Scout", names: ["Scout"]), [], "a voice with one name that is a role word")
+        XCTAssertEqual(problems(name: "The Bill Checker", names: ["Bill Park"]), ["name: bill"], "a first name that is a plain word but no role is a person")
+        XCTAssertEqual(problems(name: "The Avery Way"), ["name: avery"])
+        XCTAssertEqual(problems(name: "The ana filter"), ["name: ana"], "in the name field also without its capital")
+    }
+
+    func testTheLineAndTheTilesRefuseEachOtherPersonsNameAndAllowThePersonsOwn() {
         XCTAssertEqual(problems(line: "Sam asks Ana before a yes."), ["name: ana"], "another person")
         XCTAssertEqual(problems(kryptonite: "A plan that Avery did not see loses Sam."), ["name: avery"])
+        XCTAssertEqual(problems(superpower: "Sam asks Ruiz for the figure first."), ["name: ruiz"], "a surname too, as before")
+        XCTAssertEqual(problems(line: "Sam asks Driver before a yes.", names: ["Lee Driver"]), ["name: driver"])
         XCTAssertEqual(problems(superpower: "Sam Carter finds the gap in a figure."), [], "the person's own name in a tile")
+        XCTAssertEqual(problems(name: "The Driver", line: "Sam asks what a figure compares with.", names: ["Lee Driver"]), [], "the name's word is not read as the line's")
     }
 
     func testNoTopicNoDigitAndNoDate() {
@@ -452,7 +473,7 @@ final class PersonaArchetypeTests: XCTestCase {
     func testARefusedAnswerIsAskedOnceMoreWithTheReasonsAndThenSavedEmpty() async throws {
         let p = persona(three)
         var bad = good
-        bad["name"] = "The Bossy Ruiz"
+        bad["name"] = "The Bossy Ana"
         bad["line"] = "P1 asks about freight before a yes."
         // The second answer passes.
         let model = ArchetypeStubModel(archetypes: [bad, good])
@@ -461,8 +482,8 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertNil(made?.refused)
         XCTAssertEqual(model.users.count, 2)
         XCTAssertTrue(model.users[1].contains("Your earlier answer was refused. Write it again without these: "), model.users[1])
-        XCTAssertTrue(model.users[1].contains("judging: bossy; topic: freight; name: ruiz"), "the reasons as the sentences' second request has them")
-        XCTAssertFalse(model.users[1].contains("The Bossy Ruiz") || model.users[1].contains("asks about freight"), "never the refused answer")
+        XCTAssertTrue(model.users[1].contains("judging: bossy; topic: freight; name: ana"), "the reasons as the sentences' second request has them")
+        XCTAssertFalse(model.users[1].contains("The Bossy Ana") || model.users[1].contains("asks about freight"), "never the refused answer")
 
         // Refused both times: saved empty, with why.
         let twice = ArchetypeStubModel(archetypes: [bad])
@@ -474,7 +495,7 @@ final class PersonaArchetypeTests: XCTestCase {
         let empty = try XCTUnwrap(saved)
         XCTAssertEqual(twice.users.count, 2, "once more, and no third time")
         XCTAssertTrue(empty.name.isEmpty && empty.line.isEmpty && empty.superpower.isEmpty && empty.kryptonite.isEmpty && empty.traits.isEmpty)
-        XCTAssertEqual(empty.refused, ["judging: bossy", "topic: freight", "name: ruiz"])
+        XCTAssertEqual(empty.refused, ["judging: bossy", "topic: freight", "name: ana"])
         XCTAssertEqual(empty.basis, ["evidence|comparison", "risk|downside_first", "order|answer_first"], "so it is not asked again until the traits change")
         XCTAssertEqual(empty.refusedNames, ["The Skeptic"], "the owner's refusals stay")
         XCTAssertEqual(empty.refusals, 0, "a new basis starts the count again")
@@ -484,6 +505,78 @@ final class PersonaArchetypeTests: XCTestCase {
         let capped = ArchetypeStubModel(archetypes: [bad])
         _ = try await PersonaArchetypeWriter(llm: capped).write(traits(p), current: nil, name: "Sam Carter", topicTerms: ["freight"], names: [], now: t0, retry: false)
         XCTAssertEqual(capped.users.count, 1)
+    }
+
+    func testTheOwnersNameStaysAndTheRestIsWrittenAgainForANewBasis() async throws {
+        let p = persona(three)
+        var current = archetype(basis: ["order|answer_first"])
+        current.traits = ["p|order|answer_first|any"]
+        current.symbol = "map"
+        XCTAssertTrue(current.rename(to: "Sam the Number Friend", now: t0))
+        // The reply's own name is not used, so it is not checked either.
+        var reply = good
+        reply["name"] = "Bossy 2nd Ruiz"
+        reply["line"] = "P1 asks for the comparison before a yes."
+        let model = ArchetypeStubModel(archetypes: [reply])
+        let later = t0.addingTimeInterval(3600)
+        let written = try await PersonaArchetypeWriter(llm: model).write(traits(p), current: current, name: "Sam Carter", topicTerms: [], names: ["Ana Ruiz"], now: later)
+        let made = try XCTUnwrap(written)
+        XCTAssertEqual(model.users.count, 1)
+        XCTAssertTrue(model.users[0].contains("The Owner gave P1 this name, and it stays: P1 the Number Friend."), model.users[0])
+        XCTAssertFalse(model.users[0].contains("The name now") || model.users[0].contains("Sam"), "the fixed name, with the person as the handle")
+        XCTAssertTrue(PersonaArchetypeWriter.system.contains("a name that the Owner gave"))
+        XCTAssertEqual(made.name, "Sam the Number Friend", "as the owner typed it")
+        XCTAssertTrue(made.ownerNamed)
+        XCTAssertEqual(made.line, "Sam asks for the comparison before a yes.")
+        XCTAssertEqual(made.superpower, "Sam finds the gap in a figure before the team commits.")
+        XCTAssertEqual(made.kryptonite, "A new figure with no comparison loses Sam, so bring one.")
+        XCTAssertEqual(made.traits, ["p|evidence|comparison|any", "p|risk|downside_first|any"])
+        XCTAssertEqual(made.symbol, "scalemass")
+        XCTAssertEqual(made.basis, ["evidence|comparison", "risk|downside_first", "order|answer_first"])
+        XCTAssertEqual(made.written, later)
+        XCTAssertNil(made.refused)
+        XCTAssertFalse(PersonaArchetype.needsWrite(current: made, traits: traits(p)), "once for a basis")
+
+        // The words of the rest still have their check. Refused both times: the card of before stays with the
+        // owner's name, and it is not asked again until the traits change.
+        var bad = good
+        bad["line"] = "P1 is bossy about a figure."
+        let refusing = ArchetypeStubModel(archetypes: [bad])
+        let second = try await PersonaArchetypeWriter(llm: refusing).write(traits(p), current: current, name: "Sam Carter", topicTerms: [], names: [], now: later)
+        let kept = try XCTUnwrap(second)
+        XCTAssertEqual(refusing.users.count, 2)
+        XCTAssertEqual(kept.name, "Sam the Number Friend")
+        XCTAssertTrue(kept.ownerNamed)
+        XCTAssertEqual(kept.line, current.line, "the line of before")
+        XCTAssertEqual(kept.traits, current.traits)
+        XCTAssertEqual(kept.symbol, "map")
+        XCTAssertEqual(kept.refused, ["judging: bossy"])
+        XCTAssertFalse(kept.isEmpty)
+        XCTAssertEqual(kept.basis, made.basis)
+        XCTAssertFalse(PersonaArchetype.needsWrite(current: kept, traits: traits(p)))
+    }
+
+    func testTheRunnerKeepsTheOwnersNameWhenTheBasisChanges() async throws {
+        try writePeople([avery, sam])
+        let store = PersonaStore(paths: paths)
+        var p = persona(three, id: sam.id.rawValue)
+        p.archetype = archetype(sam.id.rawValue, basis: ["order|answer_first"])
+        try store.save(p)
+        let saved = CoachPeople.read(paths: paths)
+        XCTAssertTrue(try store.renameArchetype(of: sam.id.rawValue, to: "The Number Friend", saved: saved, now: t0))
+        var reply = good
+        reply["name"] = "The Planner"
+        reply["line"] = "P1 asks for the comparison before a yes."
+        let model = ArchetypeStubModel(archetypes: [reply])
+        let report = await runner(model).run(since: nil, only: [], isLive: { false })
+        XCTAssertEqual(report.requests, 1)
+        XCTAssertEqual(report.archetypes, 1)
+        let shown = try XCTUnwrap(PersonaReads.archetype(of: sam.id.rawValue, paths: paths, saved: saved, answers: []))
+        XCTAssertEqual(shown.name, "The Number Friend")
+        XCTAssertTrue(shown.ownerNamed)
+        XCTAssertEqual(shown.line, "Sam asks for the comparison before a yes.")
+        let again = await runner(model, at: 30 * 3600).run(since: nil, only: [], isLive: { false })
+        XCTAssertEqual(again.requests, 0)
     }
 
     func testAfterNotRightTheRefusalsCountOnWithTheSameBasis() async throws {

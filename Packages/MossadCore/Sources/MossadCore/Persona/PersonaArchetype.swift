@@ -37,7 +37,8 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
     /// The owner's "Not right" in a row.
     public var refusals: Int
     public var ownerNamed: Bool
-    /// Why the word check refused the answer, by reason ("judging: bossy", "name form"). Nil when it passed.
+    /// Why the word check refused the answer, by reason ("judging: bossy", "name form"). Nil when it passed. With
+    /// the owner's name: the last rewrite was refused, and the sentence and the tiles of before stay.
     public var refused: [String]?
 
     public init(name: String, line: String, superpower: String, kryptonite: String, symbol: String = PersonaArchetype.defaultSymbol, traits: [String] = [],
@@ -106,13 +107,13 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
         return out
     }
 
-    /// A name is not a mood: written when there is none yet, and again only when the basis changed. Never over the
-    /// owner's own name. With the same basis only the owner's one "Not right" asks again: not two in a row, and not
-    /// an answer that the word check refused.
+    /// A name is not a mood: written when there is none yet, and again only when the basis changed. With the owner's
+    /// own name too: then the name stays, and the sentence, the tiles, the chips, and the symbol are written again
+    /// (`PersonaArchetypeWriter`). With the same basis only the owner's one "Not right" asks again: not two in a
+    /// row, and not an answer that the word check refused.
     public static func needsWrite(current: PersonaArchetype?, traits: [PersonaTrait]) -> Bool {
         guard eligible(traits: traits) else { return false }
         guard let a = current else { return true }
-        if a.ownerNamed { return false }
         if Set(a.basis) != Set(basis(of: traits)) { return true }
         return a.isEmpty && a.refusals < maxRefusals && a.refused == nil
     }
@@ -159,8 +160,8 @@ public struct PersonaArchetype: Codable, Equatable, Sendable {
         return true
     }
 
-    /// "Rename…": the owner's name stays for good and is not checked. The line and the tiles stay. False for an
-    /// empty name, and when nothing shows.
+    /// "Rename…": the owner's name stays for good and is not checked. The line and the tiles stay until the basis
+    /// changes. False for an empty name, and when nothing shows.
     @discardableResult
     public mutating func rename(to typed: String, now: Date) -> Bool {
         let plain = typed.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)

@@ -3,8 +3,11 @@ import Foundation
 /// The word check of an archetype. The person may read the name, the sentence, and the two tiles (the profile PDF
 /// can be handed to them), so each must be words they could read without hurt:
 /// - the name is "The" and one or two words, 24 characters at most;
-/// - no name of a person (the person's own first name only in the sentence and the tiles, never in the name), no
-///   topic term, no digit, no date;
+/// - no name of a person: in the sentence and the tiles the person's own name is allowed and each other person's
+///   name is refused; the name never holds the person's own first or last name, a whole saved name, or a saved
+///   first name that is no ordinary word of a role (`roleWords`). A surname alone is a word there: "The Driver"
+///   is a name for a way of working, also when a saved person is called Driver;
+/// - no topic term, no digit, no date;
 /// - nothing of health, family, age, origin, gender, religion, feeling, or diagnosis (`banned`);
 /// - no word that judges a person (`judging`);
 /// - none of the names the owner refused;
@@ -30,6 +33,29 @@ extension PersonaWords {
         "ruthless", "cutthroat", "tactless", "nosy", "meddl*", "overthink*",
     ]
 
+    /// Ordinary words that are also given names. In an archetype's name such a word is a role or a way of working,
+    /// not the saved person who has it as a first name: "The Hunter", "The Scout", "The Sage".
+    static let roleWords: Set<String> = [
+        "ace", "angel", "archer", "baker", "bishop", "carter", "chance", "chase", "chief", "coach", "cook", "cooper", "dawn", "deacon", "dean", "destiny",
+        "doc", "driver", "duke", "earnest", "faith", "fisher", "frank", "gardener", "grace", "harmony", "harper", "herald", "honor", "hope", "hunter", "joy",
+        "judge", "justice", "king", "lane", "major", "marshal", "marshall", "mason", "melody", "miller", "page", "parker", "patience", "pilot", "piper",
+        "porter", "prince", "prudence", "ranger", "reed", "rider", "river", "rock", "sage", "sawyer", "scout", "shepherd", "sky", "smith", "stone", "storm",
+        "tanner", "taylor", "turner", "victor", "walker", "ward", "weaver",
+    ]
+
+    /// The person a name field holds, or nil. `person` is the whole name of the archetype's person; `names` are
+    /// the saved names of the others. A name field has no sentence around it, so a capital says nothing there.
+    static func person(inName name: String, of person: String, names: Set<String>) -> String? {
+        func parts(_ name: String) -> [String] { tokens(name).filter { $0.count >= 2 } }
+        let words = tokens(name), own = parts(person)
+        if let hit = [own.first, own.last].compactMap({ $0 }).first(where: words.contains) { return hit }
+        let others = names.sorted().map(parts)
+        for full in others where full.count >= 2 && words.count >= full.count {
+            if (0...(words.count - full.count)).contains(where: { Array(words[$0..<($0 + full.count)]) == full }) { return full.joined(separator: " ") }
+        }
+        return others.compactMap(\.first).first { words.contains($0) && !roleWords.contains($0) }
+    }
+
     /// Words of a date. A habit holds on any day. Not "may" and "march", which are plain words first.
     static let dateWords: [String] = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "april", "june", "july", "august", "september",
@@ -44,27 +70,32 @@ extension PersonaWords {
     /// The reasons an archetype fails, empty when it passes. The texts hold the person's first name already.
     /// `traits`, `superpowerTrait`, and `kryptoniteTrait` are the ids the model named, and `sent` the ids of the
     /// request. `topicTerms` are topic tags; `names` are other people's names; `person` is the person's whole name.
+    /// `fixedName`: the name is the owner's own, which is not checked; only the sentence and the tiles are.
     public static func archetypeProblems(name: String, line: String, superpower: String, kryptonite: String, traits: [String], superpowerTrait: String?,
                                          kryptoniteTrait: String?, sent: Set<String>, topicTerms: Set<String> = [], names: Set<String> = [], person: String = "",
-                                         refusedNames: [String] = []) -> [String] {
+                                         refusedNames: [String] = [], fixedName: Bool = false) -> [String] {
         var out: [String] = []
         func count(_ text: String) -> Int { text.split(whereSeparator: \.isWhitespace).count }
         let texts = [line, superpower, kryptonite]
-        let all = [name] + texts
+        let all = fixedName ? texts : [name] + texts
         if all.contains(where: { $0.nonBlank == nil }) { out.append("empty") }
 
         // The form: "The" and one or two words of letters. A hyphen joins one word.
         let words = name.split(whereSeparator: \.isWhitespace).map(String.init)
         let isWord: (String) -> Bool = { w in w.contains(where: \.isLetter) && w.allSatisfy { $0.isLetter || $0 == "-" } && w.first != "-" && w.last != "-" }
-        if name.nonBlank != nil, !(words.first == "The" && (2...3).contains(words.count) && words.dropFirst().allSatisfy(isWord)) { out.append("name form") }
-        if name.count > PersonaArchetype.nameCharacters { out.append("name long") }
+        if !fixedName, name.nonBlank != nil, !(words.first == "The" && (2...3).contains(words.count) && words.dropFirst().allSatisfy(isWord)) {
+            out.append("name form")
+        }
+        if !fixedName, name.count > PersonaArchetype.nameCharacters { out.append("name long") }
         if count(line) > archetypeLineWords { out.append("line long") }
         if count(superpower) > archetypeTileWords { out.append("superpower long") }
         if count(kryptonite) > archetypeTileWords { out.append("kryptonite long") }
 
         let whole = all.joined(separator: " ")
         // "1:1" is a setting, not a number.
-        if (name + " " + texts.joined(separator: " ").replacingOccurrences(of: "1:1", with: "one-to-one")).contains(where: \.isNumber) { out.append("number") }
+        if ((fixedName ? "" : name) + " " + texts.joined(separator: " ").replacingOccurrences(of: "1:1", with: "one-to-one")).contains(where: \.isNumber) {
+            out.append("number")
+        }
         if match(dateWords, in: tokens(whole)) != nil { out.append("date") }
         if let hit = match(banned, in: tokens(whole)) { out.append("banned: \(hit.word)") }
         if let word = judgingWord(in: whole) { out.append("judging: \(word)") }
@@ -72,19 +103,19 @@ extension PersonaWords {
         let topics = topicTerms.map { $0.lowercased() }.filter { $0.count >= 4 && !common.contains($0) }.sorted()
         if let t = topics.first(where: { content.contains($0) }) { out.append("topic: \(t)") }
 
-        // A name is a word with its capital. Another person's name nowhere; the person's own name never in the name.
+        // In the sentence and the tiles a name is a word with its capital: each other person's name is refused
+        // there, and the person's own is allowed. The name field has its own, narrower rule.
         func parts(_ name: String) -> [String] { name.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count >= 2 } }
-        func capitals(_ text: String) -> Set<String> { Set(text.split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true }) }
         let own = Set(parts(person))
-        let inName = capitals(name), anywhere = capitals(whole)
-        if let hit = parts(person).first(where: inName.contains) {
-            out.append("name: \(hit.lowercased())")
-        } else if let hit = names.sorted().flatMap(parts).first(where: { !own.contains($0) && anywhere.contains($0) }) {
+        let capitals = Set(texts.joined(separator: " ").split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true })
+        if !fixedName, let hit = Self.person(inName: name, of: person, names: names) {
+            out.append("name: \(hit)")
+        } else if let hit = names.sorted().flatMap(parts).first(where: { !own.contains($0) && capitals.contains($0) }) {
             out.append("name: \(hit.lowercased())")
         }
 
         let plain = name.trimmingCharacters(in: .whitespaces)
-        if plain.nonBlank != nil, refusedNames.contains(where: { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(plain) == .orderedSame }) {
+        if !fixedName, plain.nonBlank != nil, refusedNames.contains(where: { $0.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(plain) == .orderedSame }) {
             out.append("refused name")
         }
         let tiles = [superpowerTrait, kryptoniteTrait]
