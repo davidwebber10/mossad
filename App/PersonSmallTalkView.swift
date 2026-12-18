@@ -41,6 +41,8 @@ struct PersonSmallTalkView: View {
 
     private static let symbol: CGFloat = 14
     private static let symbolColumn: CGFloat = 22
+    /// The delete button's room, in the page's gutter: the time ends at the column's edge, as the lines do.
+    private static let trash: CGFloat = 16
 
     var body: some View {
         VStack(alignment: .leading, spacing: Rhythm.itemGap) {
@@ -81,6 +83,7 @@ struct PersonSmallTalkView: View {
             .accessibilityAction(named: "Delete") { act(.deletedFact(fact.id)) }
             Button { act(.deletedFact(fact.id)) } label: {
                 Image(systemName: "trash").font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary)
+                    .frame(width: Self.trash)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -97,6 +100,8 @@ struct PersonSmallTalkView: View {
             Button("Play the Moment") { open(fact) }
             Button("Delete", systemImage: "trash", role: .destructive) { act(.deletedFact(fact.id)) }
         }
+        // The row with its button is wider than the column by the button; the pointer stays in the row on its way there.
+        .padding(.trailing, -(Self.trash + Space.s))
     }
 
     /// Through the app's own opener: a link that the app cannot open must not go to the system.

@@ -75,9 +75,12 @@ struct PersonHeader: View {
     private static let ringLine: CGFloat = 2
     private static let ringGap: CGFloat = 3
     private static let weekBars: CGFloat = 30
-    /// The week bars are one and a half figures wide, as the fifth of the row.
+    /// The week bars are one and a half figures wide, as the fifth of the row, and one figure wide where the band
+    /// has less room.
     private static let weekBarsWidth = Detail.titleMax * 1.5 / 4
-    /// The least width of the four figures beside the week bars; narrower, the bars go under them.
+    private static let weekBarsNarrow = Detail.titleMax / 4
+    /// The room the four figures need beside the week bars; narrower, the bars go under them. An ideal width, never
+    /// a least one: a least width in a row can make the page wider than its pane.
     private static let fourLeast = Detail.titleMax * 0.6
 
     /// The photo or the initials inside a thin ring of the accent.
@@ -253,8 +256,12 @@ struct PersonHeader: View {
                 // Beside the four where there is room, else under them.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .bottom, spacing: Space.xl) {
-                        four.frame(minWidth: Self.fourLeast, idealWidth: Self.fourLeast)
+                        four.frame(idealWidth: Self.fourLeast)
                         weeks(pulse).frame(width: Self.weekBarsWidth)
+                    }
+                    HStack(alignment: .bottom, spacing: Space.xl) {
+                        four.frame(idealWidth: Self.fourLeast)
+                        weeks(pulse).frame(width: Self.weekBarsNarrow)
                     }
                     VStack(alignment: .leading, spacing: Rhythm.rowGap) {
                         four

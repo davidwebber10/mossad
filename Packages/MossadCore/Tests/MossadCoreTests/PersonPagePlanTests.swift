@@ -106,4 +106,14 @@ final class PersonPagePlanTests: XCTestCase {
         let kept = try XCTUnwrap(tools.personPage("id-sam", phrases: all["id-sam"] ?? [], calendar: PersonPageWorld.calendar))
         XCTAssertEqual(kept, alone, "the page made from the kept count is the page made alone")
     }
+
+    // MARK: The preview's scroll hook
+
+    func testTheScrollHookKnowsThePartsByTheirNames() {
+        XCTAssertEqual(PersonPagePart.allCases.map(\.rawValue), ["read", "style", "pairs", "smalltalk", "phrases", "pulse", "numbers"])
+        XCTAssertEqual(PersonPagePart(hook: "pulse"), .pulse)
+        XCTAssertEqual(PersonPagePart(hook: " SmallTalk "), .smallTalk)
+        XCTAssertNil(PersonPagePart(hook: "archetype"), "the first part needs no scroll")
+        XCTAssertNil(PersonPagePart(hook: ""))
+    }
 }

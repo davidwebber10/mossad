@@ -11,4 +11,10 @@ enum PersonPagePreview {
               let data = FileManager.default.contents(atPath: path), let page = PersonPageData.sample(data, now: Date()) else { return nil }
         return page.name == name ? page : nil
     }
+
+    /// `MOSSAD_PERSON_SCROLL=<part>` in a preview: the Overview scrolls so that part is at the top.
+    static var scrollPart: PersonPagePart? {
+        guard DevHooks.preview else { return nil }
+        return ProcessInfo.processInfo.environment["MOSSAD_PERSON_SCROLL"].flatMap(PersonPagePart.init(hook:))
+    }
 }
