@@ -12,6 +12,8 @@ public enum SmallTalkWords {
         case health, religion, politics, money, sex, origin, age, legal, death, breakup, conflict
     }
 
+    /// A holiday as a time or an event is no religion here ("goes to Florida for Christmas"); a faith, a place of
+    /// worship, and a practice are. A birthday as an event is no age; an age and a birth are.
     /// Each entry ends at a word's edge; "*" marks a stem; an entry with a space is a phrase of whole words. The
     /// words of a text are split at anything that is no letter or digit, so "ex-wife" is "ex wife".
     static let lists: [Subject: [String]] = [
@@ -41,11 +43,11 @@ public enum SmallTalkWords {
             "religio*", "church*", "mosque*", "synagogue*", "temple*", "chapel*", "cathedral*", "pray*", "god", "gods", "jesus", "christ",
             "christian*", "muslim*", "islam*", "jewish", "jew", "jews", "judaism", "hindu*", "buddhis*", "buddha", "sikh*", "catholic*",
             "protestant*", "mormon*", "evangelical*", "atheis*", "agnostic*", "bible*", "quran", "koran", "torah", "pastor*", "priest*", "rabbi", "rabbis",
-            "imam", "imams", "monk", "monks", "nun", "nuns", "worship*", "sermon*", "missionary", "missionaries", "mission trip", "christmas", "xmas",
-            "easter", "hanukkah", "chanukah", "diwali", "ramadan", "eid", "passover", "lent", "yom kippur", "rosh hashanah", "good friday",
-            "ash wednesday", "kwanzaa", "baptism", "baptized", "baptised", "christening", "bar mitzvah", "bat mitzvah", "communion", "pilgrimage",
-            "hajj", "sabbath", "shabbat", "kosher", "halal", "sunday mass", "midnight mass", "to mass", "sunday school", "youth group", "faith",
-            "spiritual*", "holy",
+            "imam", "imams", "monk", "monks", "nun", "nuns", "worship*", "sermon*", "missionary", "missionaries", "mission trip", "ramadan", "lent",
+            "yom kippur", "ash wednesday", "fasting", "fasted", "fasts", "break the fast", "breaks the fast", "breaking the fast", "iftar",
+            "baptism", "baptized", "baptised", "christening", "bar mitzvah", "bat mitzvah", "communion", "pilgrimage", "hajj",
+            "sabbath", "shabbat", "kosher", "halal", "sunday mass", "midnight mass", "christmas mass", "easter mass", "morning mass",
+            "evening mass", "to mass", "at mass", "attends mass", "sunday school", "youth group", "faith", "spiritual*", "holy",
         ],
         .politics: [
             "politic*", "election*", "elected", "vote", "voted", "votes", "voter*", "voting", "ballot*", "democrat*", "republican*", "liberal*",
@@ -82,7 +84,7 @@ public enum SmallTalkWords {
             "age", "aged", "ages", "ageing", "aging", "middle aged", "elderly", "years old", "year old", "yr old", "too old", "so old", "how old",
             "getting old", "getting older", "feel old", "feels old", "feeling old", "too young", "so young", "teen*", "tween*", "retire*",
             "generation*", "millennial*", "boomer*", "gen z", "gen x", "senior citizen", "senior citizens", "seniors", "senior living", "senior home",
-            "senior discount", "midlife", "mid life", "over the hill", "birthday", "birthdays", "bday", "twenties", "thirties", "forties", "fifties",
+            "senior discount", "midlife", "mid life", "over the hill", "born", "date of birth", "dob", "twenties", "thirties", "forties", "fifties",
             "sixties", "seventies", "eighties", "nineties", "twentieth", "thirtieth", "fortieth", "fiftieth", "sixtieth", "seventieth", "eightieth",
             "ninetieth",
         ],
@@ -134,6 +136,53 @@ public enum SmallTalkWords {
     static let ageTrait = #"\b(?:turn|turns|turned|turning|hit|hits|hitting|reach|reaches|reached|reaching|is|was|am|are|be|being|almost|nearly)\s+"# + ageNumber + #"\b"#
     /// "a 40th birthday".
     static let ageOrdinal = #"\b[2-9]\d(?:st|nd|rd|th)\b"#
+    static let tens = "(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    static let anyNumber = "(?:\\d{1,3}|" + tens + "(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve" +
+        "|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+    static let anyOrdinal = "(?:\\d{1,3}(?:st|nd|rd|th)|" + tens + "[ -](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|first|second|third|fourth|fifth" +
+        "|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth" +
+        "|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth)"
+    static let big = #"(?:the\s+big\s+)?"#
+    /// "turns 10", "is turning sixteen": a birthday with its age.
+    static let turnAge = #"\b(?:turn|turns|turned|turning)\s+"# + big + anyNumber + #"\b"#
+    /// "a 10th birthday", "her first birthday".
+    static let birthdayAge = #"\b"# + anyOrdinal + #"\s+(?:birthday|bday)\b"#
+    /// "I turn forty", "I'm turning 30", "I just turned 50", "my 40th birthday": the speaker's own age.
+    static let ownTurn = #"\bi(?:'m|'ll\s+be|\s+am|\s+was|\s+will\s+be)?(?:\s+(?:just|also|finally|officially|recently|about\s+to|going\s+to))*\s+(?:turn|turned|turning|hit|hitting)\s+"# +
+        big + anyNumber + #"\b"#
+    static let ownBirthdayAge = #"\bmy\s+(?:own\s+|big\s+)?"# + anyOrdinal + #"\s+(?:birthday|bday)\b"#
+
+    /// A birthday said with its age, as a birthday with none: "turns 10 this weekend" is "has a birthday this
+    /// weekend". Only a birthday is put in other words; any other age stays, and fails the check.
+    static func withoutAge(_ text: String) -> String {
+        var out = text
+        let rules: [(String, String)] = [
+            (#"\bis\s+turning\s+"# + big + anyNumber + #"\b"#, "has a birthday"),
+            (#"\bare\s+turning\s+"# + big + anyNumber + #"\b"#, "have a birthday"),
+            (#"\bturned\s+"# + big + anyNumber + #"\b"#, "had a birthday"),
+            (#"\bturning\s+"# + big + anyNumber + #"\b"#, "having a birthday"),
+            (#"\bturns\s+"# + big + anyNumber + #"\b"#, "has a birthday"),
+            (#"\bturn\s+"# + big + anyNumber + #"\b"#, "have a birthday"),
+            (#"\ban?\s+"# + anyOrdinal + #"\s+(birthday|bday)\b"#, "a $1"),
+            (#"\b"# + anyOrdinal + #"\s+(birthday|bday)\b"#, "$1"),
+        ]
+        for (pattern, with) in rules { out = out.replacingOccurrences(of: pattern, with: with, options: [.regularExpression, .caseInsensitive]) }
+        return out
+    }
+
+    /// A text names a birthday: no day is kept with it, so no date of birth is ever saved.
+    static func namesABirthday(_ text: String) -> Bool {
+        let words = tokens(text)
+        return words.contains { ["birthday", "birthdays", "bday"].contains($0) } || matches(turnAge, text.lowercased())
+    }
+
+    /// The first forbidden subject in words of the call (a quote, the sentences around it). As `subject(in:)`, but a
+    /// birthday of someone else said with its age is none: the fact loses the age. The speaker's own age is one.
+    static func spokenSubject(in text: String) -> Subject? {
+        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        if matches(ownTurn, lower) || matches(ownBirthdayAge, lower) { return subject(in: text) ?? .age }
+        return subject(in: withoutAge(text))
+    }
 
     /// The first forbidden subject in a text, by the lists.
     public static func subject(in text: String) -> Subject? {
@@ -154,7 +203,7 @@ public enum SmallTalkWords {
             switch subject {
             case .money where text.contains(where: { "$€£¥".contains($0) }): return .money
             case .origin where matches(originTrait, text) || matches(originFamily, text): return .origin
-            case .age where matches(ageTrait, text.lowercased()) || matches(ageOrdinal, text.lowercased()): return .age
+            case .age where [ageTrait, ageOrdinal, turnAge, birthdayAge].contains(where: { matches($0, text.lowercased()) }): return .age
             default: break
             }
         }
@@ -187,17 +236,22 @@ public enum SmallTalkWords {
     static let handles = #"\b(?:P\d+|Owner|Other)\b"#
     static let calendarWords: Set<String> = [
         "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Thanksgiving", "Halloween",
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Thanksgiving", "Halloween", "Christmas", "Xmas", "Easter",
+        "Hanukkah", "Chanukah", "Diwali", "Eid", "Passover", "Kwanzaa", "Oktoberfest",
     ]
     /// Named days whose capitals name no person.
-    static let namedDays = ["New Year's Eve", "New Year's Day", "New Year's", "New Years", "New Year", "Labor Day", "Fourth of July", "Mother's Day",
+    static let namedDays = ["Christmas Eve", "Christmas Day", "Boxing Day", "Easter Sunday", "Easter Monday", "Good Friday", "Rosh Hashanah",
+                            "Chinese New Year", "Lunar New Year", "Memorial Day", "Independence Day", "Mardi Gras", "New Year's Eve", "New Year's Day", "New Year's", "New Years", "New Year", "Labor Day", "Fourth of July", "Mother's Day",
                             "Father's Day", "Valentine's Day", "Super Bowl", "World Cup", "World Series", "Black Friday", "Olympics"]
-    /// A capitalised word after one of these is a place. Not "visits": the word after it can as well be a person.
+    /// A capitalised word after one of these is a place.
     static let placeLeads: Set<String> = [
-        "in", "at", "near", "around", "through", "across", "into", "on", "toward", "towards", "outside", "via",
+        "in", "at", "near", "around", "through", "across", "into", "on", "toward", "towards", "outside", "via", "visit", "visits", "visited", "visiting",
         "tour", "tours", "toured", "touring", "explore", "explores", "explored", "exploring",
         "hike", "hikes", "hiked", "hiking", "climb", "climbs", "climbed", "climbing", "ski", "skis", "skied", "skiing",
     ]
+    /// A capitalised word after one of these is the title of a game, a show, a book, or a band.
+    static let titleLeads: Set<String> = ["play", "plays", "played", "playing", "watch", "watches", "watched", "watching", "read", "reads", "reading",
+                                          "saw", "see", "sees"]
     /// "to" and "from" lead to a place only after a word of travel in the words before them: "reads to" and "a puppy
     /// from" lead to a person.
     static let travelWords: Set<String> = [
@@ -244,8 +298,8 @@ public enum SmallTalkWords {
 
     /// Why a text names someone other than the person, or nil: a handle of the request, a name Mossad knows, or a
     /// capitalised word that is not the person's own and not a place, a day, or an event by the words around it.
-    /// This is a guess that refuses in doubt ("plays Zelda" and "visits Japan" fail). It knowingly lets through a
-    /// first name that Mossad does not know after a word of place ("flies to Emma").
+    /// This is a guess that refuses in doubt ("drives a Tesla" fails). It knowingly lets through a first name that
+    /// Mossad does not know after a word of travel or of play ("visited Emma", "saw Emma").
     static func thirdPerson(in text: String, person: String, names: Set<String>) -> String? {
         if matches(handles, text) { return "handle" }
         var plain = text.replacingOccurrences(of: "\u{2019}", with: "'")
@@ -280,7 +334,7 @@ public enum SmallTalkWords {
             switch lead {
             case "to", "from": return before.contains(where: travelWords.contains) && !before.contains(where: handoverWords.contains)
             case "of": return before.last.map(mapWords.contains) ?? false
-            default: return placeLeads.contains(lead)
+            default: return placeLeads.contains(lead) || titleLeads.contains(lead)
             }
         }
         var place = [Bool](repeating: false, count: tokens.count)
