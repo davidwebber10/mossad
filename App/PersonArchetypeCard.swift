@@ -16,15 +16,16 @@ struct PersonArchetypeCard: View {
 
     private static let glyph: CGFloat = 44
     private static let glyphSymbol: CGFloat = 22
-    /// The least width of each side before the tiles go under the words.
+    /// The room each side needs before the tiles go under the words. Ideal widths only: a least width on both
+    /// sides of a row makes the row wider than its room.
     private static let leadWidth = Rhythm.measure / 2
     private static let tilesWidth = Rhythm.measure * 0.4
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: Space.xl) {
-                lead.frame(minWidth: Self.leadWidth, idealWidth: Self.leadWidth, maxWidth: .infinity, alignment: .leading)
-                tiles.frame(minWidth: Self.tilesWidth, idealWidth: Self.tilesWidth, maxWidth: Self.leadWidth)
+                lead.frame(idealWidth: Self.leadWidth, maxWidth: .infinity, alignment: .leading)
+                tiles.frame(idealWidth: Self.tilesWidth, maxWidth: Self.leadWidth)
             }
             VStack(alignment: .leading, spacing: Rhythm.groupGap) {
                 lead
@@ -100,7 +101,7 @@ struct PersonArchetypeCard: View {
                 .help("What Mossad saw in the calls with \(first)")
             Button("Not right") { act(.archetypeRefused) }
                 .buttonStyle(Self.quiet)
-                .help("This does not fit \(first). Mossad takes it away and never uses this name for \(first) again.")
+                .help("This does not fit \(first). Mossad takes it away and never uses this name for \(first) again. You can undo it for a few seconds.")
             Button("Rename…") { renaming = true }
                 .buttonStyle(Self.quiet)
                 .help("Give it your own name. Mossad keeps your name.")

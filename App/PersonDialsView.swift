@@ -59,7 +59,7 @@ private struct PersonDialRow: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: Space.l) {
                 label(dial.left, side: .left).frame(width: Detail.labelColumn, alignment: .trailing).multilineTextAlignment(.trailing)
-                track.frame(minWidth: Detail.labelColumn, idealWidth: Detail.labelColumn, maxWidth: .infinity)
+                track.frame(idealWidth: Detail.labelColumn, maxWidth: .infinity)
                 label(dial.right, side: .right).frame(width: Detail.labelColumn, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: Rhythm.pairGap) {
