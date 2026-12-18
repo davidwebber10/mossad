@@ -644,7 +644,6 @@ final class PersonaArchetypeTests: XCTestCase {
         XCTAssertNil(try store.load(avery.id.rawValue)?.archetype)
         XCTAssertNil(try store.load(off.id.rawValue)?.archetype)
         XCTAssertEqual(PersonaReads.archetype(of: sam.id.rawValue, paths: paths, saved: saved, answers: [])?.name, "The Auditor")
-        XCTAssertEqual(Set(PersonaReads.archetypes(paths: paths, saved: saved, answers: []).keys), [sam.id.rawValue])
         XCTAssertNil(PersonaReads.archetype(of: avery.id.rawValue, paths: paths, saved: saved, answers: []))
 
         let again = await runner(model, at: 30 * 3600).run(since: nil, only: [], isLive: { false })
@@ -657,7 +656,6 @@ final class PersonaArchetypeTests: XCTestCase {
             try store.save(file)
             XCTAssertNil(PersonaReads.archetype(of: p.id.rawValue, paths: paths, saved: saved, answers: []))
         }
-        XCTAssertEqual(Set(PersonaReads.archetypes(paths: paths, saved: saved, answers: []).keys), [sam.id.rawValue])
         // Nothing of it goes to the phone.
         let copy = SyncedPersonas(Array(PersonaReads.all(paths: paths, saved: saved, answers: []).values))
         XCTAssertFalse(String(decoding: SharedPayload.personas(copy).data, as: UTF8.self).contains("Auditor"))

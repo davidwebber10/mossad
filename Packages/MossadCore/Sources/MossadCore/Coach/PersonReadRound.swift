@@ -18,4 +18,11 @@ extension PersonReadLedger {
         guard let cap = yes.cap else { return .writes }
         return ((cap - spent) * 10_000).rounded(.down) / 10_000 > 0 ? .writes : .needsYes
     }
+
+    /// The person's last request failed and its next try waits (`PersonReadBacklog.retryHours`): the read waits for
+    /// that try, not for a yes. After `maxFailures` in a row the person waits for more calls, which is another line.
+    public func triesAgain(person id: String, now: Date) -> Bool {
+        guard let last = people[id], last.result == .failed, (last.failures ?? 1) < PersonReadBacklog.maxFailures else { return false }
+        return now.timeIntervalSince(last.date) < PersonReadBacklog.retryHours * 3600
+    }
 }

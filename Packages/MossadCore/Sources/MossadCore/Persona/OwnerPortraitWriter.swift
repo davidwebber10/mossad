@@ -4,8 +4,8 @@ import Foundation
 /// calls first, by handles, as the read's pack has a person's. No archetype and no text: six places, each with the
 /// owner's lines that show it. Code keeps a dial only when those lines are the owner's, from 2 calls or more.
 public struct OwnerPortraitWriter: Sendable {
-    /// The most characters of the owner's conversations in one request.
-    public static let packCharacters = 200_000
+    /// The most characters of the owner's conversations in one request. 200,000 held only 5 of a real owner's calls.
+    public static let packCharacters = 400_000
     /// One call is an anecdote.
     static let floorCalls = 2
 

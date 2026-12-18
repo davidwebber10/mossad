@@ -50,11 +50,47 @@ final class PersonReadRoundTests: XCTestCase {
 
     func testThePersonOverTheBarWaitsForTheYesOrForTheRun() {
         let waits = PersonReadStatus.of(first: "Sam", bar: over, brief: nil, round: .needsYes)
-        XCTAssertEqual(waits, .waitsForYes("Mossad writes this read after your yes in Settings > Coach."))
-        XCTAssertEqual(waits.line, "Mossad writes this read after your yes in Settings > Coach.")
+        XCTAssertEqual(waits, .waitsForYes("Mossad writes this read after your yes in Settings › Coach."))
+        XCTAssertEqual(waits.line, "Mossad writes this read after your yes in Settings › Coach.")
         XCTAssertEqual(PersonReadStatus.of(first: "Sam", bar: over, brief: nil, round: .writes), .reading("The coach is reading your calls with Sam."))
         XCTAssertEqual(PersonReadStatus.of(first: "Sam", bar: over, brief: nil), .reading("The coach is reading your calls with Sam."),
                        "a ledger that is not known is no reason to send the owner to Settings")
+    }
+
+    // MARK: A request that failed
+
+    func testAPersonWhoseRequestFailedWaitsForTheNextTryNotForAYes() {
+        var ledger = PersonReadLedger()
+        XCTAssertFalse(ledger.triesAgain(person: "id-sam", now: now))
+        ledger.people["id-sam"] = PersonReadLedger.Entry(date: now.addingTimeInterval(-3600), calls: 6, result: .failed, failures: 1)
+        XCTAssertTrue(ledger.triesAgain(person: "id-sam", now: now))
+        XCTAssertFalse(ledger.triesAgain(person: "id-lou", now: now))
+        XCTAssertFalse(ledger.triesAgain(person: "id-sam", now: now.addingTimeInterval(20 * 3600)), "the wait is over: the person is due, and the round's line is true again")
+        ledger.people["id-sam"]?.failures = PersonReadBacklog.maxFailures
+        XCTAssertFalse(ledger.triesAgain(person: "id-sam", now: now), "three in a row wait for more calls, not for a day")
+        ledger.people["id-sam"] = PersonReadLedger.Entry(date: now, calls: 6, result: .tooFew)
+        XCTAssertFalse(ledger.triesAgain(person: "id-sam", now: now))
+
+        // The yes is used up and the request failed: neither "after your yes" nor "is reading" is true.
+        let line = "The coach could not write a read of Sam. It tries again within a day."
+        XCTAssertEqual(PersonReadStatus.of(first: "Sam", bar: over, brief: nil, round: .needsYes, triesAgain: true), .triesAgain(line))
+        XCTAssertEqual(PersonReadStatus.of(first: "Sam", bar: over, brief: nil, round: .writes, triesAgain: true).line, line)
+        let read = PersonBrief(headline: "H", sections: [], calls: 6, updated: now)
+        XCTAssertEqual(PersonReadStatus.of(first: "Sam", bar: over, brief: read, round: .needsYes, triesAgain: true), .read(read))
+    }
+
+    func testThePageSaysThatTheCoachTriesAgain() throws {
+        let world = try PersonPageWorld(root: tempDirectory())
+        var ledger = PersonReadLedger()
+        ledger.people["id-lou"] = PersonReadLedger.Entry(date: now.addingTimeInterval(-3600), calls: 6, result: .failed, failures: 1)
+        ledger.save(to: world.paths.coach)
+        let page = try XCTUnwrap(world.tools().personPage("id-lou", calendar: PersonPageWorld.calendar))
+        XCTAssertEqual(page.readNeeds, "The coach could not write a read of Lou. It tries again within a day.")
+        XCTAssertNil(page.readNeedsYes)
+        XCTAssertNil(page.readComing)
+        let line = PersonPageWords.readLine(page, waitsInSettings: true)
+        XCTAssertEqual(line?.text, "The coach could not write a read of Lou. It tries again within a day.")
+        XCTAssertEqual([line?.settings, line?.button], [false, false], "Settings has no button for it")
     }
 
     func testTheYesIsNoMatterUnderTheBarOrWithARead() {
@@ -75,11 +111,11 @@ final class PersonReadRoundTests: XCTestCase {
 
         PersonReadLedger().save(to: world.paths.coach)
         let before = try page()
-        XCTAssertEqual(before.readNeedsYes, "Mossad writes this read after your yes in Settings > Coach.")
+        XCTAssertEqual(before.readNeedsYes, "Mossad writes this read after your yes in Settings › Coach.")
         XCTAssertNil(before.readComing)
         XCTAssertNil(before.readNeeds)
         let said = world.tools().run("read_person", input: ["person": "id-lou"])
-        XCTAssertTrue(said.contains("The coach's read: not yet. Mossad writes this read after your yes in Settings > Coach."), said)
+        XCTAssertTrue(said.contains("The coach's read: not yet. Mossad writes this read after your yes in Settings › Coach."), said)
 
         // A yes for the People model of now counts; one for another model does not.
         let model = try XCTUnwrap(world.tools().peopleModel)
@@ -95,9 +131,9 @@ final class PersonReadRoundTests: XCTestCase {
 
     func testTheLineOfTheYesIsAButtonToSettings() {
         var page = PersonPageData(person: "id-sam", name: "Sam Carter", first: "Sam", showsRead: true)
-        page.readNeedsYes = "Mossad writes this read after your yes in Settings > Coach."
+        page.readNeedsYes = "Mossad writes this read after your yes in Settings › Coach."
         let line = PersonPageWords.readLine(page, waitsInSettings: false)
-        XCTAssertEqual(line?.text, "Mossad writes this read after your yes in Settings > Coach.")
+        XCTAssertEqual(line?.text, "Mossad writes this read after your yes in Settings › Coach.")
         XCTAssertEqual(line?.settings, true)
         XCTAssertEqual(line?.button, true)
         page.readNeedsYes = nil

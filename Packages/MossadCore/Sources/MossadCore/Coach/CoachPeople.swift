@@ -72,6 +72,14 @@ public struct CoachPeople: Sendable {
     /// The people who keep no read, by their own switch: a record merged into another follows the survivor's.
     public var notProfiled: Set<String> { Set(all.values.filter { $0.isLive && $0.doNotProfile }.map(\.id.rawValue)) }
 
+    /// Whether two live saved people have this name, the owner too: what is kept or counted by the name can be the
+    /// other one's. The one rule of the person's page and of each step that pays for what the page shows.
+    public static func sharedName(_ name: String, in people: [Person]) -> Bool {
+        people.filter { $0.isLive && $0.displayName == name }.count > 1
+    }
+
+    public func sharedName(_ name: String) -> Bool { (byName[name]?.count ?? 0) > 1 }
+
     /// The owner's own person id: the one live person with the owner flag. Nil with none, or with two.
     public var owner: String? {
         let owners = all.values.filter { $0.isLive && $0.isOwner }

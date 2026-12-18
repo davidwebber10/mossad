@@ -31,10 +31,14 @@ extension CoachProfile {
 
 extension PersonReadLedger {
     /// A person who is gone for good (deleted, or made only by a meeting that moved): the ledger keeps no line of
-    /// them. A person whose "Keep a read" is off keeps theirs, so a switch off and on asks for no new try.
+    /// them, of the reads or of the portraits. A person whose "Keep a read" is off keeps theirs, so a switch off
+    /// and on asks for no new try.
     public static func forget(person id: String, in dir: URL) {
         var ledger = load(from: dir)
-        guard ledger.people.removeValue(forKey: id) != nil else { return }
+        let read = ledger.people.removeValue(forKey: id) != nil
+        let portrait = ledger.portraits?.people.removeValue(forKey: id) != nil
+        guard read || portrait else { return }
+        if ledger.portraits?.isEmpty == true { ledger.portraits = nil }
         ledger.save(to: dir)
     }
 }
