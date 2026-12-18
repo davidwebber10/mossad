@@ -90,6 +90,84 @@ final class AnthropicReplyRoomTests: XCTestCase {
         } catch { XCTFail("\(error)") }
     }
 
+    // MARK: A stream that ends with an error
+
+    /// The start of a reply and `characters` of its text, with no end.
+    private func open(characters: Int, then last: String? = nil) -> Data {
+        var events = [
+            #"{"type":"message_start","message":{"model":"claude-fable-5-2","usage":{"input_tokens":200,"output_tokens":1}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"\#(String(repeating: "t", count: characters / 2))"}}"#,
+            #"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\#(String(repeating: "x", count: characters / 2))"}}"#,
+        ]
+        if let last { events.append(last) }
+        return Data(events.map { "event: x\ndata: \($0)\n\n" }.joined().utf8)
+    }
+
+    private func ask(_ model: AnthropicModel) async -> (any Error)? {
+        do {
+            _ = try await model.json(system: "s", user: "u", schema: schema, effort: .high, replyTokens: 64_000, purpose: .coach, as: Out.self)
+            return nil
+        } catch { return error }
+    }
+
+    func testAStreamThatEndsWithAnErrorEventStillLogsItsUsage() async throws {
+        let usage = UsageLog(directory: tempDirectory())
+        let reply = open(characters: 6_000, then: #"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#)
+        StubURLProtocol.handler = { _ in (200, reply) }
+        let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: StubURLProtocol.session(), usage: usage)
+        guard case SummaryError.http(529, _)? = await ask(model) else { return XCTFail("the error of the stream is the request's error") }
+        let rows = usage.all()
+        XCTAssertEqual(rows.count, 1, "the provider bills what it wrote before the error")
+        XCTAssertEqual(rows.first?.inputTokens, 200)
+        XCTAssertEqual(rows.first?.outputTokens, 2_000, "no count from the provider: 3 characters of the reply and its thinking are a token")
+        XCTAssertEqual(rows.first?.model, "claude-fable-5-2")
+        XCTAssertEqual(rows.first?.purpose, .coach)
+        XCTAssertEqual(AnthropicStream.charactersPerToken, 3)
+    }
+
+    func testAStreamWhoseConnectionBreaksStillLogsItsUsage() async throws {
+        let usage = UsageLog(directory: tempDirectory())
+        let reply = open(characters: 3_000)
+        StubURLProtocol.handler = { _ in (200, reply) }
+        let session = StubURLProtocol.session()
+        StubURLProtocol.failure = { _ in URLError(.networkConnectionLost) }
+        let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: session, usage: usage)
+        let error = await ask(model)
+        XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+        XCTAssertEqual(usage.all().map(\.inputTokens), [200])
+        XCTAssertEqual(usage.all().map(\.outputTokens), [1_000])
+    }
+
+    func testAStreamThatEndsWithNoStopReasonRecordsTheOutputTokensItCounted() async throws {
+        let usage = UsageLog(directory: tempDirectory())
+        let reply = open(characters: 3_000)
+        StubURLProtocol.handler = { _ in (200, reply) }
+        let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: StubURLProtocol.session(), usage: usage)
+        guard case SummaryError.cutOff? = await ask(model) else { return XCTFail("half of an answer") }
+        XCTAssertEqual(usage.all().map(\.outputTokens), [1_000], "not the 1 token of the stream's first event")
+    }
+
+    func testARequestThatFailsBeforeItsStreamLogsNothing() async throws {
+        let usage = UsageLog(directory: tempDirectory())
+        StubURLProtocol.handler = { _ in (200, Data()) }
+        let session = StubURLProtocol.session()
+        StubURLProtocol.failure = { _ in URLError(.networkConnectionLost) }
+        let model = AnthropicModel(apiKey: "k", model: "claude-fable-5-2", session: session, usage: usage)
+        let error = await ask(model)
+        XCTAssertNotNil(error)
+        XCTAssertEqual(usage.all().count, 0, "no token is known: nothing to log")
+    }
+
+    func testTheProvidersOwnCountWinsOverTheCount() {
+        var stream = AnthropicStream()
+        for line in String(decoding: sse([String(repeating: "x", count: 900)], stop: "end_turn", output: 7), as: UTF8.self).split(separator: "\n") {
+            _ = try? stream.feed(line: String(line))
+        }
+        XCTAssertEqual((stream.reply["usage"] as? [String: Any])?["output_tokens"] as? Int, 7)
+    }
+
     func testATooLargeGrammarFallsBackWithTheSameRoom() async throws {
         let reply = sse(["```json\n", #"{"headline":"Good call"}"#, "\n```"], stop: "end_turn")
         StubURLProtocol.handler = { r in
