@@ -37,6 +37,7 @@ enum PDFStyle {
     static let fill = ink.opacity(0.045)
     static let accent = PDFColor(hex: 0xA84D14)
     static let accentTint = PDFColor(hex: 0xC2601E, alpha: 0.08)
+    static let paper = PDFColor(hex: 0xFFFFFF)
     static let done = PDFColor(hex: 0x1E8E5A)
     static let bar = secondary.opacity(0.5)
     static let dot = ink.opacity(0.3)
@@ -115,6 +116,81 @@ enum PDFStyle {
     static let tableRowY: CGFloat = 6
 
     static let timeColumn: CGFloat = 44
+
+    // A person's first page.
+    static let heroMonogram: CGFloat = 52
+    static let heroNameToSubtitle: CGFloat = 5
+    static let heroToPanel: CGFloat = 24
+    static let heroToFigures: CGFloat = 10
+    static let panelRadius: CGFloat = 10
+    static let panelPadding: CGFloat = 20
+    static let panelLabelToName: CGFloat = 10
+    static let panelNameToLine: CGFloat = 6
+    static let panelLineMax: CGFloat = 400
+    static let panelToRule: CGFloat = 16
+    static let panelRuleToPowers: CGFloat = 14
+    static let panelPowerLabelToText: CGFloat = 6
+    static let panelColumnGap: CGFloat = 28
+    /// Below this inner width the two sentences stand one under the other.
+    static let panelSplitMin: CGFloat = 360
+    static let panelRule = accent.opacity(0.22)
+    /// The one accent rule of the first page: short, over the panel's label.
+    static let panelKicker = CGSize(width: 22, height: 2)
+    static let panelKickerToLabel: CGFloat = 9
+
+    static let dialWordGap: CGFloat = 14
+    static let dialWordShare: CGFloat = 0.24
+    static let dialTrack: CGFloat = 2
+    static let dialTick = CGSize(width: 1, height: 8)
+    static let dialDot: CGFloat = 8
+    static let dialRing: CGFloat = 11
+    static let dialRingLine: CGFloat = 1.3
+    static let betweenDials: CGFloat = 9
+    static let dialsToLegend: CGFloat = 12
+    static let legendMarkGap: CGFloat = 4
+    static let legendItemGap: CGFloat = 12
+    static let dialTrackColor = ink.opacity(0.1)
+    static let dialTickColor = ink.opacity(0.28)
+    static let dialRingColor = secondary
+
+    static let phrasePaddingX: CGFloat = 10
+    static let phrasePaddingY: CGFloat = 4.5
+    static let phraseCountGap: CGFloat = 5
+    static let phraseGap: CGFloat = 7
+
+    static let weeksPlot: CGFloat = 48
+    static let weeksBarGap: CGFloat = 4
+    static let weeksBarMax: CGFloat = 24
+    static let weeksBarRadius: CGFloat = 1.5
+    static let weeksEmpty: CGFloat = 1.5
+    static let weeksToneDot: CGFloat = 5
+    static let weeksStateToPlot: CGFloat = 14
+    static let weeksPlotToAxis: CGFloat = 5
+    static let weeksAxisToFacts: CGFloat = 18
+    static let weeksFactRuleToValue: CGFloat = 9
+    static let weeksFactGap: CGFloat = 16
+    static let weekBar = accent.opacity(0.85)
+    static let weekEmpty = ink.opacity(0.18)
+
+    static let pairMark: CGFloat = 15
+    static let pairMarkGap: CGFloat = 10
+    static let betweenPairs: CGFloat = 10
+
+    static let splitBar: CGFloat = 8
+    static let splitLabelToBar: CGFloat = 5
+    static let splitBarToCaption: CGFloat = 6
+    static let splitSeam: CGFloat = 1.5
+    /// Opaque, since the two tones are drawn one over the other.
+    static let splitOwner = PDFColor(hex: 0x8E8C8A)
+
+    static let readHeadlineToSections: CGFloat = 16
+    static let betweenReadSections: CGFloat = 22
+    static let betweenReadPoints: CGFloat = 11
+    static let readTextToTry: CGFloat = 3
+    static let readTryGap: CGFloat = 4
+    static let readTextToProofs: CGFloat = 5
+    static let readProofIndent: CGFloat = 9
+    static let readProofRule: CGFloat = 1
 }
 
 /// One kind of text: its size, weight, leading, tracking, case, color, and figures.
@@ -123,6 +199,10 @@ enum PDFRole: Sendable, Hashable {
     /// A tile's value at the size its row can hold on one line.
     case figureValue(CGFloat)
     case figureLabel, tableHeader, tableCell, monogram, footer, time, speaker, tag, axis, trailing
+    /// A person's name on the first page, the archetype under it, and a word that carries weight in a row.
+    case display, archetype, bodyStrong
+    /// A phrase chip's text by the phrase's weight, 1 the largest, its count, and the state of a rhythm in its capsule.
+    case phrase(Int), phraseCount, state
 
     struct Spec {
         var size: CGFloat
@@ -157,6 +237,21 @@ enum PDFRole: Sendable, Hashable {
         case .tag: Spec(size: 9, leading: 13)
         case .axis: Spec(size: 8, leading: 11, color: PDFStyle.tertiary, tabular: true)
         case .trailing: Spec(size: 9, leading: 15, color: PDFStyle.secondary, tabular: true)
+        case .display: Spec(size: 28, semibold: true, leading: 33, tracking: -0.5)
+        case .archetype: Spec(size: 20, semibold: true, leading: 25, tracking: -0.3)
+        case .bodyStrong: Spec(size: 10, semibold: true, leading: 15)
+        case .phrase(let weight): Spec(size: Self.phraseSize(weight), semibold: true, leading: Self.phraseSize(weight) * 1.35)
+        case .phraseCount: Spec(size: 8, leading: 11, color: PDFStyle.secondary, tabular: true)
+        case .state: Spec(size: 9, semibold: true, leading: 13)
+        }
+    }
+
+    /// The reading, subtitle, and secondary sizes of the scale, so a chip adds no size of its own.
+    private static func phraseSize(_ weight: Int) -> CGFloat {
+        switch weight {
+        case ...1: 12
+        case 2: 10.5
+        default: 9
         }
     }
 }

@@ -1,0 +1,5 @@
+[
+  { "name": "Avery Webb", "isOwner": true, "embeddings": [] },
+  { "name": "Sam Carter", "isOwner": false, "embeddings": [], "email": "sam@example.com" },
+  { "name": "Ana Ruiz", "isOwner": false, "embeddings": [], "email": "ana@example.com" }
+]

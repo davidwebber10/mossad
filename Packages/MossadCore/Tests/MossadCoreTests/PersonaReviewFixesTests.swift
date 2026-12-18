@@ -182,9 +182,12 @@ final class PersonaReviewFixesTests: XCTestCase {
     }
 
     func testARefusedSentenceIsDueAgainAtTheNextCall() {
+        // Refused by the check of now: one that an older check refused is due at once (`PersonaWordRepairTests`).
+        var refused = PersonaText(statement: "", soDoThis: "", rating: .medium, written: t0, calls: 2, counter: 0)
+        refused.check = PersonaWords.checkVersion
         var t = PersonaTrait(id: "p|order|answer_first|any", person: "p", dimension: "order", value: "answer_first", condition: nil,
                              support: [1, 4].map { PersonaTraitsTests.moment($0) }, counter: [], supportDays: 2, counterDays: 0,
-                             text: PersonaText(statement: "", soDoThis: "", rating: .medium, written: t0, calls: 2, counter: 0), answer: nil, confidence: 0.4, state: .candidate)
+                             text: refused, answer: nil, confidence: 0.4, state: .candidate)
         XCTAssertFalse(PersonaWriter.needsText(t))
         t.support.append(PersonaTraitsTests.moment(7))
         XCTAssertTrue(PersonaWriter.needsText(t))

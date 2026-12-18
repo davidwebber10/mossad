@@ -228,6 +228,10 @@ public struct CoachProfile: Codable, Equatable, Sendable {
     /// The owner's answers to the cards of the findings deck: see `CoachTraining`.
     public var answers: [FindingAnswer] = []
 
+    /// The sentences of people's reads that the owner called not right. Only the read's own writer and checks read
+    /// them: no other prompt carries them. Nil when there are none, and then the file is written as before.
+    public var readRejections: [ReadRejection]?
+
     /// Calls that left this profile: nothing of them is kept, and a merge with an older copy does not bring it back.
     /// Nil when there are none, and then the file is written as before.
     public var movedCalls: [String]?
@@ -258,6 +262,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         case answers
         case movedCalls
         case movedPeople
+        case readRejections
     }
 
     /// Profiles from before feedback existed have no guidance or ratings.
@@ -283,6 +288,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         answers = try c.decodeIfPresent(LossyArray<FindingAnswer>.self, forKey: .answers)?.values ?? []
         movedCalls = try c.decodeIfPresent([String].self, forKey: .movedCalls)
         movedPeople = try c.decodeIfPresent([String].self, forKey: .movedPeople)
+        readRejections = (try? c.decodeIfPresent(LossyArray<ReadRejection>.self, forKey: .readRejections))?.values.nonEmpty
     }
 
     public func facts(_ kind: CoachFact.Kind) -> [CoachFact] { facts.filter { $0.kind == kind } }
@@ -341,6 +347,8 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         out.questions = Self.mergedQuestions(questions, other.questions)
         // The owner answers cards on either device.
         out.answers = Self.mergedAnswers(answers, other.answers)
+        // The owner says "Not right" on the Mac; a copy that an older build saved has no list.
+        out.readRejections = Self.mergedRejections(readRejections, other.readRejections)
         let moved = Set((movedCalls ?? []) + (other.movedCalls ?? []))
         out.movedCalls = moved.isEmpty ? nil : moved.sorted()
         out.drop(moved)
@@ -451,14 +459,16 @@ public struct CoachProfile: Codable, Equatable, Sendable {
     }
 
     /// Removes what the memory holds of a deleted meeting: its lines, its moments, its place in the history,
-    /// its results on a focus, and the questions from it that wait for an answer. What the owner confirmed is a
-    /// fact of its own and stays, and so do the names of patterns, the notes on people, and the answers to cards.
+    /// its results on a focus, the questions from it that wait for an answer, and the proof that a read's points
+    /// keep of it. What the owner confirmed is a fact of its own and stays, and so do the names of patterns, the
+    /// notes on people, and the answers to cards.
     public mutating func forget(callID: String) {
         advice.removeAll { $0.callID == callID }
         observations.removeAll { $0.callID == callID }
         history.removeAll { $0.callID == callID }
         for i in foci.indices { foci[i].results.removeAll { $0.callID == callID } }
         questions.removeAll { $0.callID == callID && $0.status == .open }
+        forgetReadMoments(of: [callID])
         // The owner's answers to the cards stay: each is a signal about the coaching, not about the meeting, and
         // the other device keeps them too.
     }
@@ -492,6 +502,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         history.removeAll { calls.contains($0.callID) }
         advice.removeAll { calls.contains($0.callID) }
         for i in foci.indices { foci[i].results.removeAll { calls.contains($0.callID) } }
+        forgetReadMoments(of: calls)
     }
 
     /// A person whom a moved meeting alone made: the notes on them, under any name, and each fact, guidance,
@@ -510,6 +521,7 @@ public struct CoachProfile: Codable, Equatable, Sendable {
         guidance.removeAll { $0.person.map(ids.contains) ?? false }
         questions.removeAll { $0.person.map(ids.contains) ?? false }
         answers.removeAll { $0.person.map(ids.contains) ?? false }
+        readRejections = readRejections?.filter { !($0.person.map(ids.contains) ?? false) }.nonEmpty
     }
 
     /// The copy that came in still holds something of a moved call or person, or lacks a list this profile has: send

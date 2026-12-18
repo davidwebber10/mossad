@@ -237,9 +237,12 @@ extension AppController {
             }
         }
         // The pass itself (`SyncPass`): the main store unless only the server's copy runs, then the server's copy.
-        let inputs = SyncPass.Inputs(main: cloud !== mirror ? cloud : nil, mirror: mirror, serverIsMain: serverIsMain, place: place,
-                                     connection: connection, owner: owner, personasInMCP: personasHere, personas: personas,
-                                     calling: calling, callStarted: callStarted, keptDigest: digestKept, makeDigest: makeDigest)
+        var pass = SyncPass.Inputs(main: cloud !== mirror ? cloud : nil, mirror: mirror, serverIsMain: serverIsMain, place: place,
+                                   connection: connection, owner: owner, personasInMCP: personasHere, personas: personas,
+                                   calling: calling, callStarted: callStarted, keptDigest: digestKept, makeDigest: makeDigest)
+        // With the reads of people off, the coach's memory goes without the read of any other person.
+        pass.reads = personasOn
+        let inputs = pass
         Task.detached(priority: .utility) {
             let result = await SyncPass.run(inputs)
             let received = result.received, failure = result.failure, waiting = result.waiting

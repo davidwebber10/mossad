@@ -1,0 +1,755 @@
+{
+  "made" : "2027-01-15T08:00:00Z",
+  "page" : {
+    "archetype" : {
+      "basis" : [
+        "evidence|numbers",
+        "order|answer_first",
+        "risk|downside_first"
+      ],
+      "kryptonite" : "",
+      "line" : "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
+      "name" : "The Auditor",
+      "ownerNamed" : false,
+      "refusals" : 0,
+      "refusedNames" : [
+
+      ],
+      "superpower" : "Finds the weak number in a plan before it costs money.",
+      "superpowerTrait" : "id-sam|evidence|numbers|any",
+      "symbol" : "scalemass",
+      "traits" : [
+        "id-sam|evidence|numbers|any",
+        "id-sam|risk|downside_first|any",
+        "id-sam|decision|asks_for_time|any"
+      ],
+      "written" : "2027-01-15T08:00:00Z"
+    },
+    "archetypeCalls" : 9,
+    "archetypeChips" : [
+      {
+        "calls" : 9,
+        "id" : "id-sam|evidence|numbers|any",
+        "words" : "Needs numbers"
+      },
+      {
+        "calls" : 6,
+        "id" : "id-sam|risk|downside_first|any",
+        "words" : "Downside first"
+      },
+      {
+        "calls" : 6,
+        "id" : "id-sam|decision|asks_for_time|any",
+        "words" : "Asks for time"
+      }
+    ],
+    "askAbout" : [
+      {
+        "ask" : "the cup final",
+        "callID" : "c0",
+        "date" : "2027-01-14T08:00:00Z",
+        "day" : "2027-01-16T08:00:00Z",
+        "id" : "id-sam|c0|1544857|7bd34ab271ff",
+        "kind" : "family_event",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 1544.8571428571424,
+          "callID" : "c0",
+          "line" : "7bd34ab271ff"
+        },
+        "text" : "Sam's daughter plays in the cup final on Saturday."
+      },
+      {
+        "ask" : "the trip to Italy",
+        "callID" : "c1",
+        "date" : "2027-01-12T08:00:00Z",
+        "day" : "2027-03-06T08:00:00Z",
+        "id" : "id-sam|c1|2322091|69888594a662",
+        "kind" : "trip",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 2322.0909090909095,
+          "callID" : "c1",
+          "line" : "69888594a662"
+        },
+        "text" : "Sam goes to Italy in March, two weeks in Puglia."
+      }
+    ],
+    "dials" : [
+      {
+        "id" : "order",
+        "leans" : "left",
+        "left" : "Answer first",
+        "owner" : 0.88,
+        "person" : 0.12,
+        "right" : "Path first",
+        "traitID" : "id-sam|order|answer_first|any"
+      },
+      {
+        "id" : "detail",
+        "leans" : "right",
+        "left" : "Big picture",
+        "person" : 0.88,
+        "right" : "Detail",
+        "traitID" : "id-sam|detail|detail_first|any"
+      },
+      {
+        "id" : "decision",
+        "leans" : "right",
+        "left" : "Decides in the room",
+        "owner" : 0.12,
+        "person" : 0.88,
+        "right" : "Takes time",
+        "traitID" : "id-sam|decision|asks_for_time|any"
+      },
+      {
+        "id" : "risk",
+        "leans" : "right",
+        "left" : "Upside first",
+        "person" : 0.88,
+        "right" : "Downside first",
+        "traitID" : "id-sam|risk|downside_first|any"
+      },
+      {
+        "id" : "objection",
+        "leans" : "left",
+        "left" : "Says no plainly",
+        "owner" : 0.12,
+        "person" : 0.12,
+        "right" : "Says no later",
+        "traitID" : "id-sam|objection|direct|any"
+      },
+      {
+        "id" : "pace",
+        "left" : "Short turns",
+        "right" : "Long turns"
+      }
+    ],
+    "first" : "Sam",
+    "isOwner" : false,
+    "name" : "Sam Carter",
+    "oneOnOne" : true,
+    "pairs" : [
+      {
+        "dimension" : "order",
+        "kind" : "differs",
+        "text" : "You open with the path. Sam asks for the answer first.",
+        "tip" : "Say your answer in one sentence, then give the path."
+      },
+      {
+        "dimension" : "decision",
+        "kind" : "differs",
+        "text" : "You decide in the room. Sam asks for time to decide.",
+        "tip" : "Leave Sam time to think, and agree on a date for the answer."
+      },
+      {
+        "dimension" : "objection",
+        "kind" : "matches",
+        "text" : "You both say no plainly.",
+        "tip" : "Say your concerns plainly and early, as Sam does."
+      }
+    ],
+    "person" : "id-sam",
+    "phrases" : [
+      {
+        "count" : 40,
+        "meetings" : 32,
+        "ratio" : 10,
+        "text" : "end of the day"
+      },
+      {
+        "count" : 16,
+        "meetings" : 16,
+        "ratio" : 10,
+        "text" : "what's the ask"
+      },
+      {
+        "count" : 11,
+        "meetings" : 11,
+        "ratio" : 10,
+        "text" : "show me the delta"
+      },
+      {
+        "count" : 11,
+        "meetings" : 11,
+        "ratio" : 10,
+        "text" : "walk me through it"
+      },
+      {
+        "count" : 8,
+        "meetings" : 8,
+        "ratio" : 7.531491712707182,
+        "text" : "fair enough"
+      },
+      {
+        "count" : 6,
+        "meetings" : 6,
+        "ratio" : 5.648618784530387,
+        "text" : "long story short"
+      }
+    ],
+    "pulse" : {
+      "firstMet" : "2026-06-29T08:00:00Z",
+      "longestGap" : {
+        "days" : 24,
+        "from" : "2026-06-29T00:00:00Z",
+        "month" : "2026-07-01T00:00:00Z",
+        "to" : "2026-07-23T00:00:00Z"
+      },
+      "rhythm" : "Each week",
+      "state" : {
+        "inRhythm" : {
+          "periods" : 11
+        }
+      },
+      "stateWords" : "In rhythm · 11 weeks in a row",
+      "weekStarts" : [
+        "2026-07-20T00:00:00Z",
+        "2026-07-27T00:00:00Z",
+        "2026-08-03T00:00:00Z",
+        "2026-08-10T00:00:00Z",
+        "2026-08-17T00:00:00Z",
+        "2026-08-24T00:00:00Z",
+        "2026-08-31T00:00:00Z",
+        "2026-09-07T00:00:00Z",
+        "2026-09-14T00:00:00Z",
+        "2026-09-21T00:00:00Z",
+        "2026-09-28T00:00:00Z",
+        "2026-10-05T00:00:00Z",
+        "2026-10-12T00:00:00Z",
+        "2026-10-19T00:00:00Z",
+        "2026-10-26T00:00:00Z",
+        "2026-11-02T00:00:00Z",
+        "2026-11-09T00:00:00Z",
+        "2026-11-16T00:00:00Z",
+        "2026-11-23T00:00:00Z",
+        "2026-11-30T00:00:00Z",
+        "2026-12-07T00:00:00Z",
+        "2026-12-14T00:00:00Z",
+        "2026-12-21T00:00:00Z",
+        "2026-12-28T00:00:00Z",
+        "2027-01-04T00:00:00Z",
+        "2027-01-11T00:00:00Z"
+      ],
+      "weeks" : [
+        1,
+        1,
+        2,
+        1,
+        0,
+        1,
+        1,
+        2,
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        0,
+        1,
+        1,
+        3,
+        1,
+        2,
+        2,
+        1,
+        1,
+        2,
+        1,
+        2
+      ]
+    },
+    "read" : {
+      "calls" : 30,
+      "headline" : "Sam trusts a claim only after she sees what it was measured against. She decides once the downside has a number.",
+      "headlineMoments" : [
+        {
+          "at" : 2040.2727272727275,
+          "callID" : "c1",
+          "line" : "fc1e3ee5770f"
+        }
+      ],
+      "sections" : [
+        {
+          "points" : [
+            {
+              "callID" : "c1",
+              "calls" : 9,
+              "id" : "r0d18e94e7d",
+              "moments" : [
+                {
+                  "at" : 2040.2727272727275,
+                  "callID" : "c1",
+                  "line" : "fc1e3ee5770f"
+                },
+                {
+                  "at" : 1439,
+                  "callID" : "c4",
+                  "line" : "61e7e8511bf2"
+                },
+                {
+                  "at" : 1197,
+                  "callID" : "c9",
+                  "line" : "b5981a6c6d5d"
+                }
+              ],
+              "text" : "Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess."
+            },
+            {
+              "callID" : "c0",
+              "calls" : 6,
+              "id" : "r0fdc8d7fb7",
+              "moments" : [
+                {
+                  "at" : 1388.5714285714282,
+                  "callID" : "c0",
+                  "line" : "a064c78ccb84"
+                },
+                {
+                  "at" : 2978,
+                  "callID" : "c3",
+                  "line" : "5c28abc8a95b"
+                }
+              ],
+              "text" : "Sam looks for what can go wrong before what can go right. To her, a plan with no named risk is a plan that nobody checked."
+            },
+            {
+              "callID" : "c5",
+              "calls" : 4,
+              "id" : "rfecc1d6351",
+              "moments" : [
+                {
+                  "at" : 2352,
+                  "callID" : "c5",
+                  "line" : "78aac6777c8e"
+                },
+                {
+                  "at" : 2423.076923076924,
+                  "callID" : "c12",
+                  "line" : "871cf1621ab8"
+                },
+                {
+                  "at" : 30,
+                  "callID" : "c10",
+                  "line" : "000000000000"
+                }
+              ],
+              "text" : "Sam changes her mind for a number that she did not have before. She does not change it when the same point comes back louder."
+            }
+          ],
+          "title" : "How Sam thinks"
+        },
+        {
+          "points" : [
+            {
+              "callID" : "c0",
+              "calls" : 7,
+              "id" : "rb6c547cede",
+              "moments" : [
+                {
+                  "at" : 1310.428571428571,
+                  "callID" : "c0",
+                  "line" : "e23a16c45c82"
+                },
+                {
+                  "at" : 1193.9090909090908,
+                  "callID" : "c2",
+                  "line" : "f971b62be339"
+                }
+              ],
+              "text" : "A short “yep” from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words."
+            },
+            {
+              "callID" : "c4",
+              "calls" : 5,
+              "id" : "r9fdc8dd380",
+              "moments" : [
+                {
+                  "at" : 1530,
+                  "callID" : "c4",
+                  "line" : "2061098b5d54"
+                },
+                {
+                  "at" : 1508.2000000000003,
+                  "callID" : "c7",
+                  "line" : "57b394144b33"
+                }
+              ],
+              "text" : "When Sam goes quiet after a number, she is checking it. Her next question shows what did not add up."
+            }
+          ],
+          "title" : "How Sam engages"
+        },
+        {
+          "points" : [
+            {
+              "callID" : "c1",
+              "calls" : 3,
+              "id" : "rdb56e4d7ca",
+              "moments" : [
+                {
+                  "at" : 2181.1818181818185,
+                  "callID" : "c1",
+                  "line" : "a4a978d6a765"
+                }
+              ],
+              "restsOn" : "r0d18e94e7d",
+              "say" : "We are 4 points over plan, against 2 last quarter. Do you want the detail?",
+              "text" : "Give Sam the answer and its baseline in one sentence, then stop. She asks for the path when she wants it."
+            },
+            {
+              "callID" : "c3",
+              "calls" : 3,
+              "id" : "r8ef68bcc23",
+              "moments" : [
+                {
+                  "at" : 3131,
+                  "callID" : "c3",
+                  "line" : "c16ddbc97a18"
+                }
+              ],
+              "restsOn" : "r0fdc8d7fb7",
+              "say" : "The one thing that can break this is the vendor date.",
+              "text" : "Name the main risk before Sam does. It shows her that the plan was checked, and she decides sooner."
+            }
+          ],
+          "title" : "How to engage Sam"
+        },
+        {
+          "points" : [
+            {
+              "callID" : "c0",
+              "calls" : 8,
+              "id" : "r8965a312b5",
+              "moments" : [
+                {
+                  "at" : 1466.7142857142853,
+                  "callID" : "c0",
+                  "line" : "707d43548795"
+                },
+                {
+                  "at" : 1283.5,
+                  "callID" : "c9",
+                  "line" : "eecbdf76c23b"
+                },
+                {
+                  "at" : 2562.5384615384623,
+                  "callID" : "c12",
+                  "line" : "53ed28006244"
+                }
+              ],
+              "text" : "Sam wants the source and the date with every number. She holds a quick update to this standard as much as a board paper."
+            }
+          ],
+          "title" : "What Sam expects"
+        },
+        {
+          "points" : [
+            {
+              "callID" : "c2",
+              "calls" : 4,
+              "id" : "rb694d2f78c",
+              "moments" : [
+                {
+                  "at" : 1279.4545454545453,
+                  "callID" : "c2",
+                  "line" : "56d214d7f0a0"
+                },
+                {
+                  "at" : 1577.6000000000004,
+                  "callID" : "c7",
+                  "line" : "6592f57f2287"
+                }
+              ],
+              "text" : "“Let me think about it” from Sam is not a soft no. She comes back with a decision, most often in two days."
+            }
+          ],
+          "title" : "Watch out for"
+        }
+      ],
+      "style" : 3,
+      "updated" : "2027-01-15T08:00:00Z"
+    },
+    "readPoints" : {
+      "r0d18e94e7d" : {
+        "count" : "in 9 of 30 calls",
+        "id" : "r0d18e94e7d",
+        "moments" : 3,
+        "proofs" : [
+          {
+            "at" : 2040.2727272727275,
+            "callID" : "c1",
+            "day" : "2027-01-12T08:00:00Z",
+            "link" : "mossad:\/\/call\/c1?t=2040",
+            "words" : "What does that compare with?"
+          },
+          {
+            "at" : 1439,
+            "callID" : "c4",
+            "day" : "2026-12-29T08:00:00Z",
+            "link" : "mossad:\/\/call\/c4?t=1439",
+            "words" : "Against which quarter?"
+          },
+          {
+            "at" : 1197,
+            "callID" : "c9",
+            "day" : "2026-12-03T08:00:00Z",
+            "link" : "mossad:\/\/call\/c9?t=1197",
+            "words" : "So what was it before?"
+          }
+        ]
+      },
+      "r0fdc8d7fb7" : {
+        "count" : "in 6 of 30 calls",
+        "id" : "r0fdc8d7fb7",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1388.5714285714282,
+            "callID" : "c0",
+            "day" : "2027-01-14T08:00:00Z",
+            "link" : "mossad:\/\/call\/c0?t=1388",
+            "words" : "And if that slips a month?"
+          },
+          {
+            "at" : 2978,
+            "callID" : "c3",
+            "day" : "2026-12-31T08:00:00Z",
+            "link" : "mossad:\/\/call\/c3?t=2978",
+            "words" : "What breaks first?"
+          }
+        ]
+      },
+      "r6e78659ad7" : {
+        "id" : "r6e78659ad7",
+        "moments" : 1,
+        "proofs" : [
+          {
+            "at" : 2040.2727272727275,
+            "callID" : "c1",
+            "day" : "2027-01-12T08:00:00Z",
+            "link" : "mossad:\/\/call\/c1?t=2040",
+            "words" : "What does that compare with?"
+          }
+        ]
+      },
+      "r8965a312b5" : {
+        "count" : "in 8 of 30 calls",
+        "id" : "r8965a312b5",
+        "moments" : 3,
+        "proofs" : [
+          {
+            "at" : 1466.7142857142853,
+            "callID" : "c0",
+            "day" : "2027-01-14T08:00:00Z",
+            "link" : "mossad:\/\/call\/c0?t=1466",
+            "words" : "As of when?"
+          },
+          {
+            "at" : 1283.5,
+            "callID" : "c9",
+            "day" : "2026-12-03T08:00:00Z",
+            "link" : "mossad:\/\/call\/c9?t=1283",
+            "words" : "Who pulled this?"
+          },
+          {
+            "at" : 2562.5384615384623,
+            "callID" : "c12",
+            "day" : "2026-11-17T08:00:00Z",
+            "link" : "mossad:\/\/call\/c12?t=2562",
+            "words" : "Is that the closed month?"
+          }
+        ]
+      },
+      "r8ef68bcc23" : {
+        "count" : "in 3 of 30 calls",
+        "id" : "r8ef68bcc23",
+        "moments" : 1,
+        "proofs" : [
+          {
+            "at" : 3131,
+            "callID" : "c3",
+            "day" : "2026-12-31T08:00:00Z",
+            "link" : "mossad:\/\/call\/c3?t=3131",
+            "words" : "Thanks for saying that first."
+          }
+        ]
+      },
+      "r9fdc8dd380" : {
+        "count" : "in 5 of 30 calls",
+        "id" : "r9fdc8dd380",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1530,
+            "callID" : "c4",
+            "day" : "2026-12-29T08:00:00Z",
+            "link" : "mossad:\/\/call\/c4?t=1530",
+            "words" : "Hang on, is that net?"
+          },
+          {
+            "at" : 1508.2000000000003,
+            "callID" : "c7",
+            "day" : "2026-12-10T08:00:00Z",
+            "link" : "mossad:\/\/call\/c7?t=1508",
+            "words" : "That is before the refund, I think."
+          }
+        ]
+      },
+      "rb694d2f78c" : {
+        "count" : "in 4 of 30 calls",
+        "id" : "rb694d2f78c",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1279.4545454545453,
+            "callID" : "c2",
+            "day" : "2027-01-07T08:00:00Z",
+            "link" : "mossad:\/\/call\/c2?t=1279",
+            "words" : "I thought about it. Let us do it."
+          },
+          {
+            "at" : 1577.6000000000004,
+            "callID" : "c7",
+            "day" : "2026-12-10T08:00:00Z",
+            "link" : "mossad:\/\/call\/c7?t=1577",
+            "words" : "I will come back to you on Thursday."
+          }
+        ]
+      },
+      "rb6c547cede" : {
+        "count" : "in 7 of 30 calls",
+        "id" : "rb6c547cede",
+        "moments" : 2,
+        "proofs" : [
+          {
+            "at" : 1310.428571428571,
+            "callID" : "c0",
+            "day" : "2027-01-14T08:00:00Z",
+            "link" : "mossad:\/\/call\/c0?t=1310",
+            "words" : "Yep. Yep. Go on."
+          },
+          {
+            "at" : 1193.9090909090908,
+            "callID" : "c2",
+            "day" : "2027-01-07T08:00:00Z",
+            "link" : "mossad:\/\/call\/c2?t=1193",
+            "words" : "So we hold the date and cut the scope, right?"
+          }
+        ]
+      },
+      "rdb56e4d7ca" : {
+        "count" : "in 3 of 30 calls",
+        "id" : "rdb56e4d7ca",
+        "moments" : 1,
+        "proofs" : [
+          {
+            "at" : 2181.1818181818185,
+            "callID" : "c1",
+            "day" : "2027-01-12T08:00:00Z",
+            "link" : "mossad:\/\/call\/c1?t=2181",
+            "words" : "Good, that is all I needed."
+          }
+        ]
+      },
+      "rfecc1d6351" : {
+        "count" : "in 4 of 30 calls",
+        "id" : "rfecc1d6351",
+        "moments" : 3,
+        "proofs" : [
+          {
+            "at" : 2352,
+            "callID" : "c5",
+            "day" : "2026-12-24T08:00:00Z",
+            "link" : "mossad:\/\/call\/c5?t=2352",
+            "words" : "Okay, that I did not have. Then yes."
+          },
+          {
+            "at" : 2423.076923076924,
+            "callID" : "c12",
+            "day" : "2026-11-17T08:00:00Z",
+            "link" : "mossad:\/\/call\/c12?t=2423",
+            "words" : "You said that already."
+          }
+        ]
+      }
+    },
+    "sharedName" : false,
+    "showsRead" : true,
+    "smallTalk" : [
+      {
+        "ask" : "the cup final",
+        "callID" : "c0",
+        "date" : "2027-01-14T08:00:00Z",
+        "day" : "2027-01-16T08:00:00Z",
+        "id" : "id-sam|c0|1544857|7bd34ab271ff",
+        "kind" : "family_event",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 1544.8571428571424,
+          "callID" : "c0",
+          "line" : "7bd34ab271ff"
+        },
+        "text" : "Sam's daughter plays in the cup final on Saturday."
+      },
+      {
+        "ask" : "the trip to Italy",
+        "callID" : "c1",
+        "date" : "2027-01-12T08:00:00Z",
+        "day" : "2027-03-06T08:00:00Z",
+        "id" : "id-sam|c1|2322091|69888594a662",
+        "kind" : "trip",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 2322.0909090909095,
+          "callID" : "c1",
+          "line" : "69888594a662"
+        },
+        "text" : "Sam goes to Italy in March, two weeks in Puglia."
+      },
+      {
+        "callID" : "c5",
+        "date" : "2026-12-24T08:00:00Z",
+        "id" : "id-sam|c5|2543000|7843002bdfaa",
+        "kind" : "home",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 2543,
+          "callID" : "c5",
+          "line" : "7843002bdfaa"
+        },
+        "text" : "Sam moved to a new house in October."
+      },
+      {
+        "callID" : "m0",
+        "date" : "2026-06-29T08:00:00Z",
+        "id" : "id-samold|m0|1433600|b24142d2e02a",
+        "kind" : "pet",
+        "person" : "id-sam",
+        "pointer" : {
+          "at" : 1433.6000000000001,
+          "callID" : "m0",
+          "line" : "b24142d2e02a"
+        },
+        "text" : "Sam got a puppy, a beagle called Otto."
+      }
+    ],
+    "talk" : {
+      "caption" : "of the talk in your 1:1s",
+      "cutIns" : {
+        "them" : 3.75,
+        "you" : 1.875
+      },
+      "questions" : {
+        "them" : 2.8125,
+        "you" : 1
+      },
+      "share" : {
+        "them" : 0.6574562947319019,
+        "you" : 0.3425437052680981
+      },
+      "shareOfOneOnOnes" : true
+    }
+  }
+}

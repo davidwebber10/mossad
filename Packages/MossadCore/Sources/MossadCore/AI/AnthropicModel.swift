@@ -4,6 +4,10 @@ import Foundation
 public struct AnthropicModel: LanguageModel {
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     static let maxRounds = 12
+    /// The output limit of a request that asks for no more. The reply and its thinking count against it.
+    static let replyTokens = 16_000
+    /// What the current models can write in one reply, by Anthropic's models overview.
+    static let mostReplyTokens = 128_000
 
     private let apiKey: String
     private let model: String
@@ -24,7 +28,7 @@ public struct AnthropicModel: LanguageModel {
     private func send(_ body: [String: Any], purpose: UsageEvent.Purpose) async throws -> [String: Any] {
         var body = body
         body["model"] = model
-        body["max_tokens"] = 16_000
+        body["max_tokens"] = Self.replyTokens
         // Haiku has no server-side fallback, so the field is left out for it.
         if !model.hasPrefix("claude-haiku") { body["fallbacks"] = "default" }
         let reply = try await postJSON(Self.endpoint, headers: headers, body: body, session: session)
@@ -37,11 +41,22 @@ public struct AnthropicModel: LanguageModel {
         return reply
     }
 
+    /// The usage of a streamed reply, as far as the stream got. Nothing when it holds no token.
+    private func record(streamed reply: [String: Any], purpose: UsageEvent.Purpose) {
+        guard let u = reply["usage"] as? [String: Any] else { return }
+        let keys = ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]
+        guard keys.contains(where: { (u[$0] as? Int ?? 0) > 0 }) else { return }
+        usage?.record(service: .claude, purpose: purpose, model: reply["model"] as? String ?? model,
+                      inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int,
+                      cacheReadTokens: u["cache_read_input_tokens"] as? Int, cacheWriteTokens: u["cache_creation_input_tokens"] as? Int)
+    }
+
     /// The same request as `send`, streamed: `onText` gets the reply's text so far after each piece.
-    private func sendStreaming(_ body: [String: Any], purpose: UsageEvent.Purpose, onText: @Sendable (String) -> Void) async throws -> [String: Any] {
+    private func sendStreaming(_ body: [String: Any], maxTokens: Int = replyTokens, purpose: UsageEvent.Purpose,
+                               onText: @Sendable (String) -> Void) async throws -> [String: Any] {
         var body = body
         body["model"] = model
-        body["max_tokens"] = 16_000
+        body["max_tokens"] = maxTokens
         body["stream"] = true
         if !model.hasPrefix("claude-haiku") { body["fallbacks"] = "default" }
         var request = URLRequest(url: Self.endpoint)
@@ -61,15 +76,18 @@ public struct AnthropicModel: LanguageModel {
             throw SummaryError.http(status, data.snippet)
         }
         var stream = AnthropicStream()
-        for try await line in bytes.lines {
-            if let text = try stream.feed(line: line) { onText(text) }
+        do {
+            for try await line in bytes.lines {
+                if let text = try stream.feed(line: line) { onText(text) }
+            }
+        } catch {
+            // An error event, a lost connection, or a stop: the provider bills what it read and wrote before it, so
+            // the log gets what the stream holds so far, and a cap that reads the log sees it.
+            record(streamed: stream.reply, purpose: purpose)
+            throw error
         }
         let reply = stream.reply
-        if let u = reply["usage"] as? [String: Any] {
-            usage?.record(service: .claude, purpose: purpose, model: reply["model"] as? String ?? model,
-                          inputTokens: u["input_tokens"] as? Int, outputTokens: u["output_tokens"] as? Int,
-                          cacheReadTokens: u["cache_read_input_tokens"] as? Int, cacheWriteTokens: u["cache_creation_input_tokens"] as? Int)
-        }
+        record(streamed: reply, purpose: purpose)
         // A stream cut before its end has no stop reason: its text is not a whole answer.
         guard let stop = reply["stop_reason"] as? String else { throw SummaryError.cutOff }
         if stop == "refusal" { throw SummaryError.refused }
@@ -81,26 +99,44 @@ public struct AnthropicModel: LanguageModel {
             .joined(separator: "\n\n")
     }
 
+    /// One request that is not a chat. With room past the usual limit it is streamed: Anthropic's "Long requests" says
+    /// not to set a large `max_tokens` without streaming, since a long reply that is not streamed sends no data until
+    /// its end and a network can drop it before that.
+    private func ask(_ body: [String: Any], replyTokens: Int?, purpose: UsageEvent.Purpose) async throws -> [String: Any] {
+        guard let replyTokens, replyTokens > Self.replyTokens else { return try await send(body, purpose: purpose) }
+        return try await sendStreaming(body, maxTokens: min(replyTokens, Self.mostReplyTokens), purpose: purpose) { _ in }
+    }
+
     public func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort,
                                         purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+        try await answer(system: system, user: user, schema: schema, effort: effort, replyTokens: nil, purpose: purpose)
+    }
+
+    public func json<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int,
+                                        purpose: UsageEvent.Purpose, as: Output.Type) async throws -> Output {
+        try await answer(system: system, user: user, schema: schema, effort: effort, replyTokens: replyTokens, purpose: purpose)
+    }
+
+    private func answer<Output: Decodable>(system: String, user: String, schema: [String: Any], effort: Effort, replyTokens: Int?,
+                                           purpose: UsageEvent.Purpose) async throws -> Output {
         do {
-            let reply = try await send([
+            let reply = try await ask([
                 "system": system,
                 "output_config": ["effort": effort.rawValue, "format": ["type": "json_schema", "schema": schema]],
                 "messages": [["role": "user", "content": user]],
-            ], purpose: purpose)
+            ], replyTokens: replyTokens, purpose: purpose)
             try Self.checkComplete(reply)
             return try decodeOutput(Self.text(reply), as: Output.self)
         } catch SummaryError.http(400, let body) where body.contains("grammar is too large") {
             // Claude can refuse a large strict schema; the same schema in the instructions still gets valid JSON.
             Log.info("Claude refused the strict schema as too large; asking with the schema in the instructions")
             let data = try JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys])
-            let reply = try await send([
+            let reply = try await ask([
                 "system": system + "\n\nReply with one JSON object and nothing else. It must match this JSON Schema exactly:\n"
                     + String(decoding: data, as: UTF8.self),
                 "output_config": ["effort": effort.rawValue],
                 "messages": [["role": "user", "content": user]],
-            ], purpose: purpose)
+            ], replyTokens: replyTokens, purpose: purpose)
             try Self.checkComplete(reply)
             return try decodeOutput(Self.jsonObject(in: Self.text(reply)), as: Output.self)
         }
@@ -164,11 +200,18 @@ public struct AnthropicModel: LanguageModel {
 /// Builds one Messages API reply from its server-sent events, in the shape of a reply that was not streamed, so the
 /// tool loop reads both the same way.
 struct AnthropicStream {
+    /// For a stream that ended before the provider's own count of the output: the characters of the reply and its
+    /// thinking for one token. On the low side, so a spend is not counted as less than it was.
+    static let charactersPerToken = 3.0
+
     private var blocks: [Int: [String: Any]] = [:]
     private var partialJSON: [Int: String] = [:]
     private var stopReason: String?
     private var model: String?
     private var usage: [String: Any] = [:]
+    /// The characters that arrived so far, and whether the provider's own count of the output did (the last event).
+    private var written = 0
+    private var outputCounted = false
 
     /// Reads one line of the stream. Returns the reply's text so far when the line added text.
     mutating func feed(line: String) throws -> String? {
@@ -187,11 +230,14 @@ struct AnthropicStream {
             let delta = event["delta"] as? [String: Any] ?? [:]
             switch delta["type"] as? String {
             case "text_delta":
+                written += (delta["text"] as? String ?? "").count
                 blocks[index, default: ["type": "text"]]["text"] = (blocks[index]?["text"] as? String ?? "") + (delta["text"] as? String ?? "")
                 return text
             case "input_json_delta":
+                written += (delta["partial_json"] as? String ?? "").count
                 partialJSON[index, default: ""] += delta["partial_json"] as? String ?? ""
             case "thinking_delta":
+                written += (delta["thinking"] as? String ?? "").count
                 blocks[index, default: ["type": "thinking"]]["thinking"] = (blocks[index]?["thinking"] as? String ?? "") + (delta["thinking"] as? String ?? "")
             case "signature_delta":
                 blocks[index]?["signature"] = delta["signature"]
@@ -206,6 +252,7 @@ struct AnthropicStream {
         case "message_delta":
             if let reason = (event["delta"] as? [String: Any])?["stop_reason"] as? String { stopReason = reason }
             usage.merge(event["usage"] as? [String: Any] ?? [:]) { $1 }
+            if (event["usage"] as? [String: Any])?["output_tokens"] is Int { outputCounted = true }
         case "error":
             let error = event["error"] as? [String: Any]
             throw SummaryError.http(error?["type"] as? String == "overloaded_error" ? 529 : 500, error?["message"] as? String ?? "Stream error")
@@ -221,6 +268,12 @@ struct AnthropicStream {
     }
 
     var reply: [String: Any] {
+        var usage = usage
+        // The first event's count of the output is a token or two. A stream that ended before the last event gets
+        // the count of what arrived.
+        if !outputCounted, written > 0 {
+            usage["output_tokens"] = max(usage["output_tokens"] as? Int ?? 0, Int((Double(written) / Self.charactersPerToken).rounded(.up)))
+        }
         var out: [String: Any] = ["content": content, "usage": usage]
         if let stopReason { out["stop_reason"] = stopReason }
         if let model { out["model"] = model }

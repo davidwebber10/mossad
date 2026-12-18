@@ -188,6 +188,8 @@ struct FillPicker<Value: Hashable>: View {
     var width: CGFloat?
     /// Choices above the others, set apart by a separator.
     var leading: [(value: Value, label: String)] = []
+    /// What the closed menu shows for the selection, when the choice's own label says more than the row has room for.
+    var closedLabel: String?
 
     var body: some View {
         Menu {
@@ -199,7 +201,7 @@ struct FillPicker<Value: Hashable>: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            FillMenuLabel(text: (leading + choices).first { $0.value == selection }?.label ?? "", width: width)
+            FillMenuLabel(text: closedLabel ?? (leading + choices).first { $0.value == selection }?.label ?? "", width: width)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)

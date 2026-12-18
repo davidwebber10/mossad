@@ -44,14 +44,19 @@ extension SharedPayload {
 /// The reads of all people, from the files on this Mac and the coach's answers: for the pages, Chat, other AI
 /// apps, and the copy for the phone.
 public enum PersonaReads {
+    /// The people with a file, by the id of now: never the owner, whose own habits are read only by
+    /// `ownerTraits`, and never a person who keeps no read.
+    static func readable(_ store: PersonaStore, saved: CoachPeople) -> [String] {
+        let off = saved.notProfiled.union([saved.owner].compactMap { $0 })
+        return Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).subtracting(off).sorted()
+    }
+
     /// Each person with a file who is a live person here and keeps a read, by the id of now.
     /// `callsWith`: the calls with each person by id (`callsWith(_:saved:)`), for the counts.
     public static func all(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], callsWith: [String: Int] = [:], readOnly: Bool = false) -> [String: PersonaSummary] {
         let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly)
-        let off = saved.notProfiled
         var out: [String: PersonaSummary] = [:]
-        let ids = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) })
-        for id in ids where !off.contains(id) {
+        for id in readable(store, saved: saved) {
             guard let name = saved.name(of: id), let persona = store.persona(of: id, saved: saved),
                   let summary = PersonaSummary.make(persona, answers: answers, name: name, callsWith: callsWith[id]) else { continue }
             out[id] = summary
@@ -75,9 +80,8 @@ public enum PersonaReads {
     /// `readOnly`: for Chat and other AI apps, which only read; a damaged file stays where it is for the app.
     public static func sources(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [PersonaFindings.Source] {
         let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly)
-        let off = saved.notProfiled
         var out: [PersonaFindings.Source] = []
-        for id in Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }) where !off.contains(id) {
+        for id in readable(store, saved: saved) {
             guard let name = saved.name(of: id), let persona = store.persona(of: id, saved: saved) else { continue }
             out += PersonaTraits.build(persona, answers: answers).map { PersonaFindings.Source($0, name: name) }.filter(\.isAsked)
         }
@@ -92,7 +96,50 @@ public enum PersonaReads {
     /// One person's read, or nil.
     public static func one(_ id: String, paths: Paths, saved: CoachPeople, answers: [FindingAnswer]) -> PersonaSummary? {
         let id = saved.canonical(id)
-        guard !saved.notProfiled.contains(id), let name = saved.name(of: id), let persona = PersonaStore(paths: paths).persona(of: id, saved: saved) else { return nil }
+        guard !saved.notProfiled.contains(id), id != saved.owner, let name = saved.name(of: id), let persona = PersonaStore(paths: paths).persona(of: id, saved: saved) else { return nil }
         return PersonaSummary.make(persona, answers: answers, name: name)
+    }
+}
+
+extension PersonaReads {
+    /// Every trait of one person, shown or not, with its moments for and against: for the Style dials, which weigh
+    /// both sides. Empty for the owner (see `ownerTraits`) and for a person who keeps no read.
+    public static func traits(of id: String, paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [PersonaTrait] {
+        let id = saved.isEmpty ? id : saved.canonical(id)
+        guard !saved.notProfiled.contains(id), id != saved.owner, saved.isEmpty || saved.name(of: id) != nil,
+              let persona = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly).persona(of: id, saved: saved) else { return [] }
+        return PersonaTraits.build(persona, answers: answers)
+    }
+
+    /// The owner's own habits, by the same rules and the same show rule as a person's, but with no sentence: every
+    /// trait, shown or not (`isShown` says which). The one way in: they only feed the rings of the Style dials and
+    /// the sentences of "You and <first name>", never a card, a findings card, an archetype, the phone, or a read
+    /// for another AI app. Empty with no owner id or with the owner's own switch off.
+    public static func ownerTraits(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [PersonaTrait] {
+        guard let owner = saved.owner.map(saved.canonical), !saved.notProfiled.contains(owner),
+              let persona = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly).persona(of: owner, saved: saved) else { return [] }
+        return PersonaTraits.build(persona, answers: answers, needsText: false)
+    }
+}
+
+extension PersonaReads {
+    /// The archetype of one person as the pages show it (`PersonaArchetype.shown`), or nil: none yet, not enough
+    /// shown traits, refused twice, the owner, or a person who keeps no read.
+    public static func archetype(of id: String, paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> PersonaArchetype? {
+        let id = saved.isEmpty ? id : saved.canonical(id)
+        guard !saved.notProfiled.contains(id), id != saved.owner, saved.isEmpty || saved.name(of: id) != nil,
+              let persona = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly).persona(of: id, saved: saved) else { return nil }
+        return PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
+    }
+
+    /// The shown archetype of each person who has one, by the id of now: for a list. Never the owner's.
+    public static func archetypes(paths: Paths, saved: CoachPeople, answers: [FindingAnswer], readOnly: Bool = false) -> [String: PersonaArchetype] {
+        let store = PersonaStore(directory: PersonaStore(paths: paths).directory, readOnly: readOnly)
+        var out: [String: PersonaArchetype] = [:]
+        for id in readable(store, saved: saved) {
+            guard saved.name(of: id) != nil, let persona = store.persona(of: id, saved: saved), persona.archetype != nil else { continue }
+            out[id] = PersonaArchetype.shown(persona, traits: PersonaTraits.build(persona, answers: answers))
+        }
+        return out
     }
 }

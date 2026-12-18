@@ -48,7 +48,7 @@ extension ChatTools {
     /// The profile as the tools may give it: never what the coach learned about a person who keeps no read, and no
     /// notes or older reads on people where the reads do not show (`personaTraits`).
     var shownProfile: CoachProfile {
-        var p = profile.withoutCoachData(on: coachPeople)
+        var p = profile.withoutCoachData(on: coachPeople, owner: owner)
         if !personaTraits {
             // With the reads off for this place, nothing the coach holds about any one person.
             p.people = [:]

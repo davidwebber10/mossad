@@ -14,6 +14,10 @@ struct PersonHeader: View {
     let others: [VoiceProfile]
     /// Nil while it is made.
     let together: PersonMeetings.Together?
+    /// The archetype's name and symbol beside the name. Nil while the coach's read is covered.
+    var archetype: PersonaArchetype?
+    /// The meetings of the last 26 weeks, as the fifth figure.
+    var pulse: PersonPulse?
     let rename: () -> Void
     let merge: (VoiceProfile) -> Void
     let delete: () -> Void
@@ -21,7 +25,7 @@ struct PersonHeader: View {
 
     @State private var adding = false
 
-    private var first: String { profile.name.split(separator: " ").first.map(String.init) ?? profile.name }
+    private var first: String { PersonNames.first(profile.name) }
     private var personID: String? { controller.personID(of: profile.name) }
     private var keepsRead: Bool { controller.keepsRead(profile.name) }
     /// The job, the team, and the photo from Google's directory, when it has this person.
@@ -46,6 +50,7 @@ struct PersonHeader: View {
                                 .background(Palette.fill, in: Capsule())
                         }
                         if fromDirectory { SourceMark.directory }
+                        if let archetype, !profile.isOwner { archetypeCapsule(archetype) }
                     }
                     if let role = roleLine {
                         Text(role).font(.system(size: Rhythm.bodySize, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(1)
@@ -67,8 +72,43 @@ struct PersonHeader: View {
 
     // MARK: Who
 
-    @ViewBuilder
+    private static let ringLine: CGFloat = 2
+    private static let ringGap: CGFloat = 3
+    private static let weekBars: CGFloat = 30
+    /// The week bars are one and a half figures wide, as the fifth of the row, and one figure wide where the band
+    /// has less room.
+    private static let weekBarsWidth = Detail.titleMax * 1.5 / 4
+    private static let weekBarsNarrow = Detail.titleMax / 4
+    /// The room the four figures need beside the week bars; narrower, the bars go under them. An ideal width, never
+    /// a least one: a least width in a row can make the page wider than its pane.
+    private static let fourLeast = Detail.titleMax * 0.6
+
+    /// The photo or the initials inside a thin ring of the accent.
     private var avatar: some View {
+        mark
+            .padding(Self.ringGap + Self.ringLine)
+            .overlay {
+                Circle().strokeBorder(AngularGradient(colors: [Palette.accentFill, PersonPageMark.you, Palette.accentFill], center: .center),
+                                      lineWidth: Self.ringLine)
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// "The Auditor" with its symbol, beside the name.
+    private func archetypeCapsule(_ archetype: PersonaArchetype) -> some View {
+        HStack(spacing: Space.xs) {
+            Image(systemName: archetype.symbol).font(.system(size: Rhythm.secondarySize, weight: .semibold)).accessibilityHidden(true)
+            Text(archetype.name).font(.system(size: Rhythm.bodySize, weight: .semibold)).lineLimit(1)
+        }
+        .foregroundStyle(Palette.accent)
+        .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+        .background(Palette.accentTint, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("How \(first) works: \(archetype.name)")
+    }
+
+    @ViewBuilder
+    private var mark: some View {
         if let photo = directory?.photoURL {
             // The directory's photo, from Google; the initials while it loads or when it cannot.
             AsyncImage(url: photo) { image in
@@ -210,7 +250,37 @@ struct PersonHeader: View {
             return ("\(t.recent)", t.recent == 1 ? "meeting in the last 90 days" : "meetings in the last 90 days")
         }()
         let time: (String, String) = (t.map { $0.seconds > 0 ? talkText($0.seconds) : "None" } ?? "–", owner ? "in meetings" : "time together")
-        return FigureRow(figures: [count, last, often, time], ruled: false, maxWidth: Detail.titleMax)
+        let four = FigureRow(figures: [count, last, often, time], ruled: false, maxWidth: Detail.titleMax)
+        return Group {
+            if let pulse, !owner {
+                // Beside the four where there is room, else under them.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .bottom, spacing: Space.xl) {
+                        four.frame(idealWidth: Self.fourLeast)
+                        weeks(pulse).frame(width: Self.weekBarsWidth)
+                    }
+                    HStack(alignment: .bottom, spacing: Space.xl) {
+                        four.frame(idealWidth: Self.fourLeast)
+                        weeks(pulse).frame(width: Self.weekBarsNarrow)
+                    }
+                    VStack(alignment: .leading, spacing: Rhythm.rowGap) {
+                        four
+                        weeks(pulse).frame(maxWidth: Self.weekBarsWidth)
+                    }
+                }
+            } else {
+                four
+            }
+        }
+    }
+
+    /// The fifth figure: 26 small bars over "the last 26 weeks".
+    private func weeks(_ pulse: PersonPulse) -> some View {
+        VStack(alignment: .leading, spacing: Rhythm.pairGap) {
+            PersonWeekBars(pulse: pulse, height: Self.weekBars)
+            Text("the last \(pulse.weeks.count) weeks").font(.system(size: Rhythm.secondarySize)).foregroundStyle(Palette.secondary)
+                .accessibilityHidden(true)
+        }
     }
 
     /// "meetings together" only when each one proves it; else what they are: "meetings · 2 only invited · 1 from notes".

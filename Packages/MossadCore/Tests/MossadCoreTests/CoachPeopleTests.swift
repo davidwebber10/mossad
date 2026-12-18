@@ -248,20 +248,16 @@ final class CoachPeopleTests: XCTestCase {
         let after = CoachPeople(people: [dana, renamed, riley])
         var profile = learned()
         profile.facts[0].text = "He reports to you."
-        let model = FakeModel(output: ["headline": "H", "sections": []])
-        var a = call("a", day: -3, with: "Samuel Carter"), b = call("b", day: -1, with: "Samuel Carter")
-        a.summary = "S"
-        b.summary = "S"
-        _ = try await PersonBriefWriter(llm: model, ownerName: owner).brief(for: "Samuel Carter", records: [a, b], profile: profile, now: base, saved: after)
-        XCTAssertTrue(model.user.contains("He reports to you."), "the learning has no name in its words: the id finds it")
-        XCTAssertTrue(model.user.contains("Sam wants the answer first."), "the note under the old name")
+        let a = call("a", day: -3, with: "Samuel Carter"), b = call("b", day: -1, with: "Samuel Carter")
+        // What the read's writer gets is by the id (`PersonReadEvidenceTests`): the learning has no name in its words.
+        XCTAssertEqual(profile.learnings(about: sam.id.rawValue, people: after).map(\.text), ["He reports to you."])
+        XCTAssertEqual(profile.note(on: "Samuel Carter", people: after)?.value.note, "Sam wants the answer first.", "the note under the old name")
         // The read is saved with the person, and found under the new name.
         profile.setBrief(PersonBrief(headline: "Lead with the answer.", sections: [], calls: 2, updated: base), for: "Samuel Carter", people: after)
         XCTAssertEqual(profile.people.count, 1)
         XCTAssertEqual(profile.note(on: "Samuel Carter", people: after)?.value.brief?.headline, "Lead with the answer.")
         XCTAssertEqual(profile.note(on: "Samuel Carter", people: after)?.value.note, "Sam wants the answer first.")
-        XCTAssertFalse(PersonBriefWriter.due(profile: profile, records: [a, b], owner: owner, now: base.addingTimeInterval(3600), saved: after).contains("Samuel Carter"),
-                       "the read is there")
+        XCTAssertFalse(PersonBriefWriter.due(profile: profile, records: [a, b], owner: owner, now: base.addingTimeInterval(3600), saved: after).contains("Samuel Carter"))
         // The note has the name of now as its label, so a device with no people store finds it too.
         XCTAssertEqual(Array(profile.people.keys), ["Samuel Carter"])
     }

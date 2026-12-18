@@ -10,7 +10,14 @@ public struct AppIdentity: Sendable, Equatable {
     public static let mainBundleID = "com.dwebber.mossad"
     public static let rehearsalBundleID = "com.dwebber.mossad.rehearsal"
     /// The commands that run without the window. They read the real settings, never a preview's.
-    public static let commands = ["--mcp", "--people-migration", "--persona-fill", "--persona-eval", "--import-keys", "--cut"]
+    public static let commands: [String] = {
+        var all = ["--mcp", "--people-migration", "--persona-fill", "--persona-eval", "--import-keys", "--cut"]
+        // The trial of a person's read exists in a debug build only: in a release build the flag is no command.
+        #if DEBUG
+        all.append("--read-trial")
+        #endif
+        return all
+    }()
 
     public let bundleID: String?
     /// A `--ui-preview` run.

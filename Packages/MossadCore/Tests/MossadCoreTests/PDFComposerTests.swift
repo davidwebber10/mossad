@@ -117,6 +117,117 @@ final class PDFComposerTests: XCTestCase {
         }
     }
 
+    func testALineOfSecondaryTextOverBarsStaysWithThem() {
+        // "Your talk share" over its bars: the line says what the bars are, so a page never ends between the two.
+        let bars = ExportBlock.bars((0..<2).map { ExportBar("Row \($0)", value: "\($0)", fraction: 0.3) })
+        var apart = 0, onTwoPages = 0
+        for words in stride(from: 300, to: 1100, by: 2) {
+            let blocks: [ExportBlock] = [.text(paragraph(words), .body), .text("Your talk share", .secondary), bars, .text("After", .body)]
+            let layout = PDFComposer.layout(document(blocks), page: .letter)
+            guard layout.pages.count > 1 else { continue }
+            onTwoPages += 1
+            let caption = layout.pages.firstIndex { $0.content.contains { $0.block == 1 } }
+            let rows = layout.pages.firstIndex { $0.content.contains { $0.block == 2 } }
+            if caption != rows { apart += 1 }
+        }
+        XCTAssertGreaterThan(onTwoPages, 0)
+        XCTAssertEqual(apart, 0, "the line stood alone at a page's foot")
+        // Secondary text that is followed by other text is a sentence of its own, and breaks as before.
+        let plain = PDFComposer.layout(document([.text(paragraph(400), .body), .text("and 3 more", .secondary), .text(paragraph(300), .body)]), page: .letter)
+        XCTAssertGreaterThan(plain.pages.count, 1)
+    }
+
+    /// Where a label and its bars land when the text over them grows line by line: the bars on each page, the page
+    /// of the label, and the room under the last line before the label.
+    private struct BarsOnPages {
+        var rows: [Int]
+        var label: Int?
+        var layout: PDFLayout
+        var pages: [Int] { rows.indices.filter { rows[$0] > 0 } }
+        static let bottom = ExportPage.letter.size.height - PDFStyle.marginBottom
+        static let quarter = (bottom - PDFStyle.marginTop) / 4
+
+        /// The room from the lowest line of a page to its foot.
+        func emptyUnder(_ page: Int, upTo block: Int) -> CGFloat {
+            let lines = layout.pages[page].marks.compactMap { mark -> CGFloat? in
+                if case .text(_, _, _, let baseline, _, let b) = mark, let b, b < block { return baseline }
+                return nil
+            }
+            return Self.bottom - (lines.max() ?? PDFStyle.marginTop)
+        }
+    }
+
+    private func barsOnPages(_ count: Int, words: Int, label: ExportBlock? = .subsection("Talk time by meeting")) -> BarsOnPages {
+        let bars = ExportBlock.bars((0..<count).map { ExportBar("Meeting \($0), Jan \($0 + 1), 2027", value: "\(10 + $0) min", fraction: 0.3) })
+        let blocks = [.text(paragraph(words), .body)] + (label.map { [$0] } ?? []) + [bars, .text("After", .body)]
+        let layout = PDFComposer.layout(document(blocks), page: .letter)
+        let at = blocks.count - 2
+        return BarsOnPages(rows: layout.pages.map { page in page.content.filter { $0.block == at && $0.role == .trailing }.count },
+                           label: label == nil ? nil : layout.pages.firstIndex { $0.content.contains { $0.block == 1 } }, layout: layout)
+    }
+
+    func testBarsMoveWholeOnlyWhenThatLeavesLittleOfThePageEmpty() {
+        // "Talk time by meeting": eight bars under their label. They stay whole where they fit, and where moving them
+        // costs less than a quarter of a page; else they go on to the next page, three or more on each side.
+        var moved = 0, split = 0
+        for words in stride(from: 300, to: 1100, by: 2) {
+            let found = barsOnPages(8, words: words)
+            guard let label = found.label, let first = found.pages.first else { return XCTFail("no bars") }
+            XCTAssertEqual(label, first, "the label left its bars, with \(words) words")
+            XCTAssertFalse(found.rows.contains { $0 == 1 || $0 == 2 }, "one or two bars alone, with \(words) words: \(found.rows)")
+            if found.pages.count == 1 {
+                // The bars went to a new page: the room they left is small.
+                guard label > 0, found.layout.pages[label].content.first?.block == 1 else { continue }
+                moved += 1
+                XCTAssertLessThan(found.emptyUnder(label - 1, upTo: 1), BarsOnPages.quarter + 20, "with \(words) words")
+            } else {
+                split += 1
+                XCTAssertEqual(found.pages.count, 2)
+                XCTAssertGreaterThan(found.emptyUnder(label, upTo: 1), BarsOnPages.quarter - 20, "a split where a move cost little, with \(words) words")
+                let head = found.layout.pages[label + 1].content.first
+                XCTAssertEqual(head?.text, "Talk time by meeting, continued")
+                XCTAssertEqual(head?.role, .subsection)
+            }
+        }
+        XCTAssertGreaterThan(moved, 0)
+        XCTAssertGreaterThan(split, 0)
+    }
+
+    func testFiveBarsOrFewerNeverSplit() {
+        for count in [2, 5] {
+            for words in stride(from: 300, to: 1100, by: 2) {
+                let found = barsOnPages(count, words: words)
+                XCTAssertEqual(found.pages.count, 1, "\(count) bars were cut, with \(words) words")
+                XCTAssertEqual(found.label, found.pages.first)
+            }
+        }
+    }
+
+    func testALongListOfBarsGoesOnWithItsLabelAgain() {
+        // Each later page starts with the label and ", continued", in the label's own style; with no label, with the bars.
+        let labels: [(ExportBlock?, String?, PDFRole?)] = [(.subsection("Talk time by meeting"), "Talk time by meeting, continued", .subsection),
+                                                           (.section("Often with"), "OFTEN WITH, CONTINUED", .sectionLabel),
+                                                           (.text("Your talk share", .secondary), "Your talk share, continued", .secondary),
+                                                           (nil, nil, nil)]
+        for (label, words, role) in labels {
+            let found = barsOnPages(60, words: 300, label: label)
+            XCTAssertGreaterThan(found.pages.count, 1)
+            XCTAssertFalse(found.rows.contains { $0 == 1 || $0 == 2 }, "one or two bars alone: \(found.rows)")
+            for page in found.pages.dropFirst() {
+                let head = found.layout.pages[page].content.first
+                if let words {
+                    XCTAssertEqual(head?.text, words)
+                    XCTAssertEqual(head?.role, role)
+                } else {
+                    XCTAssertEqual(head?.role, .body, "the first bar's own label")
+                }
+            }
+            // The label with ", continued" is on no page that its bars did not go on to.
+            let again = found.layout.pages.indices.filter { i in found.layout.pages[i].content.contains { ($0.text ?? "").lowercased().hasSuffix(", continued") } }
+            XCTAssertEqual(again, words == nil ? [] : Array(found.pages.dropFirst()))
+        }
+    }
+
     func testTextNeverLeavesOneLineAloneAtTheFootOrTheHead() {
         let blocks: [ExportBlock] = (0..<120).map { .text(paragraph(20 + ($0 * 7) % 90, seed: $0), .body) }
         let layout = PDFComposer.layout(document(blocks), page: .letter)
@@ -177,6 +288,16 @@ final class PDFComposerTests: XCTestCase {
         XCTAssertLessThan(sizes[0], 17)
         XCTAssertGreaterThanOrEqual(sizes[0], 12)
         XCTAssertEqual(sizes.last, 17)
+    }
+
+    func testTheValuesOfOneRowOfTilesStandOnOneLine() {
+        let tiles = [ExportTile("3 h 22 min", "Sam talking"), ExportTile("59%", "Average talk share"), ExportTile("1", "Action items"),
+                     ExportTile("Oct 2026", "First heard")]
+        let shown = texts(PDFComposer.layout(document([.tiles(tiles)]), page: .letter))
+        XCTAssertNotNil(shown.first { $0.text == "SHARE" }, "the long label takes two lines")
+        let values = shown.filter { if case .figureValue = $0.role { true } else { false } }
+        XCTAssertEqual(values.count, 4)
+        XCTAssertEqual(Set(values.map { ($0.baseline * 100).rounded() }).count, 1, "a label of two lines moves the whole row's values: \(values)")
     }
 
     func testABarValueIsNeverCut() {

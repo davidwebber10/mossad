@@ -133,8 +133,9 @@ struct PersonView: View {
         // How to present to them, from the Mac's copy; the older read until the person has a card.
         if !isOwner, let read = store.persona(named: name), let card = read.card {
             PersonaCardView(card: card, first: first, compact: true)
-        } else if !isOwner {
-            PersonBriefCard(name: name, brief: store.profile.people[name]?.brief, calls: stats.meetings.count)
+        } else if !isOwner, let brief = store.profile.people[name]?.brief, brief.shows(ofOwner: false) {
+            // Only a read in the style of now: an older sync can have left a read that retold the calls.
+            PersonBriefCard(name: name, brief: brief)
         }
         LabelColumn(label: "By the numbers") {
             HStack(alignment: .top, spacing: Space.l) {

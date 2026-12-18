@@ -2,12 +2,16 @@ import Foundation
 
 /// The rules for the words of a trait, checked by code before a sentence is saved:
 /// - a verb of an act that you can hear (asks, says, decides), not "is", "feels", or an adjective of character;
-/// - no topic term, no number, and no third person's name: the topic stays in the evidence;
+/// - no topic tag, no number, and no third person's name: the topic stays in the evidence;
 /// - no type, diagnosis, protected trait, feeling, or motive;
-/// - 20 words at most, and a "so do this" of 16 words at most.
+/// - 26 words at most, and a "so do this" of 22 words at most. The prompt asks for less (`PersonaWriter`): the
+///   check has slack, so a good sentence that runs a little long is not lost.
 public enum PersonaWords {
-    public static let statementWords = 20
-    public static let soDoThisWords = 16
+    public static let statementWords = 26
+    public static let soDoThisWords = 22
+    /// Raised when the check gets less strict, so that a sentence an older check refused is asked for again.
+    /// 2: a topic is a tag only, and the limits have slack over what the prompt asks for.
+    public static let checkVersion = 2
 
     /// Verbs of acts that a transcript shows, in their third-person form.
     static let acts: Set<String> = [
@@ -39,18 +43,23 @@ public enum PersonaWords {
     ]
 
     /// The first banned word or phrase in a text, at a word's edge.
-    static func bannedWord(in text: String) -> String? {
-        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-        let tokens = lower.split { !$0.isLetter && $0 != "-" && $0 != "'" }.map(String.init)
+    static func bannedWord(in text: String) -> String? { match(banned, in: tokens(text))?.entry }
+
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").split { !$0.isLetter && $0 != "-" && $0 != "'" }.map(String.init)
+    }
+
+    /// The first entry of a list that a text holds, with the word of the text that it matched.
+    static func match(_ list: [String], in tokens: [String]) -> (entry: String, word: String)? {
         let spaced = " " + tokens.joined(separator: " ") + " "
-        for entry in banned {
+        for entry in list {
             if entry.contains(" ") {
-                if spaced.contains(" \(entry) ") { return entry }
+                if spaced.contains(" \(entry) ") { return (entry, entry) }
             } else if entry.hasSuffix("*") {
                 let stem = String(entry.dropLast())
-                if tokens.contains(where: { $0.hasPrefix(stem) }) { return entry }
+                if let word = tokens.first(where: { $0.hasPrefix(stem) }) { return (entry, word) }
             } else if tokens.contains(entry) {
-                return entry
+                return (entry, entry)
             }
         }
         return nil
@@ -58,7 +67,7 @@ public enum PersonaWords {
 
     static let stateVerbs: Set<String> = ["is", "are", "was", "were", "seems", "feels", "appears"]
 
-    /// The reasons a sentence fails, empty when it passes. `topicTerms` are words of the calls' titles and tags;
+    /// The reasons a sentence fails, empty when it passes. `topicTerms` are the words of the calls' tags;
     /// `names` are other people's names (first names and whole names).
     public static func problems(statement: String, soDoThis: String, topicTerms: Set<String> = [], names: Set<String> = [], person: String = "") -> [String] {
         var out: [String] = []
@@ -89,7 +98,7 @@ public enum PersonaWords {
         if let t = topics.first(where: { content.contains($0) }) { out.append("topic: \(t)") }
         // A name is a word with its capital: a person named Case or Price does not block "case" or "price".
         let own = Set(person.split(whereSeparator: \.isWhitespace).map(String.init))
-        let capitals = Set((statement + " " + soDoThis).split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true })
+        let capitals = Set((statement + " " + soDoThis).split { !$0.isLetter }.map(String.init).filter { $0.first?.isUppercase == true }).subtracting(personWords)
         for name in names {
             let parts = name.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count >= 2 && !own.contains($0) }
             if let hit = parts.first(where: { capitals.contains($0) }) { out.append("name: \(hit.lowercased())"); break }
@@ -97,11 +106,15 @@ public enum PersonaWords {
         return out
     }
 
+    /// The words that stand for a person after the name. At the start of a sentence they have a capital and are no
+    /// name, also when a saved person has one of them as a name.
+    static let personWords: Set<String> = ["He", "She", "Him", "Her", "His", "Hers", "They", "Them", "Their", "Theirs"]
+
     public static func passes(statement: String, soDoThis: String, topicTerms: Set<String> = [], names: Set<String> = [], person: String = "") -> Bool {
         problems(statement: statement, soDoThis: soDoThis, topicTerms: topicTerms, names: names, person: person).isEmpty
     }
 
-    /// Words of a title or a tag that are no topic: "weekly", "sync", "call".
+    /// Words of a tag or a title that are no topic: "weekly", "sync", "call".
     static let common: Set<String> = [
         "weekly", "sync", "call", "meeting", "with", "and", "the", "for", "review", "update", "check", "chat", "team", "monthly", "daily",
         "standup", "catch", "plan", "planning", "about", "from", "into", "next", "last", "first", "this", "that", "your", "their", "time",
@@ -110,13 +123,18 @@ public enum PersonaWords {
         "before", "after", "options", "early", "later", "group", "room", "notice",
     ]
 
-    /// The words of the calls' titles and tags, as topic terms.
-    public static func topicTerms(_ records: [CallRecord]) -> Set<String> {
+    /// The topic terms of a sentence: the words of the calls' tags, and nothing else. The words of every title made
+    /// plain words such as "what" and "replaces" a topic, and almost no sentence passed.
+    public static func topicTerms(_ records: [CallRecord]) -> Set<String> { terms(records.flatMap(\.tags)) }
+
+    /// The words of the calls' titles, tags, and topic titles, for the extractor: a free label with one of them is
+    /// the call's subject, not a habit of the person.
+    static func callTerms(_ records: [CallRecord]) -> Set<String> { terms(records.flatMap { [$0.title] + $0.tags + $0.topics.map(\.title) }) }
+
+    private static func terms(_ texts: [String]) -> Set<String> {
         var out: Set<String> = []
-        for r in records {
-            for text in [r.title] + r.tags + r.topics.map(\.title) {
-                for w in text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) where w.count >= 4 { out.insert(String(w)) }
-            }
+        for text in texts {
+            for w in text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) where w.count >= 4 { out.insert(String(w)) }
         }
         return out
     }

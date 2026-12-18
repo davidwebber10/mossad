@@ -10,6 +10,8 @@ enum PDFMark: Equatable, Sendable {
     case box(CGRect, PDFColor, width: CGFloat)
     case path([CGPoint], PDFColor, width: CGFloat)
     case check(CGRect, PDFColor)
+    /// A circle's outline over a white disc, so what is under it does not show through.
+    case ring(CGRect, PDFColor, width: CGFloat)
 
     func moved(by dx: CGFloat, _ dy: CGFloat) -> PDFMark {
         switch self {
@@ -21,6 +23,7 @@ enum PDFMark: Equatable, Sendable {
         case .path(let points, let color, let width):
             .path(points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }, color, width: width)
         case .check(let rect, let color): .check(rect.offsetBy(dx: dx, dy: dy), color)
+        case .ring(let rect, let color, let width): .ring(rect.offsetBy(dx: dx, dy: dy), color, width: width)
         }
     }
 
@@ -54,8 +57,10 @@ struct PDFSlice {
     var fallback = false
     var forcesBreak = false
     var kind: Kind = .content
-    /// The table header to draw again above it when it starts a page.
-    var tableHeader: Int?
+    /// What is drawn again above it when it starts a page: a table's header, or the label of bars with ", continued".
+    var pageHead: Int?
+    /// The figure it is a row of. A figure moves to the next page whole when that leaves little of the page empty.
+    var group: Int?
     /// The card it is drawn in.
     var card: Int?
 }
@@ -77,7 +82,7 @@ struct PDFLayout: Equatable, Sendable {
 }
 
 /// Cuts slices into pages: the last place a page may end that still fits, and a forced cut only for a run that is
-/// taller than a whole page.
+/// taller than a whole page. A figure of rows that the cut would divide moves whole when that costs little.
 struct PDFPaginator {
     var slices: [PDFSlice]
     var headers: [PDFSlice]
@@ -102,7 +107,7 @@ struct PDFPaginator {
     private func opening(_ index: Int) -> CGFloat {
         var y: CGFloat = 0
         let slice = slices[index]
-        if let header = slice.tableHeader { y += headers[header].height }
+        if let header = slice.pageHead { y += headers[header].height }
         if slice.card != nil, index > 0, slices[index - 1].card == slice.card { y += inset }
         return y
     }
@@ -132,13 +137,37 @@ struct PDFPaginator {
             let (needed, advance) = step(index, first: index == start)
             if y + needed > room, index > start {
                 let candidates = (start + 1)...index
-                if let cut = candidates.last(where: { slices[$0].breakable }), !runIsTooTall(from: cut) { return cut }
+                if let cut = candidates.last(where: { slices[$0].breakable }), !runIsTooTall(from: cut) { return keepingWhole(cut, from: start) }
                 return candidates.last(where: { slices[$0].fallback }) ?? index
             }
             y += advance
             index += 1
         }
         return index
+    }
+
+    /// The most of a page that a figure may leave empty when it moves whole to the next one.
+    static let emptyForWhole: CGFloat = 0.25
+
+    /// A cut inside a figure: the page ends before the figure, with its label, when the figure fits on one page and
+    /// the room it leaves is small. Else the figure is cut.
+    private func keepingWhole(_ cut: Int, from start: Int) -> Int {
+        guard let group = slices[cut].group, slices[cut - 1].group == group else { return cut }
+        var first = cut - 1
+        while first > start, slices[first - 1].group == group { first -= 1 }
+        guard first > start, let before = ((start + 1)...first).last(where: { slices[$0].breakable }) else { return cut }
+        var used = opening(start)
+        for index in start..<before { used += step(index, first: index == start).advance }
+        guard room - used < room * Self.emptyForWhole else { return cut }
+        var y = opening(before)
+        var index = before
+        while index < slices.count, index <= first || slices[index].group == group {
+            let (needed, advance) = step(index, first: index == before)
+            if y + needed > room { return cut }
+            y += advance
+            index += 1
+        }
+        return before
     }
 
     /// A run that cannot be cut and does not fit on an empty page: it is cut where it must, not moved.
@@ -162,7 +191,7 @@ struct PDFPaginator {
             var marks: [PDFMark] = []
             var y = top
             guard let first = range.first else { return marks }
-            if let header = slices[first].tableHeader {
+            if let header = slices[first].pageHead {
                 marks += headers[header].marks.map { $0.moved(by: 0, y) }
                 y += headers[header].height
             }

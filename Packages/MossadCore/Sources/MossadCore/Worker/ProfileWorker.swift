@@ -26,6 +26,9 @@ public actor ProfileWorker {
         public var proofStop: String? = nil
         /// The DEBUG proof of a Cancel during a long copy: the copy waits this long at its first file.
         public var proofHold: TimeInterval? = nil
+        /// The switches of the steps about people, read again at each ask, so a run in work stops when one goes off.
+        /// Nil: the values of `settings`, from the start.
+        public var peopleSwitches: (@Sendable () -> PeopleSteps.Switches)? = nil
 
         public init(paths: Paths, settings: ServiceSettings, key: @escaping @Sendable (APIKey) -> String?, google: any GoogleSecrets,
                     remember: @escaping @Sendable (String, Double) -> Void, hasICloud: Bool, madeUpRegistry: Bool,
@@ -50,13 +53,18 @@ public actor ProfileWorker {
         public var summarizer: Summarizing?
         public var embeddings: EmbeddingProvider
         public var calendar: CalendarSource
-        public var llm: (any LanguageModel)?
+        /// The model of each job a worker asks itself (`ModelJob`): the coach's review, and the two small steps.
+        /// The steps about people take theirs from the settings (`ServiceSettings.peopleModels`).
+        public var coach: (any LanguageModel)?
+        public var commitments: (any LanguageModel)?
+        public var nextTime: (any LanguageModel)?
         public var main: CloudSync?
         public var mirror: CloudSync?
         public var archive: CloudArchive?
         /// The text of the shared screens, read on this Mac (Vision), as the window app reads it.
         public var screenReader: ScreenTextReading?
 
+        /// `llm`: one model for every job, as a test gives it; `build` then sets each job's own.
         public init(transcriber: Transcribing, summarizer: Summarizing?, embeddings: EmbeddingProvider, calendar: CalendarSource,
                     llm: (any LanguageModel)?, main: CloudSync?, mirror: CloudSync?, archive: CloudArchive?,
                     screenReader: ScreenTextReading? = nil) {
@@ -64,7 +72,9 @@ public actor ProfileWorker {
             self.summarizer = summarizer
             self.embeddings = embeddings
             self.calendar = calendar
-            self.llm = llm
+            coach = llm
+            commitments = llm
+            nextTime = llm
             self.main = main
             self.mirror = mirror
             self.archive = archive
@@ -108,6 +118,8 @@ public actor ProfileWorker {
     private let moveIntake: MoveIntake
     /// The start dates this worker set, once each, so a later pass does not move them.
     private var personaSince: Double?
+    /// The rows of history for the reads, read again only for a record that changed.
+    private let readFacts = MeetingFactsCache()
     private var commitmentsSince: Double?
 
     public init(_ setup: Setup, services given: Services? = nil) {
@@ -144,7 +156,7 @@ public actor ProfileWorker {
         let paths = setup.paths, settings = setup.settings
         let backs = RunMode.worker.runs(.backup, madeUpRegistry: setup.madeUpRegistry)
         let actions = MoveRemoval.Actions(
-            forgetPersona: { PersonaStore(paths: paths).delete($0) },
+            forgetPersona: { Self.forgetPerson($0, paths: paths) },
             coach: { change in
                 var profile = try CoachProfile.load(from: paths.coach)
                 let before = profile
@@ -245,12 +257,16 @@ public actor ProfileWorker {
         macSource.choose(s.calendarIDs.map(Set.init))
         let names = GoogleDirectoryCache.load(paths)?.names ?? [:]
         let google = GoogleCalendarSource(session: GoogleSession(secrets: setup.google, chosen: s.googleScopes), names: { names })
-        return Services(transcriber: s.transcriber(key: key, usage: usage), summarizer: s.summarizer(key: key, usage: usage),
-                        embeddings: FluidEmbeddingProvider(), calendar: WorkerCalendar(mac: mac, macSource: macSource, google: google),
-                        llm: s.languageModel(key: key, usage: usage),
-                        main: stores.main.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
-                        mirror: stores.mirror.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
-                        archive: s.archive(key: key, paths: paths, server: server), screenReader: VisionScreenReader())
+        var services = Services(transcriber: s.transcriber(key: key, usage: usage), summarizer: s.summarizer(key: key, usage: usage),
+                                embeddings: FluidEmbeddingProvider(), calendar: WorkerCalendar(mac: mac, macSource: macSource, google: google),
+                                llm: nil,
+                                main: stores.main.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
+                                mirror: stores.mirror.map { CloudSync(paths: paths, store: $0.store, leaving: { MoveOut.syncHeld(paths) }) },
+                                archive: s.archive(key: key, paths: paths, server: server), screenReader: VisionScreenReader())
+        services.coach = s.languageModel(for: .coach, key: key, usage: usage)
+        services.commitments = s.languageModel(for: .commitments, key: key, usage: usage)
+        services.nextTime = s.languageModel(for: .nextTime, key: key, usage: usage)
+        return services
     }
 
     private func runs(_ duty: Duty) -> Bool { RunMode.worker.runs(duty, madeUpRegistry: setup.madeUpRegistry) }
@@ -379,8 +395,7 @@ public actor ProfileWorker {
                 failures.set(backup: report.failed.count)
             }
         }
-        let llm = services.llm
-        if runs(.coach), settings.coachEnabled, let llm {
+        if runs(.coach), settings.coachEnabled, let llm = services.coach {
             pass.ran.insert(.coach)
             let people: @Sendable () -> CoachPeople = { CoachPeople.read(paths: paths) }
             let library = library
@@ -389,27 +404,26 @@ public actor ProfileWorker {
                                      titles: { OrgChart.titleLines(for: $0, paths: paths, library: library) })
             _ = await runner.run()
         }
-        if runs(.personas), settings.coachEnabled, settings.personaEnabled, !calling,
-           let made = PersonaExtractor.model(provider: settings.aiProvider, chosen: settings.aiModel, key: settings.aiProvider.key.flatMap(setup.key),
-                                             usage: usage, serverURL: settings.localServerBase) {
-            pass.ran.insert(.personas)
+        let switches = setup.peopleSwitches ?? { PeopleSteps.Switches(settings) }
+        if switches().on, !calling {
+            let models = settings.peopleModels(key: setup.key, usage: usage)
             // Set once, as the app's `personaSince`: the settings value is from the start, so the actor keeps it.
             var since = personaSince ?? settings.personaSince
-            if since == 0 {
+            if since == 0, runs(.personas), models.persona != nil {
                 since = setup.now().timeIntervalSince1970
                 setup.remember("personaSince", since)
             }
-            personaSince = since
-            let usage = usage, callRecords = setup.callRecords
-            let out = await PersonaBacklog.run(runner: PersonaRunner(paths: paths, llm: made.llm, owner: settings.ownerName), paths: paths,
-                                               owner: settings.ownerName, model: made.name, service: made.service,
-                                               since: Date(timeIntervalSince1970: since), referencesReady: referencesReady, callsPerRound: 10,
-                                               spent: { from in usage.all().filter { $0.purpose == .persona && $0.date >= from }.reduce(0) { $0 + Pricing.cost($1) } },
-                                               isLive: { callRecords() })
-            let calls = out.newCalls.calls + out.olderCalls.calls
-            if calls > 0 { Log.info("Worker: persona step read \(calls) calls") }
+            if since != 0 { personaSince = since }
+            let madeUp = setup.madeUpRegistry, callRecords = setup.callRecords, facts = readFacts, owner = settings.ownerName
+            let out = await PeopleSteps.run(PeopleSteps.Setup(
+                paths: paths, owner: owner, runs: { RunMode.worker.runs($0, madeUpRegistry: madeUp) }, on: { switches().on }, persona: models.persona,
+                read: models.read, usage: usage, personaSince: Date(timeIntervalSince1970: since), referencesReady: referencesReady,
+                smallTalkOn: { switches().smallTalk }, isLive: { callRecords() },
+                facts: { facts.facts(for: PersonaRunner.records(paths: paths, owner: owner), owner: owner) }))
+            pass.ran.formUnion(out.ran)
+            for line in out.lines { Log.info("Worker: \(line)") }
         }
-        if runs(.commitments), let llm {
+        if runs(.commitments), let llm = services.commitments {
             pass.ran.insert(.commitments)
             var since = commitmentsSince ?? settings.commitmentsSince
             if since == 0 {
@@ -420,7 +434,7 @@ public actor ProfileWorker {
             _ = await CommitmentRunner(paths: paths, finder: CommitmentFinder(llm: llm, ownerName: settings.ownerName),
                                        since: Date(timeIntervalSince1970: since)).run()
         }
-        if runs(.nextTime), !calling, let llm, Self.hasOpenPoint(paths) {
+        if runs(.nextTime), !calling, let llm = services.nextTime, Self.hasOpenPoint(paths) {
             pass.ran.insert(.nextTime)
             // The upcoming meetings from the snapshot the window app wrote, never from the calendar.
             let events = CalendarSnapshot.load(from: paths.calendar)?.calendarEvents ?? []
@@ -469,7 +483,7 @@ public actor ProfileWorker {
             }
         }
         let stores = settings.syncStores(server: server, hasICloud: false)
-        let inputs = Self.syncInputs(main: main, mirror: mirror, stores: stores, server: server, owner: owner, personasHere: personasHere,
+        let inputs = Self.syncInputs(main: main, mirror: mirror, stores: stores, server: server, owner: owner, personasHere: personasHere, reads: settings.personasOn,
                                      calling: calling, callStarted: callRecords, kept: kept, makeDigest: makeDigest)
         let result = await SyncPass.run(inputs)
         if result.digestArrived {
@@ -563,12 +577,13 @@ public actor ProfileWorker {
     /// The sync pass of a worker: no personas for the phone (the window app sends them) and no phone notices (the
     /// window app tells them).
     static func syncInputs(main: CloudSync?, mirror: CloudSync?, stores: ServiceSettings.SyncStores, server: ServerConnection?,
-                           owner: String, personasHere: Bool, calling: Bool, callStarted: @escaping @Sendable () -> Bool,
+                           owner: String, personasHere: Bool, reads: Bool = true, calling: Bool, callStarted: @escaping @Sendable () -> Bool,
                            kept: [SharedPayload]?, makeDigest: (@Sendable () -> [SharedPayload]?)?) -> SyncPass.Inputs {
         var inputs = SyncPass.Inputs(main: main, mirror: mirror, serverIsMain: stores.serverIsMain, place: stores.place, connection: server,
                                      owner: owner, personasInMCP: personasHere, personas: nil, calling: calling, callStarted: callStarted,
                                      keptDigest: kept, makeDigest: makeDigest)
         inputs.tellsRecordings = false
+        inputs.reads = reads
         return inputs
     }
 
@@ -590,6 +605,15 @@ public actor ProfileWorker {
             if coach != before { try? coach.save(to: paths.coach) }
         }
         _ = PersonaStore(paths: paths).forget(callID: record.id)
+        SmallTalkStore(paths: paths).forget(callID: record.id)
+    }
+
+    /// A person whom a moved meeting alone made: what the coach kept of how they think, their small talk, and
+    /// their line in the ledger of the reads.
+    static func forgetPerson(_ id: String, paths: Paths) {
+        PersonaStore(paths: paths).delete(id)
+        SmallTalkStore(paths: paths).delete(person: id)
+        PersonReadLedger.forget(person: id, in: paths.coach)
     }
 
     /// The commitments get the ids of their people, as the window app gives them.

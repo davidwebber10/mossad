@@ -53,7 +53,7 @@ extension ChatTools {
     public func export(_ request: ExportRequest) -> ExportResult? {
         let item = request.item
         switch request.kind {
-        case .personProfile: return item.flatMap(exportPersonProfile)
+        case .personProfile: return item.flatMap { exportPersonProfile($0) }
         case .personMeetings: return item.flatMap(exportPersonMeetings)
         case .people: return exportPeople()
         case .meeting: return item.flatMap { exportMeeting($0, transcript: false) }

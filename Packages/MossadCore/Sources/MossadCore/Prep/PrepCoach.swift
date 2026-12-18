@@ -43,13 +43,18 @@ public struct PrepCoach: Sendable, Equatable {
         self.people = people
     }
 
+    /// An invited person is never the owner, so only a read in the style of now shows: an older one retold the calls
+    /// (`PersonBrief.shows`), whatever copy of the memory the caller has.
+    static func shown(_ brief: PersonBrief?) -> PersonBrief? { brief.flatMap { $0.shows(ofOwner: false) ? $0 : nil } }
+
     /// `people` are the invited people Mossad knows; `coach` is `CoachProfile.people`.
     public init(people names: [String], coach: [String: CoachPerson]) {
         people = names.compactMap { name in
             guard let known = coach[name] else { return nil }
             let note = known.note.nonBlank
-            guard known.brief != nil || note != nil else { return nil }
-            return Person(name: name, brief: known.brief, note: note)
+            let brief = Self.shown(known.brief)
+            guard brief != nil || note != nil else { return nil }
+            return Person(name: name, brief: brief, note: note)
         }
     }
 
@@ -64,8 +69,9 @@ public struct PrepCoach: Sendable, Equatable {
             let learnings = id.map { profile.learnings(about: $0, people: saved).map(\.text) } ?? []
             let note = known?.note.nonBlank
             let read = id.flatMap { reads[saved.canonical($0)] }
-            guard known?.brief != nil || note != nil || !learnings.isEmpty || read?.card != nil else { return nil }
-            var p = Person(name: name, brief: known?.brief, note: note, learnings: learnings)
+            let brief = Self.shown(known?.brief)
+            guard brief != nil || note != nil || !learnings.isEmpty || read?.card != nil else { return nil }
+            var p = Person(name: name, brief: brief, note: note, learnings: learnings)
             p.personID = id
             p.card = read?.card
             p.traits = read?.traits.count ?? 0

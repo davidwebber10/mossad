@@ -9,7 +9,8 @@ public struct ToolSettings: Sendable, Equatable {
     public var notDuplicates = ""
     public var version: String?
     public var aiProvider: AIProvider = .anthropic
-    public var aiModel = ""
+    /// The owner's model for each kind of work (Settings > AI > Models).
+    public var models = ModelChoices()
     public var transcriptionProvider: TranscriptionProvider = .assemblyai
     public var transcriptionModel = ""
     public var coach = false
@@ -27,6 +28,9 @@ public struct ToolSettings: Sendable, Equatable {
     public var googleParts: [GoogleScope] = []
     /// "Add people from Gemini notes".
     public var geminiPeople = true
+    /// "Remember small talk": off hides the small talk of every person.
+    public var smallTalk = true
+    public static let smallTalkKey = "rememberSmallTalk"
 
     public init() {}
 
@@ -36,7 +40,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.notDuplicates = d.string(forKey: "peopleNotDuplicates") ?? ""
         s.version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String
         s.aiProvider = d.string(forKey: "aiProvider").flatMap(AIProvider.init(rawValue:)) ?? .anthropic
-        s.aiModel = d.string(forKey: "aiModel") ?? ""
+        s.models = .read(d)
         s.transcriptionProvider = d.string(forKey: "transcriptionProvider").flatMap(TranscriptionProvider.init(rawValue:)) ?? .assemblyai
         s.transcriptionModel = d.string(forKey: "transcriptionModel") ?? ""
         s.coach = d.bool(forKey: "coachEnabled")
@@ -52,6 +56,7 @@ public struct ToolSettings: Sendable, Equatable {
         s.coachEmail = d.bool(forKey: "coachEmailEnabled")
         s.googleParts = (d.stringArray(forKey: "googleScopes") ?? []).compactMap(GoogleScope.init(rawValue:))
         s.geminiPeople = GeminiPeople.isOn(d)
+        s.smallTalk = d.object(forKey: smallTalkKey) as? Bool ?? true
         return s
     }
 }

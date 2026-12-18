@@ -85,3 +85,18 @@ public enum ModelCatalog {
         }
     }
 }
+
+/// A provider's list of models with the provider it was read from. After a change of the provider the list of the
+/// provider before is still here until the new one arrives: a menu asks for its provider's models and gets none of
+/// another's, also from an answer that comes late.
+public struct ProviderModels: Equatable, Sendable {
+    public var provider: AIProvider?
+    public var models: [ModelInfo]
+
+    public init(provider: AIProvider? = nil, models: [ModelInfo] = []) {
+        self.provider = provider
+        self.models = models
+    }
+
+    public func models(for provider: AIProvider) -> [ModelInfo] { self.provider == provider ? models : [] }
+}

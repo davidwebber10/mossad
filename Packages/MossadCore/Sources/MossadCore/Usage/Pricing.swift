@@ -1,6 +1,6 @@
 import Foundation
 
-/// List prices in US dollars, October 2026. Costs are worked out when shown, so a price change here
+/// List prices in US dollars, December 2026. Costs are worked out when shown, so a price change here
 /// updates every past figure.
 public enum Pricing {
     struct TokenPrice {
@@ -8,16 +8,61 @@ public enum Pricing {
         let input, output, cacheRead, cacheWrite: Double
     }
 
-    /// Longest prefix first, so "claude-opus-5-5" does not match "claude-opus-5".
+    /// Each model id has its own row, from Anthropic's pricing page (read 2026-12-18): a newer model of a family never
+    /// changes what an older row of the usage log cost. Longest prefix first, so "claude-opus-5-5" does not match
+    /// "claude-opus-5"; a dated snapshot matches its model. `cacheWrite` is the 5-minute write.
     static let claude: [(prefix: String, price: TokenPrice)] = [
+        ("claude-fable-5-2", TokenPrice(input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10)),
+        ("claude-mythos-5-2", TokenPrice(input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10)),
+        ("claude-fable-5-1", TokenPrice(input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5)),
+        ("claude-mythos-5-1", TokenPrice(input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5)),
+        ("claude-fable-5", TokenPrice(input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5)),
+        ("claude-mythos-5", TokenPrice(input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5)),
         ("claude-opus-5-5", TokenPrice(input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5)),
         ("claude-opus-5", TokenPrice(input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25)),
+        ("claude-sonnet-5-5", TokenPrice(input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5)),
         ("claude-sonnet-5", TokenPrice(input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5)),
-        ("claude-haiku-5", TokenPrice(input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125)),
-        ("claude-fable-5", TokenPrice(input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5)),
+        ("claude-haiku-5-5", haiku55),
+        // The models of before, for the rows that an older build logged.
+        ("claude-opus-4-1", TokenPrice(input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75)),
+        ("claude-opus-4-20", TokenPrice(input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75)),
+        ("claude-opus-4", TokenPrice(input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25)),
+        ("claude-sonnet-4", TokenPrice(input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75)),
+        ("claude-haiku-4", TokenPrice(input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25)),
     ]
-    /// The model Mossad asks for; also the price of a model this table does not know.
-    static let defaultClaude = claude[0].price
+    static let haiku55 = TokenPrice(input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125)
+    /// Haiku 5.5 alone is priced by the length of a request's prompt: over 100,000 tokens of input, the cached ones
+    /// counted, the whole request pays these prices.
+    static let haiku55LongPrompt = TokenPrice(input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625)
+    static let haikuLongPromptTokens = 100_000
+    /// The model Mossad asks for; its price is also the price of a model this table does not know.
+    static let defaultClaudeModel = "claude-opus-5-5"
+    static let defaultClaude = claudePrice(defaultClaudeModel)!
+
+    static func claudePrice(_ model: String?) -> TokenPrice? {
+        guard let model else { return nil }
+        return claude.first { model.hasPrefix($0.prefix) }?.price
+    }
+
+    /// The price of one logged request to Claude: the row of its own model id.
+    static func claudePrice(for e: UsageEvent) -> TokenPrice {
+        if e.model?.hasPrefix("claude-haiku-5-5") == true,
+           (e.inputTokens ?? 0) + (e.cacheReadTokens ?? 0) + (e.cacheWriteTokens ?? 0) > haikuLongPromptTokens { return haiku55LongPrompt }
+        return claudePrice(e.model) ?? defaultClaude
+    }
+
+    /// Whether the price of a model's tokens is known here, for an estimate or a cap in dollars: a model on this
+    /// Mac or on the owner's server costs nothing, and a cloud model needs its own row. A Claude id with no row
+    /// still gets the default model's price in the usage log (`claudePrice(for:)`), which is a guess: no yes and
+    /// no cap may stand on it.
+    public static func knowsPrice(service: UsageEvent.Service, model: String) -> Bool {
+        switch service {
+        case .local: true
+        case .claude: claudePrice(model) != nil
+        case .openai: openAI.contains { model.hasPrefix($0.prefix) }
+        case .openrouter, .assemblyai, .deepgram, .elevenlabs: false
+        }
+    }
 
     /// Per audio hour.
     static let batchModels: [String: Double] = ["universal-3-5-pro": 0.21, "universal-2": 0.15, AssemblyAIModel.stt37: 0.21]
@@ -68,7 +113,7 @@ public enum Pricing {
             guard let p = openAI.first(where: { e.model?.hasPrefix($0.prefix) == true })?.price else { return 0 }
             return tokens(e, p)
         case .claude:
-            return tokens(e, claude.first { e.model?.hasPrefix($0.prefix) == true }?.price ?? defaultClaude)
+            return tokens(e, claudePrice(for: e))
         case .assemblyai:
             if e.purpose == .live { return hours * streamingPerHour }
             return hours * ((batchModels[e.model ?? ""] ?? batchModels[defaultBatchModel]!) + speakerLabelsPerHour
@@ -108,7 +153,7 @@ public enum Pricing {
         let characters = r.utterances.map(\.text.count).reduce(0, +)
         return cost(UsageEvent(date: r.end, callID: r.id, service: .assemblyai, purpose: .transcription, model: defaultBatchModel,
                                audioSeconds: seconds, estimated: true))
-            + cost(UsageEvent(date: r.end, callID: r.id, service: .claude, purpose: .summary, model: claude[0].prefix,
+            + cost(UsageEvent(date: r.end, callID: r.id, service: .claude, purpose: .summary, model: defaultClaudeModel,
                               inputTokens: characters / 4 + promptTokens, outputTokens: summaryOutputTokens, estimated: true))
     }
 
@@ -125,7 +170,7 @@ public enum Pricing {
             return [
                 UsageEvent(date: r.end, callID: r.id, service: .assemblyai, purpose: .transcription, model: defaultBatchModel,
                            audioSeconds: seconds * 2, estimated: true),
-                UsageEvent(date: r.end, callID: r.id, service: .claude, purpose: .summary, model: claude[0].prefix,
+                UsageEvent(date: r.end, callID: r.id, service: .claude, purpose: .summary, model: defaultClaudeModel,
                            inputTokens: characters / 4 + promptTokens, outputTokens: summaryOutputTokens, estimated: true),
             ]
         }

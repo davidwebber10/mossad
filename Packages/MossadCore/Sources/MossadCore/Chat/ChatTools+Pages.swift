@@ -116,7 +116,7 @@ extension ChatTools {
         guard let paths else { return [] }
         let saved = coachPeople
         let full = profile, now = now
-        let shown = full.withoutCoachData(on: saved)
+        let shown = full.withoutCoachData(on: saved, owner: owner)
         let recent = records.filter { now.timeIntervalSince($0.start) <= FindingRules.expiryDays * 86_400 }
         let reads = allowed && settings.personaReads
         let traits = reads ? PersonaFindings.cards(PersonaReads.sources(paths: paths, saved: saved, answers: shown.answers, readOnly: true),
@@ -255,8 +255,9 @@ extension ChatTools {
         func on(_ v: Bool) -> String { v ? "on" : "off" }
         var lines = ["Mossad \(s.version ?? "version not known") on this Mac."]
         lines.append("Transcription: \(s.transcriptionProvider.displayName)" + (s.transcriptionModel.nonBlank.map { ", \($0)" } ?? ""))
-        lines.append("Notes and Chat: \(s.aiProvider.displayName)" + (s.aiModel.nonBlank.map { ", \($0)" } ?? ""))
-        lines.append("Coach: \(on(s.coach)); reads of how people think: \(on(s.coach && s.personaReads)); given to other AI apps: \(on(s.coach && s.personaReads && s.personaInMCP)); weekly email: \(on(s.coachEmail))")
+        lines.append("AI provider: \(s.aiProvider.displayName)")
+        lines.append(ModelJob.status(provider: s.aiProvider, choices: s.models))
+        lines.append("Coach: \(on(s.coach)); reads of how people think: \(on(s.coach && s.personaReads)); given to other AI apps: \(on(s.coach && s.personaReads && s.personaInMCP)); small talk remembered: \(on(s.coach && s.personaReads && s.smallTalk)); weekly email: \(on(s.coachEmail))")
         lines.append("Live transcript: \(on(s.liveTranscript)); shared screen capture: \(on(s.captureScreens)); voice recognition: \(on(s.voiceFingerprints)); sensitive numbers hidden: \(on(s.hidesNumbers))")
         let sync = switch s.sync {
         case .icloud: "iCloud"

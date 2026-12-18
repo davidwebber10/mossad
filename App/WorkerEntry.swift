@@ -85,6 +85,8 @@ enum WorkerEntry {
                 let madeUp = identity.madeUpRegistry
                 let registryFile = madeUp ? env["MOSSAD_PROFILES"].map { URL(fileURLWithPath: $0) } : ProfileRegistry.fileURL(home: home)
                 setup.profileID = identity.profile.id
+                // The switches of the coach's reads, as the settings have them at each ask.
+                setup.peopleSwitches = { PeopleSteps.Switches.read(.standard) }
                 setup.target = { id in registryFile.map { MoveRules.target(id, registryFile: $0, home: home, madeUpRegistry: madeUp) } ?? .unknown }
                 #if DEBUG
                 // The proofs of a move, on a made-up registry only: the end of the process at a state of the ledger or the marker.

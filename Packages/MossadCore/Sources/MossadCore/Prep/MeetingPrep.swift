@@ -226,7 +226,9 @@ public struct MeetingPrep: Sendable, Equatable {
         morePromises = max(0, promises.count - Self.shown)
         openPromises = promises.filter { $0.done == nil }.count
         // With the coach's memory and the saved people, what the coach knows of a person is read by the person's id.
-        self.coach = memory.map { PrepCoach(people: known, profile: $0, saved: saved, reads: reads) } ?? PrepCoach(people: known, coach: coach)
+        // A read of another person in an older style shows nowhere, whatever memory the caller has.
+        self.coach = memory.map { PrepCoach(people: known, profile: $0.withoutOlderReads(of: saved, owner: owner), saved: saved, reads: reads) }
+            ?? PrepCoach(people: known, coach: coach)
     }
 
     // MARK: In one line

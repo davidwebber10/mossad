@@ -70,8 +70,8 @@ final class PersonaPartsTests: XCTestCase {
             XCTAssertFalse(PersonaWords.passes(statement: "Sam asks questions when \(word) comes up.", soDoThis: good.1), word)
         }
         XCTAssertFalse(PersonaWords.passes(statement: "Sam is direct.", soDoThis: good.1), "a verdict")
-        XCTAssertFalse(PersonaWords.passes(statement: Array(repeating: "asks", count: 21).joined(separator: " "), soDoThis: good.1), "long")
-        XCTAssertFalse(PersonaWords.passes(statement: good.0, soDoThis: Array(repeating: "bring", count: 17).joined(separator: " ")), "long so do this")
+        XCTAssertFalse(PersonaWords.passes(statement: Array(repeating: "asks", count: 27).joined(separator: " "), soDoThis: good.1), "long")
+        XCTAssertFalse(PersonaWords.passes(statement: good.0, soDoThis: Array(repeating: "bring", count: 23).joined(separator: " ")), "long so do this")
         XCTAssertTrue(PersonaWords.passes(statement: "Sam asks how a trace of the earlier process compares.", soDoThis: "Show the earlier way next to the new one."), "race is not trace")
     }
 
@@ -181,7 +181,7 @@ final class PersonaPartsTests: XCTestCase {
     func testAnOldMemoryWithAStyleTwoReadAndAnAnswerWithATraitDecode() throws {
         var profile = CoachProfile()
         var person = CoachPerson(note: "n", calls: 2, lastSeen: t0)
-        person.brief = PersonBrief(headline: "H", sections: [], calls: 2, updated: t0)
+        person.brief = PersonBrief(headline: "H", sections: [], calls: 2, updated: t0, style: 2)
         profile.people["Sam Carter"] = person
         let card = CoachFinding(id: "c1|trait|x", callID: "c1", date: t0, kind: .trait, text: "T", skill: "", trait: "x")
         profile.answers = [FindingAnswer(card, verdict: .yes, date: t0)]
@@ -308,7 +308,12 @@ final class PersonaPartsTests: XCTestCase {
         XCTAssertNotEqual(texts["p|risk|downside_first|any"]?.statement, "Sam is anxious about freight.", "a refused sentence never shows")
         XCTAssertEqual(model.users.count, 2, "one more try in the same run for the refused one")
         XCTAssertTrue(model.users[1].contains("were refused") && model.users[1].contains("banned"), "with the reasons named")
-        XCTAssertTrue(model.users.joined().contains("Not true") && !model.users.joined().contains("Sam"))
+        XCTAssertTrue(model.users.joined().contains("Not true"))
+        // The first name is on its own line, in each try; everywhere else the person is the handle.
+        for user in model.users {
+            XCTAssertTrue(user.hasPrefix("P1's first name: Sam\n\n"), user)
+            XCTAssertFalse(user.dropFirst("P1's first name: Sam".count).contains("Sam"))
+        }
     }
 
     func testASentenceIsWrittenAgainOnlyWhenTheEvidenceChanged() {

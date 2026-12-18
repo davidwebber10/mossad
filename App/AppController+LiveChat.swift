@@ -21,19 +21,13 @@ extension AppController {
         return session
     }
 
-    /// The chosen provider's model for a question during a call: Sonnet in place of a larger model on Anthropic.
+    /// The Chat model for a question during a call: Sonnet in place of a larger model on Anthropic.
     private var liveChatLLM: (any LanguageModel)? {
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        guard key != nil || !aiProvider.requiresKey, !(aiModel.isEmpty && aiProvider.defaultModel.isEmpty) else { return nil }
-        return aiProvider.model(aiProvider.liveChatModel(aiModel), apiKey: key, usage: usage, serverURL: localServerBase)
+        services.liveChatModel(key: { keychain.get($0) }, usage: usage)
     }
 
-    /// The small model for the summary of a long call's older part, as the live title uses.
-    private var liveSummaryLLM: (any LanguageModel)? {
-        guard let small = aiProvider.smallModel else { return liveChatLLM }
-        let key = aiProvider.key.flatMap { keychain.get($0) }
-        return aiProvider.model(small, apiKey: key, usage: usage, serverURL: localServerBase)
-    }
+    /// The model for the summary of a long call's older part: a small step, as the live title is.
+    private var liveSummaryLLM: (any LanguageModel)? { languageModel(for: .liveSummary) }
 
     /// What the chat knows of the call now: the invite, whether the live transcript runs, where it has gaps, and the
     /// names the voices got.
