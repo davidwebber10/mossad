@@ -110,7 +110,10 @@ public enum NextTimeRules {
     /// A meeting the owner missed: a notes-only meeting in which the owner is not known to be there
     /// (`CallRecord.ownerPresent`, the rule that keeps it out of the owner's hours and "last met"). A recording is
     /// one the owner attended: Mossad records the owner's own call.
-    public static func ownerMissed(_ r: CallRecord) -> Bool { r.isNotesOnly && r.ownerPresent != true }
+    public static func ownerMissed(_ r: CallRecord) -> Bool { ownerMissed(notesOnly: r.isNotesOnly, ownerPresent: r.ownerPresent) }
+
+    /// The same rule for a row that keeps only these two facts of its record (`PersonMeetings.Row`).
+    public static func ownerMissed(notesOnly: Bool, ownerPresent: Bool?) -> Bool { notesOnly && ownerPresent != true }
 
     /// Marks the found points discussed in `r`, and carries the rest of `checked` to the next meeting. In a
     /// meeting the owner missed, nothing closes and nothing is carried: a found point gets a mention and stays open.
