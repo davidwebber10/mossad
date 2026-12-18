@@ -154,7 +154,8 @@ public enum PersonaConfidence {
 public enum PersonaTraits {
     /// `answers` are the coach's answers to cards; only those with a trait id count, and a taken-back answer is none.
     /// `twoCallRule`: nil reads it from the answers (`PersonaConfidence.twoCallRuleOn`); the eval sets it.
-    public static func build(_ persona: Persona, answers: [FindingAnswer], doNotProfile: Bool = false, twoCallRule: Bool? = nil) -> [PersonaTrait] {
+    /// `needsText`: false for the owner's own traits, which get no sentence and show by the number alone.
+    public static func build(_ persona: Persona, answers: [FindingAnswer], doNotProfile: Bool = false, twoCallRule: Bool? = nil, needsText: Bool = true) -> [PersonaTrait] {
         guard !doNotProfile else { return [] }
         let person = persona.person
         let twoCalls = twoCallRule ?? PersonaConfidence.twoCallRuleOn(answers)
@@ -192,7 +193,7 @@ public enum PersonaTraits {
                 let id = PersonaTrait.id(person: person, dimension: dimension, value: value, condition: condition)
                 var trait = score(id: id, person: person, dimension: dimension, value: value, condition: condition, support: support, counter: counter,
                                   counted: counted, text: persona.texts[id], answer: latest[id] ?? latest[PersonaTrait.id(person: person, dimension: dimension, value: value, condition: nil)],
-                                  twoCallRule: twoCalls, bounds: bounds)
+                                  twoCallRule: twoCalls, bounds: bounds, needsText: needsText)
                 if blocked.contains(PersonaTrait.block(of: id)) {
                     trait.state = .rejected
                     trait.answer = .never
@@ -230,7 +231,8 @@ public enum PersonaTraits {
     }
 
     static func score(id: String, person: String, dimension: String, value: String, condition: PersonaSetting?, support: [PersonaEvidence],
-                      counter: [PersonaEvidence], counted: [PersonaEvidence], text: PersonaText?, answer: FindingAnswer?, twoCallRule: Bool = true, bounds: PersonaConfidence.Bounds = .start) -> PersonaTrait {
+                      counter: [PersonaEvidence], counted: [PersonaEvidence], text: PersonaText?, answer: FindingAnswer?, twoCallRule: Bool = true, bounds: PersonaConfidence.Bounds = .start,
+                      needsText: Bool = true) -> PersonaTrait {
         // S: one for a day with a clear moment, one half for a day with weak moments only.
         let byDay = Dictionary(grouping: support, by: \.day)
         let s = byDay.values.reduce(0.0) { $0 + ($1.contains { $0.strength == .clear } ? 1 : 0.5) }
@@ -257,7 +259,7 @@ public enum PersonaTraits {
         number = (min(1, max(0, number)) * 1000).rounded() / 1000
 
         let days = byDay.count
-        let words = text.map { PersonaWords.passes(statement: $0.statement, soDoThis: $0.soDoThis) } ?? false
+        let words = !needsText || (text.map { PersonaWords.passes(statement: $0.statement, soDoThis: $0.soDoThis) } ?? false)
         // Hard gates: one call never shows; two calls only with a high rating, two topics or settings, and no
         // contradiction; a trait needs a sentence that passes the word check.
         let gate = days >= 3 || (twoCallRule && days == 2 && rating == .high && diverse && counted.isEmpty)

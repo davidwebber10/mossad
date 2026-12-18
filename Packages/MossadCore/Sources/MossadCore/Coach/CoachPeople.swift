@@ -57,6 +57,12 @@ public struct CoachPeople: Sendable {
     /// The people who keep no read, by their own switch: a record merged into another follows the survivor's.
     public var notProfiled: Set<String> { Set(all.values.filter { $0.isLive && $0.doNotProfile }.map(\.id.rawValue)) }
 
+    /// The owner's own person id: the one live person with the owner flag. Nil with none, or with two.
+    public var owner: String? {
+        let owners = all.values.filter { $0.isLive && $0.isOwner }
+        return owners.count == 1 ? owners[0].id.rawValue : nil
+    }
+
     /// The live people who are not the owner, by id, with their names now.
     public var others: [(id: String, name: String)] {
         all.values.filter { $0.isLive && !$0.isOwner && !$0.displayName.isEmpty }.map { ($0.id.rawValue, $0.displayName) }.sorted { $0.id < $1.id }

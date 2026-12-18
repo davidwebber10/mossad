@@ -197,7 +197,7 @@ public enum PersonaEval {
         let saved = CoachPeople(people: gold.savedPeople(at: Date(timeIntervalSince1970: 0)))
         var requests = 0, input = 0, output = 0
         for r in gold.records() {
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: gold.owner, excluded: [])
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: gold.owner, excluded: [], withOwner: true)
             guard let req = PersonaExtractor.request(for: r, speakers: speakers, owner: gold.owner) else { continue }
             requests += 1
             input += (req.system.count + req.user.count) / 4
@@ -257,7 +257,8 @@ public enum PersonaEval {
         var proposed = 0, kept = 0, stopped = false
         // 1. Each call once.
         for (i, r) in records.enumerated() {
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: gold.owner, excluded: [])
+            // The app's request, with the owner too: the owner's evidence is kept apart and never scored.
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: gold.owner, excluded: [], withOwner: true)
             do {
                 let result = try await extractor.extract(r, speakers: speakers, owner: gold.owner)
                 proposed += result.proposed

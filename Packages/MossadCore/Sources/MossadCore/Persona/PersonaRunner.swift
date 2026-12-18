@@ -69,8 +69,8 @@ public actor PersonaRunner {
         var requests = 0, input = 0, output = 0
         var people: [String: Int] = [:]
         for r in due {
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled)
-            for s in speakers { people[s.person, default: 0] += 1 }
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
+            for s in speakers where s.handle != PersonaExtractor.ownerHandle { people[s.person, default: 0] += 1 }
             guard let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner) else { continue }
             requests += 1
             input += (req.system.count + req.user.count) / 4
@@ -104,7 +104,7 @@ public actor PersonaRunner {
             if await isLive() { report.stopped = "a call is being recorded"; break }
             // The people may change during a long run: read them for each call.
             let saved = CoachPeople.read(paths: paths)
-            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled)
+            let speakers = PersonaExtractor.speakers(in: r, saved: saved, owner: owner, excluded: saved.notProfiled, withOwner: true)
             let notTrue = Self.notTrue(speakers, profile: profile)
             let known = Self.knownLabels(speakers, store: store, saved: saved)
             if let req = PersonaExtractor.request(for: r, speakers: speakers, owner: owner, notTrue: notTrue, known: known) {
@@ -135,7 +135,7 @@ public actor PersonaRunner {
                 report.calls += 1
                 report.handled += 1
                 // Counts and keys only, never words.
-                Log.info("Persona step for \(r.id): \(result.kept) of \(result.proposed) pieces kept, \(speakers.count) people")
+                Log.info("Persona step for \(r.id): \(result.kept) of \(result.proposed) pieces kept, \(result.ownerKept) of the owner's, \(speakers.count) speakers")
             } catch let e as SummaryError where e.isReply {
                 // The model answered, but not in the shape asked: this call is left out, so it cannot block the others.
                 // Its older evidence goes: a call read again after a change must not keep the moments of before.
@@ -162,7 +162,8 @@ public actor PersonaRunner {
         // loses none.
         let saved = CoachPeople.read(paths: paths)
         var writes = 0
-        let people = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).sorted()
+        // The owner's traits need no sentence: they only sit beside a person's.
+        let people = Set(store.people().map { saved.isEmpty ? $0 : saved.canonical($0) }).subtracting([saved.owner].compactMap { $0 }).sorted()
         for person in people where writes < writeLimit {
             if await isLive() { report.stopped = "a call is being recorded"; break }
             if writeGap, let last = ledger.written[person], now().timeIntervalSince(last) < Self.writeGapHours * 3600 { continue }
