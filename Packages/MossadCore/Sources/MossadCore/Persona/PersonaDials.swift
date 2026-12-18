@@ -1,8 +1,8 @@
 import Foundation
 
 /// One Style dial of the person page: a pair of opposite values, the person's dot and the owner's ring on one track.
-public struct PersonaDial: Equatable, Sendable, Identifiable {
-    public enum Side: String, Sendable { case left, right }
+public struct PersonaDial: Codable, Equatable, Sendable, Identifiable {
+    public enum Side: String, Codable, Sendable { case left, right }
 
     /// The dimension's raw value.
     public var id: String

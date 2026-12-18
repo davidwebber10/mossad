@@ -37,6 +37,8 @@ public struct PersonRelation: Sendable {
     public let seconds: TimeInterval
     public let oneOnOne: Balance?
     public let group: Balance?
+    /// How many of the calls were the two alone, by the rule of `oneOnOne`.
+    public let oneOnOneCalls: Int
     public let weekly: [Week]
     public let averageGapDays: Double?
     public let lastMet: Date?
@@ -46,6 +48,9 @@ public struct PersonRelation: Sendable {
     public let theyFirst: Int
     public let myQuestionsPerHour: Double?
     public let theirQuestionsPerHour: Double?
+    /// The same questions for each call together. Nil with no call.
+    public let myQuestionsPerCall: Double?
+    public let theirQuestionsPerCall: Double?
     /// The owner cutting in on this person, and this person on the owner, per hour together.
     public let iInterruptPerHour: Double?
     public let theyInterruptPerHour: Double?
@@ -77,7 +82,7 @@ public struct PersonRelation: Sendable {
         let hours = seconds / 3600
 
         var one = Balance(), many = Balance()
-        var hasOne = false, hasMany = false
+        var hasOne = false, hasMany = false, ones = 0
         var ownerFirst = 0, theyFirst = 0
         var myQ = 0, theirQ = 0, iCut = 0, theyCut = 0
         var mine: [Double] = [], theirs: [Double] = []
@@ -88,6 +93,7 @@ public struct PersonRelation: Sendable {
             let x = Exchange(record: r)
             if x.names.subtracting([owner]).count == 1 {
                 hasOne = true
+                ones += 1
                 mine1on1 += r.actionItems.filter { $0.owner == owner }.map { Item(callID: r.id, title: r.title, date: r.start, task: $0.task) }
                 one.mine += x.speech(owner); one.theirs += x.speech(name)
             } else {
@@ -107,6 +113,9 @@ public struct PersonRelation: Sendable {
         }
         oneOnOne = hasOne ? one : nil
         group = hasMany ? many : nil
+        oneOnOneCalls = ones
+        myQuestionsPerCall = shared.isEmpty ? nil : Double(myQ) / Double(shared.count)
+        theirQuestionsPerCall = shared.isEmpty ? nil : Double(theirQ) / Double(shared.count)
         self.ownerFirst = ownerFirst
         self.theyFirst = theyFirst
         myQuestionsPerHour = hours > 0 ? Double(myQ) / hours : nil
