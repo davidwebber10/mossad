@@ -4,7 +4,7 @@
 
 Mossad is work intelligence for your Mac. It records your calls without a bot, then keeps meeting notes, transcripts that know who spoke, decisions, action items, the promises you made, and a page for each person you meet. Before a meeting, it shows who is coming, what happened last time, and what you still owe. It is free and open source under the MIT License.
 
-- Latest version: 2.32.0
+- Latest version: 2.33.0
 - Requires: macOS 26 or later on Apple silicon
 - Price: free. Cloud AI providers that you connect bill you directly; models on your Mac cost nothing.
 - Website: https://getmossad.com/
@@ -100,11 +100,16 @@ Name a voice once. Mossad knows it on every call after that.
   - Your points for the next time you see them, on the overview
 - **Your org chart.** Import an org chart from a CSV file, and People shows each person's title, manager, and team.
   - Titles give the summaries and the coach context
-- **How to present to them.** After a few calls, a card says how a person likes to hear things, with each point tied to what they said.
-  - Shown only after three calls, or two with strong signs
-  - The model sees handles such as P1, never names
-  - Turn it off for any person
-- **A profile you can print.** Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how to present to them, and the open tasks.
+- **Know how each person thinks.** A person's page tells you how they think and how to work with them, in plain words, with the proof from your own meetings one click away.
+  - The coach's read: how they decide, what a short yes from them means, and words to try in your next meeting
+  - A short name for how they work, with what they do best and what gets in their way
+  - How they like to hear things beside how you say them, and what to change
+  - The phrases they say often, and the small talk to pick up next time
+  - How often you meet, and when it went quiet
+  - Built from your own calls, not from a personality test
+  - Say that a point is not right, and it does not come back
+  - Turn small talk off in Settings, or the reads off for any person
+- **A profile you can print.** Export a person's page as one designed PDF, to read before you walk in: your meetings together, what you saved to raise, how they think, and the open tasks.
   - From the More menu at the top right of the page
   - The PDF does not name the app
   - Their meetings as a CSV for a sheet
@@ -320,6 +325,10 @@ Choose who transcribes and who writes the notes. Or keep it all on your Mac.
 - **Choose your model.** Summaries, chat, and the coach run on Anthropic, OpenAI, OpenRouter, a local server, or Apple's on-device model.
   - Local server: Ollama, LM Studio, or any OpenAI-compatible server
   - Apple on-device needs Apple Intelligence
+- **A model for each kind of work.** Put your smartest model where insight matters and a fast one where it does not, so you get the best reads of people without paying top price for every summary.
+  - Notes, Coach, People, Chat, and small jobs each have their own choice
+  - Each choice says what the work is, how often it runs, and which level fits it
+  - Leave a choice alone and it follows a sensible default
 - **All on your Mac.** Pick local transcription and a local or on-device model, and your audio and text never leave your Mac.
   - Voice recognition always runs on your Mac
 - **Your keys, your bills.** Keys live in your Mac's Keychain, and each provider bills you directly, with the cost per hour shown before you choose.
