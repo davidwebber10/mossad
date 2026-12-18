@@ -237,17 +237,18 @@ because it takes every word of every meeting title as a topic.
 
 #### What an insight is
 
-An insight is one sentence, 34 words at most, that passes all of these:
+An insight is one or two short sentences, 45 words at most together, that pass all of these:
 
 1. It is about the mind, not the subject. It names no project, product, tool, team, or company matter, and it
    would still be true if the person changed jobs.
 2. It is not true of most people. The writer gets the numbers: how often this person shows each counted habit, and
    how often the owner's other people do.
-3. It is a pattern: it stands on moments from 3 calls or more, on 3 days or more, and from 2 meeting series or
-   more when the person is met in 2 or more.
+3. It is a pattern: it stands on lines from 3 calls or more, on 3 days or more, and from 2 meeting series or
+   more when the person is met in 2 or more. This is the writer's rule. Code holds only a floor: a point with
+   lines from fewer than 2 calls is not shown.
 4. It reads the behavior: what the person does, and what it means when they do it. "A short 'yep' from Sam means
-   that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words." The form is a
-   signal, what it means, and then (in the advice sections) what to do.
+   that he is listening, not that he agrees. He agrees when he says the plan back in his own words." The form is
+   a signal, what it means, and then (in the advice sections) what to do.
 5. Its proof is one click away: the count ("in 9 of 30 calls") and 2 or 3 of its moments, each with the day, the
    person's words, and a link that plays it.
 
@@ -255,21 +256,31 @@ It is a hypothesis with its proof, never a verdict on character, and never about
 gender, religion, or a diagnosis. Advice never is pressure, a trick of timing, or a way around the person's
 judgment.
 
+How a point is written (the owner, 2026-12-18): plain English, the way a person would tell a colleague this out
+loud. One idea in a sentence, common words only, no coined noun, no word in a special sense, no stacked clauses
+with semicolons, and no abstract noun where a verb does the work. Not "Sam frames the choice and leaves the own
+lean soft", but "Sam lays out the options but does not say which one he prefers. Ask him directly which he would
+pick." The person is named once, at the start of a point, and after that the point says "he" or "she" when the
+first name or the way people speak of the person in the calls makes it clear, and "they" when it is not clear.
+There is no field, no setting, and no type for this anywhere in the app.
+
 #### The sections
 
 In this order; a section with no insight that passes does not show:
 
-- "How <first name> thinks" (new, first), 2 to 4 insights: how they get to a decision, what they weigh first, what
+- "How <first name> thinks" (new, first), up to 5 insights: how they get to a decision, what they weigh first, what
   changes their mind, what they do with something new or not yet clear.
 - "How they engage": how they show that they agree, doubt, or disagree; what a silence or a short answer means;
   what their questions are for.
 - "How to engage them": what follows for the owner. Each point rests on a named insight of the two sections
-  before (never a free tip) and can carry "Try:", one sentence of 22 words at most to say or do.
+  before (never a free tip) and can carry "Try:", one sentence of 28 words at most to say or do.
 - "What they expect": a standard they hold people to that most people do not, seen in 3 calls or more.
 - "Watch out for": where the owner can misread them, or where what they say and what they then do differ.
 
-Up to 3 points for a section (4 for the first). The headline is one sentence about how the person thinks, under
-the same rules.
+The writer decides how many points a section has, up to 5 for the first, 4 for the next two, and 3 for the last
+two; one true insight is a full section. The limits are in the prompt and not in code. The headline is one point
+about how the person thinks, under the same rules. A read shows when it has a headline or at least one section
+with a point.
 
 #### Who gets a read
 
@@ -280,35 +291,70 @@ page says that the coach is reading the calls.
 
 #### How it is written
 
-Two requests for a person, with the coach's model at high effort. The provider sees handles (P1, Owner, Other; a
-series is S1, S2), no name, no meeting title, and no summary.
+Changed on 2026-12-18, after a trial on the owner's calls with three models. The first design had a second request,
+a judge that read each point with its moments only and dropped a point for any yes to four questions, and many
+rules in code. The writer's drafts were good, and the judge took the whole read from 12 of 13 people. The owner:
+"why can't we put more control into the model's hands, give it all the context about the person, and have it
+provide outputs based on their interactions? why do we have to have a grader that throws out output from the
+model? why not just make sure the model knows what to output and what not to and trust that?" So:
 
-1. The writer reads:
-   - every moment the persona step kept for the person, from all read calls (the person's words by the pointer,
-     with the line before and the line after, the day, the setting, the series handle, and the habit it was
-     counted for), 150 at most, spread over the calls;
-   - the exchanges where reasoning shows: from the 10 calls of the last 12 months in which the person spoke most,
-     the longest exchanges between the person and anybody (a turn of 25 words or more, with 2 lines before and
-     after), 30,000 characters at most;
-   - the counted habits with the numbers of rule 2, and the talk numbers (talk share, questions, cut-ins, long
-     turns) beside those of the owner's other people;
-   - what the owner confirmed and what the owner said is not true;
-   - the earlier read, as hypotheses to keep only where this evidence still shows them.
-   It answers with the headline and the sections; each point with its text, its "Try:" when it has one, the ids of
-   3 moments or more, and for an advice point the insight it rests on.
-2. The judge, a second request, reads each point with its moments only and answers for each: is it a platitude,
-   an echo of one event or one subject, about the subject and not the person, or more than the moments show. A
-   point with any yes is dropped.
+One request for a person, at high effort, with exactly the model that the caller gives (the owner's choice for
+this work in Settings > AI; the read has no default and no step down of its own). The provider sees handles (P1,
+Owner, Other 2; a call is C4, a series is S2), no meeting title, no summary, and no name but the person's first
+name on one line, which is there so that a point can say "he" or "she".
 
-Then code checks each point that is left: each moment is a line of that person; rule 3 by counting; no tag and no
-proper noun of a meeting title in the text; no word of the fixed list (protected traits, health, clinical words,
-verdicts on character); the length; and not 70% the same content words as a point of 2 or more other people. A
-point that fails is dropped, and the log says the kind and the count, never the words. With fewer than 2 sections
-left, nothing is saved and the person is asked again after their next 3 calls.
+The writer reads the person, not a selection:
+
+- The conversations themselves: each read call with the person, the newest first, its lines in the order of time,
+  with the call's handle, its day, its series handle, and its setting. A 1:1 is the whole call. Of a group call,
+  each line of the person with the 6 lines before it and the 3 after it (a part left out is "..."), and how many
+  people are in it. Each line of the person is whole and has an id ("C7L12": call 7, the person's line 12). A line
+  of another person longer than 1,500 characters keeps its first 500 and its last 1,000. The other people of a
+  group call have a handle each ("Other 1", "Other 2", by who speaks first; the number is the call's own).
+- A budget of 600,000 characters of conversations for a model with a large context
+  (`PersonReadEvidence.packCharacters`): the newest calls go in whole until the next one does not fit, and the pack
+  says how many calls are in it and how many older ones are not. A model with a small context gets the newest
+  calls that it can hold; with fewer than 3 calls on 3 days there is no request. A provider that refuses a pack as
+  too large gets half of it, two times at most.
+- After the conversations, a short index: the talk numbers (talk share, questions, cut-ins, long turns) and the
+  counted habits, each with the person's number beside the number of the owner's other people, and the ids of up
+  to 12 lines that were counted for a habit.
+- What the owner confirmed and what the owner said is not true or not right.
+- The earlier read, as hypotheses to keep only where the conversations still show them.
+
+It answers with the headline and the sections; each point with its text, its "Try:" when it has one, the ids of
+the lines that show it (one line from each call, up to 10), and for an advice point the insight it rests on.
+
+The prompt carries the whole standard, and says plainly that nothing checks the writer's judgment after it: what
+it writes is what the owner reads. Its list "test each sentence" has what the judge asked: the platitude, the
+echo, the subject, more than the lines show, pressure in advice, and the ten seconds ("read the sentence as
+someone who was not in these calls and has ten seconds; if a word needs explaining, use the explanation instead
+of the word"). "Fewer and truer" stays: an empty section is better than a filled one.
+
+What code still does is verification, never a grade, and none of it is an opinion:
+
+- A cited id that is no line of the person in the pack comes off its point.
+- A point left with lines from fewer than 2 different calls is not shown: the hard floor against an echo.
+- A point with a word of the privacy list (health, a clinical word, family, religion, origin, gender, age,
+  politics, a type) is not shown.
+- "P1" becomes the first name and "the Owner" becomes "you". A point with the name of another saved person is
+  not shown.
+- An advice point whose insight is not in the answer, or is not shown, is not shown.
+- A point that has 70% of the content words of a sentence the owner marked "Not right" is not shown: the owner's
+  own word, not a grade.
+
+No rule in code reads the length of a point or of a "Try:", a capitalised word, a tag, the series of the lines,
+the number of points in a section, or the likeness of a point to another person's. The count "Seen in N of M
+calls" is counted from the ids that are real. The log says the kinds and the counts, never the words. With no
+point to show, nothing is saved and the person is asked again after their next 3 calls.
 
 It is written again after 3 more read calls with the person, or after 14 days with 1 more call; 3 people for a
-run, never while a call records. The cost is logged with the coach's cost, and Settings > Coach shows the estimate
-of the first round before it starts, with the owner's yes, as the first persona fill did.
+run, never while a call records. The first round, after the owner's yes, goes through every person over the bar in
+one run, one person after the other, and stops only for a call, for the cap of the yes, or when the coach is off;
+the page and Settings can say "4 of 13 people done". The rewrites of any 30 days have a cap: the larger of $2
+and the cap of the first round's yes. The cost is logged with the coach's cost, and Settings > Coach shows the
+estimate of the first round before it starts, with the owner's yes, as the first persona fill did. The estimate is
+an upper bound from each person's real pack: its characters at 2.6 for a token, and 16,000 tokens for the answer.
 
 #### The owner's hand
 
@@ -324,9 +370,11 @@ dials, the archetype, and the Knowledge tab. The prep page, the chat, `read_pers
 read. The archetype's request also gets the read's headline and the points of "How <first name> thinks" when the
 person has them.
 
-A debug build has `Mossad --read-trial <person>`: it writes the read of one person from the profile's calls,
-prints it with the dropped points and their reasons, and saves nothing. It is how the read is judged on real
-calls before a release, and it runs only on the owner's word.
+A debug build has `Mossad --read-trial <person>` (also `--people "<a>,<b>"`, `--all [--limit N]`, and
+`--model <id or alias>`; with no model named, Fable on Anthropic and the chosen model elsewhere): it writes the
+read of a person from the profile's calls, prints it with the points that are not shown and why, the size of the
+pack and how many calls fit, and saves nothing. It is how the read is judged on real calls before a release, and
+it runs only on the owner's word.
 
 The persona step's word check keeps a "topic" rule, but a topic is a tag only, not every word of a title; its
 limits rise to 26 words for a sentence and 22 for "so do this". A sentence that the old check refused is due
@@ -358,7 +406,7 @@ again at once.
 | Signature phrases | After one count of the records, in the background. |
 | Archetype, Superpower, Kryptonite | After one request for each person who has enough shown traits: no call is read again. These run in the usual persona run, 5 people for a run as the sentences do, so a large People list fills over some runs. |
 | The owner's rings and the sentences of "You and them" | After the older calls are read again (prompt version 2). |
-| The read (part 8) | After the owner's yes to its estimate: two requests for each person over the bar, 3 people for a run. |
+| The read (part 8) | After the owner's yes to its estimate: one request for each person over the bar, everybody in one run; later rewrites 3 people for a run. |
 | Small talk | New calls from the update on. Older calls: only the last 90 days, by itself, under a hard cap of $1. |
 
 The read of older calls uses the mechanism of the first fill (`PersonaBacklog`, `PersonaFill`): the estimate in
