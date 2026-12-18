@@ -85,8 +85,16 @@ public actor PersonaRunner {
             input += (req.system.count + req.user.count) / 4
             output += extractOutputTokens
         }
-        // One request of sentences for each person who reaches 2 calls.
-        let writes = people.values.filter { $0 >= 2 }.count
+        // One request of sentences for each person who reaches 2 calls, and for each person with a sentence that an
+        // older word check refused: those are asked for again with no new call. One person is one request.
+        var writers = Set(people.filter { $0.value >= 2 }.keys)
+        let store = PersonaStore(paths: paths)
+        let answers = ((try? CoachProfile.load(from: paths.coach)) ?? CoachProfile()).answers
+        for id in PersonaReads.readable(store, saved: saved) where !writers.contains(id) {
+            guard saved.name(of: id) != nil, let persona = store.persona(of: id, saved: saved) else { continue }
+            if PersonaTraits.build(persona, answers: answers).contains(where: PersonaWriter.dueAgain) { writers.insert(id) }
+        }
+        let writes = writers.count
         requests += writes
         input += writes * writeInputTokens
         output += writes * writeOutputTokens
@@ -265,8 +273,8 @@ public actor PersonaRunner {
                     return true
                 }
                 guard kept else { continue }
-                if !made.isEmpty { report.archetypes += 1 }
-                Log.info("Persona archetype for one person: \(made.isEmpty ? "refused by the word check" : "written"), \(made.traits.count) traits")
+                if made.refused == nil { report.archetypes += 1 }
+                Log.info("Persona archetype for one person: \(made.refused == nil ? "written" : "refused by the word check"), \(made.traits.count) traits")
             } catch let e as SummaryError where e.isReply {
                 report.requests += 1
                 written.insert(person)
