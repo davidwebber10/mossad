@@ -42,11 +42,11 @@ final class ReadPersonPageTests: XCTestCase {
                                     + "\u{201C}end of the day\u{201D} 40 times, \u{201C}what's the ask\u{201D} 16 times"), text)
 
         // The read of now: its sections, what to try, and how many moments stand behind a point. No quote.
-        XCTAssertTrue(text.contains("The coach's read (from 30 calls): Sam trusts a claim only after seeing what it was measured against"), text)
-        XCTAssertTrue(text.contains("How Sam thinks:\n- Sam tests a new idea by asking what it compares with. Until there is a baseline, Sam treats the idea as a guess "
-                                    + "and holds back a view. (in 9 of 30 calls, 3 moments)"), text)
-        XCTAssertTrue(text.contains("and almost never because the same point comes again with more force. (in 4 of 30 calls, 2 moments)"), "the moment whose line is gone is not counted")
-        XCTAssertTrue(text.contains("Sam asks for the path when Sam wants it. Try: We are 4 points over plan, against 2 last quarter. Do you want the detail? "
+        XCTAssertTrue(text.contains("The coach's read (from 30 calls): Sam trusts a claim only after she sees what it was measured against"), text)
+        XCTAssertTrue(text.contains("How Sam thinks:\n- Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess. "
+                                    + "(in 9 of 30 calls, 3 moments)"), text)
+        XCTAssertTrue(text.contains("She does not change it when the same point comes back louder. (in 4 of 30 calls, 2 moments)"), "the moment whose line is gone is not counted")
+        XCTAssertTrue(text.contains("She asks for the path when she wants it. Try: We are 4 points over plan, against 2 last quarter. Do you want the detail? "
                                     + "(in 3 of 30 calls, 1 moment)"), text)
         for quote in ["What does that compare with?", "Against which quarter?", "Good, that is all I needed."] { XCTAssertFalse(text.contains(quote), quote) }
         // What was there before stays.

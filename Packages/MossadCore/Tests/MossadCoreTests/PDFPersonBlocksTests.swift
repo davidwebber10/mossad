@@ -58,7 +58,7 @@ final class PDFPersonBlocksTests: XCTestCase {
 
     static let fullHero = ExportHero(
         name: "Sam Carter", subtitle: "VP Finance · Northwind", detail: "sam@example.com", label: "How Sam works", archetype: "The Auditor",
-        line: "Sam checks the numbers before the story. Sam looks at what can go wrong first, and seldom decides in the room.",
+        line: "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
         superpower: "Finds the weak number in a plan before it costs money.",
         kryptonite: "A number that you cannot source. Sam stops listening there.",
         figures: [ExportTile("37", "meetings"), ExportTile("Dec 10", "last met"), ExportTile("Each week", "how often"),
@@ -281,10 +281,10 @@ final class PDFPersonBlocksTests: XCTestCase {
     // MARK: The read
 
     private let read = ExportRead(
-        headline: "Sam decides from the downside up, and only after the numbers hold.",
+        headline: "Sam decides from the downside up, and only after she trusts the numbers.",
         sections: [
             ExportRead.Section("How Sam thinks", points: [
-                ExportRead.Point("A short “yep” from Sam means that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words.",
+                ExportRead.Point("A short “yep” from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words.",
                                  proofs: ["Dec 3 · “what does that compare with?”", "Nov 19 · “yep, go on”"]),
                 ExportRead.Point("Sam weighs what can go wrong before what can go right.", proofs: ["Oct 8 · “and if that slips?”"]),
             ]),
@@ -322,7 +322,8 @@ final class PDFPersonBlocksTests: XCTestCase {
         XCTAssertEqual(word.color, PDFStyle.accent)
         XCTAssertEqual(word.x, point.x)
         XCTAssertGreaterThan(word.baseline, point.baseline)
-        let say = try XCTUnwrap(shown.first { $0.text.hasPrefix("Here is the number") })
+        // The words to say stand in quote marks, as on the page: the read holds the words alone.
+        let say = try first(shown, "“Here is the number, and here is where it comes from.”")
         XCTAssertEqual(say.baseline, word.baseline, accuracy: 0.01, "the sentence follows the word on its line")
         XCTAssertGreaterThan(say.x, word.x + 15)
         XCTAssertEqual(say.role, .body)
@@ -335,6 +336,15 @@ final class PDFPersonBlocksTests: XCTestCase {
                       "a thin rule beside the proof")
         // The two proofs of the first point, one under the other.
         XCTAssertLessThan(try first(shown, "Dec 3 · “what does that compare with?”").baseline, try first(shown, "Nov 19 · “yep, go on”").baseline)
+    }
+
+    func testWordsToSayThatHaveTheirOwnQuoteMarksGetNoSecondPair() throws {
+        let own = ExportRead(sections: [ExportRead.Section("How to engage Sam", points: [
+            ExportRead.Point("Lead with the number.", say: "“Here is the number.”"), ExportRead.Point("Ask early.", say: "\"What is the risk?\""),
+        ])])
+        let shown = texts(PDFComposer.layout(document([.read(own)]), page: .letter).pages[0])
+        XCTAssertNoThrow(try first(shown, "“Here is the number.”"))
+        XCTAssertNoThrow(try first(shown, "\"What is the risk?\""))
     }
 
     func testAPointNeverSplitsAndATitleStaysWithItsFirstPoint() throws {

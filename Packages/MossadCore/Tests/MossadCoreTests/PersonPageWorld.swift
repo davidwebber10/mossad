@@ -237,7 +237,7 @@ struct PersonPageWorld {
         }
         var sam = persona("id-sam", habits: Self.samHabits, key: "them:A")
         sam.archetype = PersonaArchetype(
-            name: "The Auditor", line: "Sam checks the numbers before the story. Sam looks at what can go wrong first, and seldom decides in the room.",
+            name: "The Auditor", line: "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
             superpower: "Finds the weak number in a plan before it costs money.", kryptonite: "A number that you cannot source. Sam stops listening there.",
             symbol: "scalemass", traits: ["id-sam|evidence|numbers|any", "id-sam|risk|downside_first|any", "id-sam|decision|asks_for_time|any"],
             superpowerTrait: "id-sam|evidence|numbers|any", kryptoniteTrait: "id-sam|risk|downside_first|any", written: Self.now,
@@ -273,25 +273,25 @@ struct PersonPageWorld {
             return p
         }
         let gone = PersonaPointer(callID: "c10", at: 30, line: "000000000000")
-        let baseline = point("Sam tests a new idea by asking what it compares with. Until there is a baseline, Sam treats the idea as a guess and holds back a view.",
+        let baseline = point("Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess.",
                              [("c1", "compare with"), ("c4", "which quarter"), ("c9", "was it before")], calls: 9)
-        let risk = point("Sam looks for what can go wrong before what can go right. A plan with no named risk reads to Sam as a plan that nobody has checked.",
+        let risk = point("Sam looks for what can go wrong before what can go right. To her, a plan with no named risk is a plan that nobody checked.",
                          [("c0", "slips a month"), ("c3", "breaks first")], calls: 6)
-        let number = point("Sam changes position when shown a number that was not there before, and almost never because the same point comes again with more force.",
+        let number = point("Sam changes her mind for a number that she did not have before. She does not change it when the same point comes back louder.",
                            [("c5", "did not have"), ("c12", "said that already")], calls: 4, extra: [gone])
-        let yep = point("A short \u{201C}yep\u{201D} from Sam means that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words.",
+        let yep = point("A short \u{201C}yep\u{201D} from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words.",
                         [("c0", "Go on"), ("c2", "cut the scope")], calls: 7)
-        let quiet = point("When Sam goes quiet after a number, Sam is checking it. The next question shows what did not add up.",
+        let quiet = point("When Sam goes quiet after a number, she is checking it. Her next question shows what did not add up.",
                           [("c4", "is that net"), ("c7", "before the refund")], calls: 5)
-        let answer = point("Give the answer and its baseline in one sentence, then stop. Sam asks for the path when Sam wants it.", [("c1", "all I needed")], calls: 3,
+        let answer = point("Give Sam the answer and its baseline in one sentence, then stop. She asks for the path when she wants it.", [("c1", "all I needed")], calls: 3,
                            say: "We are 4 points over plan, against 2 last quarter. Do you want the detail?", restsOn: baseline.id)
-        let name = point("Name the main risk before Sam does. It shows that the plan was checked, and Sam moves to the decision sooner.", [("c3", "saying that first")],
+        let name = point("Name the main risk before Sam does. It shows her that the plan was checked, and she decides sooner.", [("c3", "saying that first")],
                          calls: 3, say: "The one thing that can break this is the vendor date.", restsOn: risk.id)
-        let source = point("Every number comes with its source and its date. Sam holds a quick update to this standard as much as a board paper.",
+        let source = point("Sam wants the source and the date with every number. She holds a quick update to this standard as much as a board paper.",
                            [("c0", "As of when"), ("c9", "Who pulled this"), ("c12", "closed month")], calls: 8)
-        let time = point("\u{201C}Let me think about it\u{201D} is not a soft no. Sam comes back with a decision, most often in two days, and expects the open points to be closed by then.",
+        let time = point("\u{201C}Let me think about it\u{201D} from Sam is not a soft no. She comes back with a decision, most often in two days.",
                          [("c2", "thought about it"), ("c7", "come back to you")], calls: 4)
-        var brief = PersonBrief(headline: "Sam trusts a claim only after seeing what it was measured against, and decides once the downside has a number.",
+        var brief = PersonBrief(headline: "Sam trusts a claim only after she sees what it was measured against. She decides once the downside has a number.",
                                 sections: [PersonBrief.Section(title: "How Sam thinks", points: [baseline, risk, number]),
                                            PersonBrief.Section(title: "How Sam engages", points: [yep, quiet]),
                                            PersonBrief.Section(title: "How to engage Sam", points: [answer, name]),

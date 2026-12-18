@@ -361,7 +361,7 @@ final class ExportPersonTests: XCTestCase {
     /// Everything the person page can add, for a made-up person.
     static let fullExtras = PersonExportExtras(
         archetype: "The Auditor",
-        line: "Sam checks the numbers before the story. Sam looks at what can go wrong first, and seldom decides in the room.",
+        line: "Sam checks the numbers before the story. She looks at what can go wrong first, and she seldom decides in the room.",
         superpower: "Finds the weak number in a plan before it costs money.",
         kryptonite: "A number that you cannot source. Sam stops listening there.",
         weeks: ExportWeeks(counts: [1, 1, 2, 1, 0, 1, 1, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 3, 1, 1, 2, 1, 1, 2, 1, 2],
@@ -371,36 +371,36 @@ final class ExportPersonTests: XCTestCase {
                            facts: [ExportFact("your usual rhythm", "Each week"), ExportFact("longest gap, in September", "3 weeks"),
                                    ExportFact("first met", "Mar 2025")]),
         read: ExportRead(
-            headline: "Sam trusts a claim only after seeing what it was measured against, and decides once the downside has a number.",
+            headline: "Sam trusts a claim only after she sees what it was measured against. She decides once the downside has a number.",
             sections: [
                 ExportRead.Section("How Sam thinks", points: [
-                    ExportRead.Point("Sam tests a new idea by asking what it compares with. Until there is a baseline, Sam treats the idea as a guess and holds back a view.",
+                    ExportRead.Point("Sam tests a new idea by asking what it compares with. Until she has a baseline, she treats the idea as a guess.",
                                      proofs: ["Dec 3 · “what does that compare with?”", "Nov 12 · “against which quarter?”", "Oct 8 · “so what was it before?”"]),
-                    ExportRead.Point("Sam looks for what can go wrong before what can go right. A plan with no named risk reads to Sam as a plan that nobody has checked.",
+                    ExportRead.Point("Sam looks for what can go wrong before what can go right. To her, a plan with no named risk is a plan that nobody checked.",
                                      proofs: ["Dec 10 · “and if that slips a month?”", "Nov 19 · “what breaks first?”"]),
-                    ExportRead.Point("Sam changes position when shown a number that was not there before, and almost never because the same point comes again with more force.",
+                    ExportRead.Point("Sam changes her mind for a number that she did not have before. She does not change it when the same point comes back louder.",
                                      proofs: ["Nov 5 · “okay, that I did not have. Then yes.”", "Sep 24 · “you said that already”"]),
                 ]),
                 ExportRead.Section("How Sam engages", points: [
-                    ExportRead.Point("A short “yep” from Sam means that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words.",
+                    ExportRead.Point("A short “yep” from Sam means that she is listening, not that she agrees. She agrees when she says the plan back in her own words.",
                                      proofs: ["Dec 10 · “yep. yep. go on.”", "Nov 26 · “so we hold the date and cut the scope, right?”"]),
-                    ExportRead.Point("When Sam goes quiet after a number, Sam is checking it. The next question shows what did not add up.",
+                    ExportRead.Point("When Sam goes quiet after a number, she is checking it. Her next question shows what did not add up.",
                                      proofs: ["Nov 12 · “hang on, is that net?”", "Oct 22 · “that is before the refund, I think”"]),
                 ]),
                 ExportRead.Section("How to engage Sam", points: [
-                    ExportRead.Point("Give the answer and its baseline in one sentence, then stop. Sam asks for the path when Sam wants it.",
+                    ExportRead.Point("Give Sam the answer and its baseline in one sentence, then stop. She asks for the path when she wants it.",
                                      say: "We are 4 points over plan, against 2 last quarter. Do you want the detail?",
                                      proofs: ["Dec 3 · “good, that is all I needed”"]),
-                    ExportRead.Point("Name the main risk before Sam does. It shows that the plan was checked, and Sam moves to the decision sooner.",
+                    ExportRead.Point("Name the main risk before Sam does. It shows her that the plan was checked, and she decides sooner.",
                                      say: "The one thing that can break this is the vendor date.",
                                      proofs: ["Nov 19 · “thanks for saying that first”"]),
                 ]),
                 ExportRead.Section("What Sam expects", points: [
-                    ExportRead.Point("Every number comes with its source and its date. Sam holds a quick update to this standard as much as a board paper.",
+                    ExportRead.Point("Sam wants the source and the date with every number. She holds a quick update to this standard as much as a board paper.",
                                      proofs: ["Dec 10 · “as of when?”", "Oct 8 · “who pulled this?”", "Sep 24 · “is that the closed month?”"]),
                 ]),
                 ExportRead.Section("Watch out for", points: [
-                    ExportRead.Point("“Let me think about it” is not a soft no. Sam comes back with a decision, most often in two days, and expects the open points to be closed by then.",
+                    ExportRead.Point("“Let me think about it” from Sam is not a soft no. She comes back with a decision, most often in two days.",
                                      proofs: ["Nov 26 · “I thought about it. Let us do it.”", "Oct 22 · “I will come back to you on Thursday”"]),
                 ]),
             ]),
@@ -416,7 +416,7 @@ final class ExportPersonTests: XCTestCase {
                            tip: "Send the numbers the day before, so the time is already used."),
                 ExportPair(differs: false, text: "You both say no plainly.", tip: "A direct objection is safe here.")],
         talk: ExportSplit(left: 0.32, right: 0.59, leftLabel: "You 32%", rightLabel: "Sam 59%", caption: "Of the talk in your 1:1s"),
-        tiles: [ExportTile("4 · 11", "cut-ins an hour", note: "you · Sam"), ExportTile("6 · 14", "questions a call", note: "you · Sam")],
+        cutIns: ExportTile("4 · 11", "cut-ins an hour", note: "you · Sam"), questions: ExportTile("6 · 14", "questions a call", note: "you · Sam"),
         smallTalk: [ExportItem("Goes to Italy in January, two weeks in Puglia", trailing: "Dec 3"),
                     ExportItem("Daughter plays in the cup final on Saturday", trailing: "Dec 10"),
                     ExportItem("Moved to a new house in October", trailing: "Nov 5")],
@@ -447,6 +447,47 @@ final class ExportPersonTests: XCTestCase {
                        [.phrases(e.phrases), .text("The words Sam says much more often than the other people in your meetings.", .note)])
         XCTAssertFalse(sections(d).contains("How to present to Sam"), "the read takes the card's place")
         XCTAssertFalse(d.allText.contains("Open with the answer."))
+    }
+
+    func testTheTalkTableKeepsOnlyTheRowsThatYouAndSamDoesNotShow() throws {
+        try saveRichData()
+        func talk(_ d: ExportDocument) -> [String] {
+            group("How you two talk", in: d).flatMap { block -> [String] in
+                if case .table(let t) = block { return t.rows.compactMap { $0.first?.shown() } }
+                return []
+            }
+        }
+        let all = talk(try document(tools().exportPersonProfile("id-sam", extras: PersonExportExtras())))
+        XCTAssertEqual(all, ["Speaks first", "Questions an hour", "Cuts in an hour", "Usual reply"])
+        // One thing has one number in the file: what "You and Sam" shows is not in the older table again.
+        let both = try document(tools().exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertEqual(talk(both), ["Speaks first", "Usual reply"])
+        XCTAssertTrue(group("How you two talk", in: both).contains(.text("36 calls together, 18 h, about every 3 days", .body)), "the summary line stays")
+        var one = Self.fullExtras
+        one.questions = nil
+        XCTAssertEqual(talk(try document(tools().exportPersonProfile("id-sam", extras: one))), ["Speaks first", "Questions an hour", "Usual reply"])
+        one.questions = Self.fullExtras.questions
+        one.cutIns = nil
+        XCTAssertEqual(talk(try document(tools().exportPersonProfile("id-sam", extras: one))), ["Speaks first", "Cuts in an hour", "Usual reply"])
+        // Two people of one name: "You and Sam" does not show, so the table is whole.
+        let two = people + [person("id-sam2", "Sam Carter", email: "sam2@example.com")]
+        XCTAssertEqual(talk(try document(tools(people: two).exportPersonProfile("Sam Carter", extras: Self.fullExtras))), all)
+    }
+
+    func testTheReadOfNowTakesThePlaceOfTheHabitList() throws {
+        try saveRichData()
+        // "How Sam thinks" in the read says the same with its moments: the older list under it is a weaker second version.
+        let with = try document(tools().exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertEqual(group("What you confirmed", in: with), [.list([ExportItem("Sam leads the platform budget")], .bullet)])
+        XCTAssertFalse(with.allText.contains("How they think"))
+        XCTAssertFalse(with.allText.contains("Sam asks for the answer first."))
+        var e = Self.fullExtras
+        e.read = nil
+        let without = try document(tools().exportPersonProfile("id-sam", extras: e))
+        XCTAssertTrue(group("What you confirmed", in: without).contains(.subsection("How they think")), "with no read the list shows as before")
+        // With the reads off no read shows, and the list was never there.
+        let off = try document(tools(personas: false).exportPersonProfile("id-sam", extras: Self.fullExtras))
+        XCTAssertFalse(off.allText.contains("How they think"))
     }
 
     func testThePulseTakesThePlaceOfTheCallsAWeekChart() throws {
@@ -508,7 +549,8 @@ final class ExportPersonTests: XCTestCase {
         e.talk = Self.fullExtras.talk
         XCTAssertEqual(group("You and Sam", in: try document(tools().exportPersonProfile("id-sam", extras: e))), [.split(try XCTUnwrap(e.talk))])
         e.talk = ExportSplit(left: 0, right: 0, leftLabel: "You", rightLabel: "Sam")
-        e.tiles = Self.fullExtras.tiles
+        e.cutIns = Self.fullExtras.cutIns
+        e.questions = Self.fullExtras.questions
         XCTAssertEqual(group("You and Sam", in: try document(tools().exportPersonProfile("id-sam", extras: e))), [.tiles(e.tiles)])
         // A line and two sentences with no archetype mean nothing alone.
         let h = try hero(try document(tools().exportPersonProfile("id-sam", extras: PersonExportExtras(line: "A line", superpower: "A", kryptonite: "B"))))

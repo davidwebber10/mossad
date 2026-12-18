@@ -233,13 +233,20 @@ extension PDFBlockLayout {
         last = .other
     }
 
+    /// The words to say stand in quote marks, as the page shows them: the read holds the words alone. Words that come
+    /// with their own marks keep them.
+    static func quoted(_ words: String) -> String {
+        guard let first = words.first, !"\"'\u{201C}\u{2018}".contains(first) else { return words }
+        return "\u{201C}\(words)\u{201D}"
+    }
+
     /// One point in one piece: its text, what to try, and its proof lines beside a thin rule.
     private func readPoint(_ point: ExportRead.Point, x: CGFloat, width: CGFloat) -> [PDFSlice] {
         var rows = lines(point.text, .body, x: x, width: width)
         if let say = point.say {
             let word = ExportRead.tryWord
             let indent = fonts.width(word, .bodyStrong) + PDFStyle.readTryGap
-            var more = lines(say, .body, x: x + indent, width: width - indent)
+            var more = lines(Self.quoted(say), .body, x: x + indent, width: width - indent)
             more[0].marks.insert(mark(word, .bodyStrong, x: x, baseline: fonts.baseline(.bodyStrong), color: PDFStyle.accent), at: 0)
             more[0].gap = PDFStyle.readTextToTry
             rows += more

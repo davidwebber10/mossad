@@ -19,6 +19,11 @@ struct PDFBlockLayout {
     private var pendingBreak = false
     /// A line that says what the next block is waits above it.
     private var captioned = false
+    /// The label that waits above the next block, and the text of the paragraph before it.
+    private enum Label { case section(String), subsection(String), caption(String) }
+    private var label: Label?
+    private var paragraphText = ""
+    private var groups = 0
     /// The document's eyebrow, drawn by a hero that takes the header's place.
     var heroEyebrow: String?
 
@@ -48,13 +53,17 @@ struct PDFBlockLayout {
     var opens: Bool { !captioned && last != .sectionLabel && last != .subsection && last != .cardStart }
 
     /// The block just added says what the next one is, as "Your talk share" over its bars: no page ends between the two.
-    mutating func holdNext() { captioned = !slices.isEmpty }
+    mutating func holdNext() {
+        captioned = !slices.isEmpty
+        if captioned { label = .caption(paragraphText) }
+    }
 
     mutating func append(_ new: [PDFSlice], gap: CGFloat) {
         guard !new.isEmpty else { return }
         var new = new
         new[0].gap = gap
         captioned = false
+        label = nil
         if pendingBreak {
             new[0].forcesBreak = true
             pendingBreak = false
@@ -76,9 +85,9 @@ struct PDFBlockLayout {
         for i in lines.indices { lines[i].breakable = i == 0 ? opening : (i >= 2 && count - i >= 2) }
     }
 
-    /// Rows of a group: a page may end before row `index` only when two rows or more stay on each side.
-    func keepsRows(_ index: Int, of count: Int) -> Bool {
-        index >= 2 && count - index >= 2
+    /// Rows of a group: a page may end before row `index` only when `keep` rows or more stay on each side.
+    func keepsRows(_ index: Int, of count: Int, _ keep: Int = 2) -> Bool {
+        index >= keep && count - index >= keep
     }
 
     // MARK: Text
@@ -198,16 +207,41 @@ struct PDFBlockLayout {
         }
     }
 
-    private mutating func section(_ text: String) {
+    private func sectionSlice(_ text: String) -> PDFSlice {
         let label = fonts.truncate(text, .sectionLabel, width: width)
         let labelTop = PDFStyle.rule + PDFStyle.ruleToLabel
         var slice = PDFSlice(height: labelTop + fonts.lineHeight(.sectionLabel), kind: .sectionLabel)
         slice.marks = [.rect(CGRect(x: left, y: 0, width: width, height: PDFStyle.rule), PDFStyle.hairline, radius: 0),
                        mark(label, .sectionLabel, x: left, baseline: labelTop + fonts.baseline(.sectionLabel))]
+        return slice
+    }
+
+    private mutating func section(_ text: String) {
+        var slice = sectionSlice(text)
         slice.breakable = opens
         append([slice], gap: gap(.section))
         last = .sectionLabel
+        label = .section(text)
     }
+
+    /// The label over rows again for the page they go on to, in its own style, with the gap under it.
+    private func continued(_ label: Label, gap: CGFloat) -> PDFSlice {
+        var slice: PDFSlice
+        switch label {
+        case .section(let text):
+            slice = sectionSlice(text + Self.continued)
+        case .subsection(let text):
+            let piece = stack(text + Self.continued, .subsection, x: left, top: 0, width: width)
+            slice = PDFSlice(height: piece.height, marks: piece.marks)
+        case .caption(let text):
+            let piece = stack(text + Self.continued, .secondary, x: left, top: 0, width: width)
+            slice = PDFSlice(height: piece.height, marks: piece.marks)
+        }
+        slice.height += gap
+        return slice
+    }
+
+    static let continued = ", continued"
 
     private mutating func subsection(_ text: String, color: PDFColor? = nil) {
         var new = lines(text, .subsection, x: left, width: width, color: color)
@@ -217,6 +251,7 @@ struct PDFBlockLayout {
         }
         append(new, gap: gap(.subsection))
         last = .subsection
+        label = .subsection(text)
     }
 
     private mutating func paragraph(_ text: String, _ style: ExportTextStyle) {
@@ -230,14 +265,15 @@ struct PDFBlockLayout {
         keepLines(&new, opening: opens)
         append(new, gap: gap(.text))
         last = .text
+        paragraphText = text
     }
 
-    /// Bars up to this many are one small figure: a page never ends inside it.
-    static let wholeBars = 8
+    /// Bars are one figure: a page ends inside it only with this many on each side.
+    static let barsOnEachSide = 3
 
     /// `pairs`: short rows that never stand alone at a page's foot or head; tall rows such as charts may.
-    /// `whole`: no page ends between the rows.
-    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true, whole: Bool = false) {
+    /// `keep`: the rows that stay on each side of a page's end.
+    mutating func rows(_ new: [PDFSlice], between: CGFloat = PDFStyle.betweenRows, pairs: Bool = true, keep: Int = 2) {
         guard !new.isEmpty else { return }
         var new = new
         let opening = opens
@@ -245,7 +281,7 @@ struct PDFBlockLayout {
         let count = new.count
         for i in new.indices {
             if i > 0 { new[i].gap = new[i].gap == 0 ? between : new[i].gap }
-            new[i].breakable = i == 0 ? opening : (!whole && (!pairs || keepsRows(i, of: count)))
+            new[i].breakable = i == 0 ? opening : (!pairs || keepsRows(i, of: count, keep))
         }
         append(new, gap: first)
         last = .other
@@ -404,7 +440,7 @@ struct PDFBlockLayout {
         let trackX = left + labelWidth + PDFStyle.columnGap
         let trackWidth = max(room - labelWidth, PDFStyle.barTrack)
         let lineHeight = fonts.lineHeight(.body)
-        let new = bars.map { bar -> PDFSlice in
+        var new = bars.map { bar -> PDFSlice in
             let label = stack(bar.label, .body, x: left, top: 0, width: labelWidth)
             let value = fonts.truncate(bar.value, .trailing, width: valueLimit)
             let trackY = (lineHeight - PDFStyle.barTrack) / 2
@@ -420,7 +456,14 @@ struct PDFBlockLayout {
                               color: PDFStyle.ink))
             return PDFSlice(height: max(label.height, lineHeight), marks: marks)
         }
-        rows(new, whole: new.count <= Self.wholeBars)
+        // The paginator moves the figure whole where that costs little; where it is cut, the label stands again.
+        if let label, new.count >= Self.barsOnEachSide * 2 {
+            headers.append(continued(label, gap: gap(.rows)))
+            for i in new.indices.dropFirst() { new[i].pageHead = headers.count - 1 }
+        }
+        for i in new.indices { new[i].group = groups }
+        groups += 1
+        rows(new, keep: Self.barsOnEachSide)
     }
 
     private mutating func charts(_ charts: [ExportChart]) {
@@ -591,7 +634,7 @@ struct PDFBlockLayout {
                 slice.marks.append(.rect(CGRect(x: left, y: slice.height - PDFStyle.rule, width: width, height: PDFStyle.rule),
                                          PDFStyle.hairline, radius: 0))
             }
-            slice.tableHeader = headerIndex
+            slice.pageHead = headerIndex
             slice.breakable = r > 0 && keepsRows(r, of: table.rows.count)
             new.append(slice)
         }
