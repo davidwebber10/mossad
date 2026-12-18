@@ -150,7 +150,7 @@ to 2, so the calls are due again (see "After the update").
 What shows: up to 6 lines, newest first, each a short fact the person said about their own life outside work, with
 the day and a time link to the moment: "Goes to Italy in January, two weeks in Puglia" · "Dec 3 · 01:12". A hover
 shows a cross that deletes the line. Under them: "Only what <first name> said in a call. This list stays on your
-Mac and is in no export." With no line the group does not show.
+Mac." With no line the group does not show.
 
 "Ask about" prompts under "Next time I see <first name>": at most two, from the lines that are still fresh: said in
 the last 45 days, or with a day of their own that is from 7 days ago to 60 days ahead. A click adds it as a point
@@ -176,10 +176,10 @@ Rules:
   store's `forget(callID:)` take it, as they take the evidence), and when the person is deleted.
 - A switch in Coach › Settings, "Remember small talk", on by default. Off sends no such request and hides the
   group; it deletes nothing. A person with "Keep a read" off has none.
-- It is in no export, no MCP read, no digest, no sync, no shared payload, and no chat tool. The app's own chat does
-  not read it in this version.
-- Storage: `~/Mossad/Coach/people/<id>.smalltalk.json` (this Mac only, mode 0600, a `version`; a newer file is
-  read and never saved).
+- It is in the profile PDF (the owner's word) and nowhere else: no MCP read, no digest, no sync, no shared payload,
+  and no chat tool. The app's own chat does not read it in this version.
+- Storage: `~/Mossad/Coach/smalltalk/<id>.json` (this Mac only, mode 0600, a `version`; a newer file is read
+  and never saved). Its own folder, so nothing that lists the persona files reads one.
 
 ### 6. Signature phrases
 
@@ -215,19 +215,135 @@ rhythm periods back from now that each have a meeting, and shows from 3. "Quiet"
 last meeting is more than twice the usual gap and at least 3 weeks. A meeting the owner missed (`ownerPresent` not
 true) does not count.
 
+### 8. The read: how the person thinks
+
+The owner's words: the read "feels a little bit generic"; "bring a clear recommendation is something everybody
+would want"; "test it with ops early" is "oddly specific and weird about the company ... that's not about Adam";
+"I want insightful helpful analysis of the individual and how they think. Get behind the words and in their head";
+"we have hours and hours of them talking and responding to ideas"; "once we reach statsig". The sections and the
+one-liners are fine.
+
+So a point of the read of now fails in one of two ways, and the new read must fail in neither:
+
+- The platitude: true of almost anybody ("bring a clear recommendation").
+- The echo: one thing said in one call, written as if it were the person ("test it with ops early"), full of the
+  company's own nouns.
+
+Why it fails now (found in the code and in the owner's data on 2026-12-17): the read (`PersonBrief`, style 2) is
+written from each call's summary and the person's 15 longest lines of the newest 12 calls, with 1 or 2 points of 18
+words for a section and no rule that a point must be a pattern; so it retells what the summaries say. The persona
+step, which does count patterns, lost its sentences: its word check refused 116 of 132, 106 for a "topic" word,
+because it takes every word of every meeting title as a topic.
+
+#### What an insight is
+
+An insight is one sentence, 34 words at most, that passes all of these:
+
+1. It is about the mind, not the subject. It names no project, product, tool, team, or company matter, and it
+   would still be true if the person changed jobs.
+2. It is not true of most people. The writer gets the numbers: how often this person shows each counted habit, and
+   how often the owner's other people do.
+3. It is a pattern: it stands on moments from 3 calls or more, on 3 days or more, and from 2 meeting series or
+   more when the person is met in 2 or more.
+4. It reads the behavior: what the person does, and what it means when they do it. "A short 'yep' from Sam means
+   that Sam is listening, not that Sam agrees. Sam agrees by saying the plan back in other words." The form is a
+   signal, what it means, and then (in the advice sections) what to do.
+5. Its proof is one click away: the count ("in 9 of 30 calls") and 2 or 3 of its moments, each with the day, the
+   person's words, and a link that plays it.
+
+It is a hypothesis with its proof, never a verdict on character, and never about health, family, age, origin,
+gender, religion, or a diagnosis. Advice never is pressure, a trick of timing, or a way around the person's
+judgment.
+
+#### The sections
+
+In this order; a section with no insight that passes does not show:
+
+- "How <first name> thinks" (new, first), 2 to 4 insights: how they get to a decision, what they weigh first, what
+  changes their mind, what they do with something new or not yet clear.
+- "How they engage": how they show that they agree, doubt, or disagree; what a silence or a short answer means;
+  what their questions are for.
+- "How to engage them": what follows for the owner. Each point rests on a named insight of the two sections
+  before (never a free tip) and can carry "Try:", one sentence of 22 words at most to say or do.
+- "What they expect": a standard they hold people to that most people do not, seen in 3 calls or more.
+- "Watch out for": where the owner can misread them, or where what they say and what they then do differ.
+
+Up to 3 points for a section (4 for the first). The headline is one sentence about how the person thinks, under
+the same rules.
+
+#### Who gets a read
+
+A person with 5 read calls or more, on 5 days or more, and 30 minutes or more of their own talk. Below that the
+page says how far it is ("Mossad needs more calls with Sam for a read: 3 of 5") and shows no read. A read of
+style 2 no longer shows anywhere and no longer leaves the Mac; while a person's new read is not yet written the
+page says that the coach is reading the calls.
+
+#### How it is written
+
+Two requests for a person, with the coach's model at high effort. The provider sees handles (P1, Owner, Other; a
+series is S1, S2), no name, no meeting title, and no summary.
+
+1. The writer reads:
+   - every moment the persona step kept for the person, from all read calls (the person's words by the pointer,
+     with the line before and the line after, the day, the setting, the series handle, and the habit it was
+     counted for), 150 at most, spread over the calls;
+   - the exchanges where reasoning shows: from the 10 calls of the last 12 months in which the person spoke most,
+     the longest exchanges between the person and anybody (a turn of 25 words or more, with 2 lines before and
+     after), 30,000 characters at most;
+   - the counted habits with the numbers of rule 2, and the talk numbers (talk share, questions, cut-ins, long
+     turns) beside those of the owner's other people;
+   - what the owner confirmed and what the owner said is not true;
+   - the earlier read, as hypotheses to keep only where this evidence still shows them.
+   It answers with the headline and the sections; each point with its text, its "Try:" when it has one, the ids of
+   3 moments or more, and for an advice point the insight it rests on.
+2. The judge, a second request, reads each point with its moments only and answers for each: is it a platitude,
+   an echo of one event or one subject, about the subject and not the person, or more than the moments show. A
+   point with any yes is dropped.
+
+Then code checks each point that is left: each moment is a line of that person; rule 3 by counting; no tag and no
+proper noun of a meeting title in the text; no word of the fixed list (protected traits, health, clinical words,
+verdicts on character); the length; and not 70% the same content words as a point of 2 or more other people. A
+point that fails is dropped, and the log says the kind and the count, never the words. With fewer than 2 sections
+left, nothing is saved and the person is asked again after their next 3 calls.
+
+It is written again after 3 more read calls with the person, or after 14 days with 1 more call; 3 people for a
+run, never while a call records. The cost is logged with the coach's cost, and Settings > Coach shows the estimate
+of the first round before it starts, with the owner's yes, as the first persona fill did.
+
+#### The owner's hand
+
+Each point has "Not right" (it goes, and the writer is told never to write it again) and "See the moments". The
+answers are kept with the person's coach note, as "Not true" is today.
+
+#### Storage and where it shows
+
+The same `PersonBrief`, with `style` 3 and optional fields on a point (`moments`, `say`, `restsOn`). An older
+build, the iPhone, and the server read the text as before. It is "The coach's read" of the Overview, under the
+archetype card. The code-built card "How to present to them" no longer shows beside it: its habits are in the
+dials, the archetype, and the Knowledge tab. The prep page, the chat, `read_person`, and the profile PDF take the
+read. The archetype's request also gets the read's headline and the points of "How <first name> thinks" when the
+person has them.
+
+A debug build has `Mossad --read-trial <person>`: it writes the read of one person from the profile's calls,
+prints it with the dropped points and their reasons, and saves nothing. It is how the read is judged on real
+calls before a release, and it runs only on the owner's word.
+
+The persona step's word check keeps a "topic" rule, but a topic is a tag only, not every word of a title; its
+limits rise to 26 words for a sentence and 22 for "so do this". A sentence that the old check refused is due
+again at once.
+
 ## Where else it shows
 
-- The profile PDF (`ChatTools+ExportPerson`), which the owner wants at a really high standard: it may be handed
-  to the person or printed before a meeting. Page 1 is a designed first page: the name with the job title, the
-  archetype with its symbol and its line, the Superpower, the band's four figures, and the Pulse as 26 week bars
-  with its state. Then Style (the dials for the person only, no owner ring), Signature phrases, "How to present to
-  <first name>", By the numbers, Topics, Often with, what the owner confirmed, and the Meetings table. Not in the
-  PDF: the Kryptonite, "You and them", Small talk, and the whole Tasks section of now ("Your action items", "You
-  promised <first name>", "<first name> owes you", "Yours from your 1:1s"): the owner's tasks and promises are
-  not for a page that goes to the person. The tasks stay in the Tasks exports. The composer gets the blocks it
-  needs for this (a first-page hero, dials, phrase chips with counts, week bars), each in `PDFStyle`'s one design
-  and under the break rules of now. All by the app's show rule, as the read of now. Each page of the sample PDF
-  is looked at as a picture before the release.
+- The profile PDF (`ChatTools+ExportPerson`), which the owner wants at a really high standard, and which holds
+  all the new parts (the owner's word: "you can include all the new stuff"). Page 1 is a designed first page: the
+  name with the job title, the archetype with its line, the Superpower and the Kryptonite, the band's four
+  figures, and the Pulse as 26 week bars with its state. Then the coach's read (part 8) with its proof lines,
+  Style (the dials with the owner's ring), "You and <first name>", Small talk, Signature phrases, By the numbers,
+  Topics, Often with, what the owner confirmed, "How you two talk", the Tasks groups of now except two, and the
+  Meetings table. The two that leave the PDF: "You promised <first name>" and "<first name> owes you" (the
+  owner: they are often long and outdated). The composer gets the blocks it needs (a first-page hero, dials,
+  phrase chips with counts, week bars), each in `PDFStyle`'s one design and under the break rules of now. All by
+  the app's show rule. Each page of the sample PDF is looked at as a picture before the release.
 - `read_person` (the app's chat and the MCP): the archetype, the two tiles, the dials in words ("Leans to: answer
   first"), and the pulse, only where the persona card shows today (`shownRead`). Never small talk.
 - The findings deck, the phone, the server, and the digest: nothing new.
@@ -242,7 +358,8 @@ true) does not count.
 | Signature phrases | After one count of the records, in the background. |
 | Archetype, Superpower, Kryptonite | After one request for each person who has enough shown traits: no call is read again. These run in the usual persona run, 5 people for a run as the sentences do, so a large People list fills over some runs. |
 | The owner's rings and the sentences of "You and them" | After the older calls are read again (prompt version 2). |
-| Small talk | New calls from the update on. Older calls: only the last 90 days. |
+| The read (part 8) | After the owner's yes to its estimate: two requests for each person over the bar, 3 people for a run. |
+| Small talk | New calls from the update on. Older calls: only the last 90 days, by itself, under a hard cap of $1. |
 
 The read of older calls uses the mechanism of the first fill (`PersonaBacklog`, `PersonaFill`): the estimate in
 Settings › Coach with the model's price, the owner's yes, a cap, never during a call, 10 calls for a run. The new
