@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "2.33.0",
+      "date": "2026-12-18",
+      "notes": [
+        "The new person page. Each person's page now tells you how they think and how to work with them, in plain words. The coach's read says how they decide, what a short yes from them means, and words to try in your next meeting. A short name for how they work comes with their superpower and their kryptonite. Six style dials show them beside you, and \"You and them\" says what to change. Small talk keeps what they said about life outside work, so you can pick it up next time. Signature phrases are the words they say much more than other people, and the pulse shows how often you meet. Each point opens the moments in your own meetings behind it, and \"Not right\" takes a point away for good. The first reads wait for your yes in Settings > Coach, with the price shown first. The profile PDF holds the new parts. Settings > AI now has a model for each kind of work: Notes, Coach, People, Chat, and small jobs. A (?) on each row says what the work is, how often it runs, and which level fits it."
+      ]
+    },
+    {
       "version": "2.32.0",
       "date": "2026-12-17",
       "notes": [
