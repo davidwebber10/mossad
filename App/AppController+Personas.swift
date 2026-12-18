@@ -155,6 +155,10 @@ extension AppController {
             out.lines.forEach { Log.info($0) }
             if out.changed { coachVersion += 1 }
         } while peopleStepsAgain && personasOn && !isRecording
+        // No step runs now: what waited for the end of the run does not wait for a next run that may not come.
+        let waiting = peopleStepsWaiting
+        peopleStepsWaiting = []
+        waiting.forEach { $0() }
     }
 
     /// A read of a person, saved through the one writer of the coach's memory.
@@ -178,7 +182,7 @@ extension AppController {
         }
     }
 
-    /// The owner's yes in Settings > Coach to the first round of the reads: for the coach's model, with its own cap.
+    /// The owner's yes in Settings > Coach to the first round of the reads: for the reads' model, with its own cap.
     /// The run reads the ledger again before each save, so a yes during a run is not lost.
     func approvePersonRead() {
         guard let plan = PersonReadWriter.plan(provider: aiProvider, chosen: PeopleSteps.peopleModel(chosen: aiModel)) else { return }
