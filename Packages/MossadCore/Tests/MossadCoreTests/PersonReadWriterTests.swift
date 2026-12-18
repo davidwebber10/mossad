@@ -17,6 +17,9 @@ final class ReadStubModel: LanguageModel, @unchecked Sendable {
     var silent: Set<String> = []
     var fails = false
     private(set) var requests: [Request] = []
+    /// What a real model does with its usage log: one row for each request.
+    var log: UsageLog?
+    var tokens: (input: Int, output: Int, model: String)?
 
     init(writer: [String: Any]) { self.writer = writer }
 
@@ -27,6 +30,7 @@ final class ReadStubModel: LanguageModel, @unchecked Sendable {
         let isJudge = props["points"] != nil
         requests.append(Request(system: system, user: user, effort: effort, purpose: purpose, isJudge: isJudge))
         if fails { throw SummaryError.http(500, "") }
+        if let tokens { log?.record(UsageEvent(date: Date(), callID: nil, service: .claude, purpose: purpose, model: tokens.model, inputTokens: tokens.input, outputTokens: tokens.output)) }
         var object = writer
         if isJudge {
             let ids = user.components(separatedBy: "\n").filter { $0.hasPrefix("## ") }.map { String($0.dropFirst(3).prefix { $0 != " " }) }
@@ -185,6 +189,16 @@ final class PersonReadWriterTests: XCTestCase {
         XCTAssertEqual(Set(writer?.keys.map { $0 } ?? []), ["headline", "thinks", "engages", "to_engage", "expects", "watch_out"])
         let judge = (((PersonReadPrompt.judgeSchema["properties"] as? [String: Any])?["points"] as? [String: Any])?["items"] as? [String: Any])?["properties"] as? [String: Any]
         XCTAssertEqual(Set(judge?.keys.map { $0 } ?? []), ["id", "platitude", "echo", "subject", "beyond", "pressure"])
+    }
+
+    func testTheReadUsesTheCoachsModelAndNotThePersonaSteps() {
+        XCTAssertEqual(PersonReadWriter.plan(provider: .anthropic, chosen: "")?.name, AIProvider.anthropic.defaultModel)
+        XCTAssertEqual(PersonReadWriter.plan(provider: .anthropic, chosen: "claude-sonnet-5-5")?.name, "claude-sonnet-5-5")
+        XCTAssertEqual(PersonReadWriter.plan(provider: .anthropic, chosen: "")?.service, .claude)
+        XCTAssertNil(PersonReadWriter.plan(provider: .openrouter, chosen: ""), "no model chosen")
+        XCTAssertEqual(PersonReadWriter.plan(provider: .localServer, chosen: "llama")?.service, .local)
+        XCTAssertNil(PersonReadWriter.model(provider: .anthropic, chosen: "", key: nil, usage: nil), "no key")
+        XCTAssertNotNil(PersonReadWriter.model(provider: .anthropic, chosen: "", key: "k", usage: nil))
     }
 
     func testThePromptsCarryTheRulesOfTheDesign() {

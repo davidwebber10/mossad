@@ -109,3 +109,26 @@ public struct PersonReadWriter: Sendable {
         return result
     }
 }
+
+extension PersonReadWriter {
+    /// The coach's model for the read, with no key: the model of Settings > AI, as the coach's reviews use it.
+    /// Nil when the provider has no model chosen.
+    public static func plan(provider: AIProvider, chosen: String) -> (name: String, service: UsageEvent.Service)? {
+        let name = provider.resolvedModel(chosen)
+        guard !name.isEmpty else { return nil }
+        let service: UsageEvent.Service = switch provider {
+        case .anthropic: .claude
+        case .openai: .openai
+        case .openrouter: .openrouter
+        case .localServer, .apple: .local
+        }
+        return (name, service)
+    }
+
+    /// The model itself. Nil when the provider needs a key that is not there, or has no model chosen.
+    public static func model(provider: AIProvider, chosen: String, key: String?, usage: UsageLog?, serverURL: URL = LocalServer.ollama)
+        -> (llm: any LanguageModel, name: String, service: UsageEvent.Service)? {
+        guard key?.nonBlank != nil || !provider.requiresKey, let plan = plan(provider: provider, chosen: chosen) else { return nil }
+        return (provider.model(plan.name, apiKey: key, usage: usage, serverURL: serverURL), plan.name, plan.service)
+    }
+}

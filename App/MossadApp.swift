@@ -106,6 +106,10 @@ struct MossadEntry {
             }
             dispatchMain()
         }
+        // `--read-trial "<person>" | --all [--limit N]`, in a debug build only: the trial of a person's read. It only reads.
+        #if DEBUG
+        if CommandLine.arguments.contains("--read-trial") { ReadTrialCommand.run(CommandLine.arguments) }
+        #endif
         // `--people-migration dry-run | apply | revert | apply-references | revert-references [--out <folder>]` shows or makes the move to person ids and
         // exits. A dry run with `--out` writes nothing in the data folder.
         if CommandLine.arguments.contains("--people-migration") {
