@@ -6,12 +6,11 @@ import SwiftUI
 struct PersonBriefCard: View {
     let name: String
     let brief: PersonBrief?
-    /// How many calls the owner has had with them, for the line shown before the first read.
-    var calls = 0
+    /// The one line in place of a read that is not there yet: how far the person is from the bar, in the bar's own
+    /// words (`PersonReadBar.line`, the page's `readNeeds`). With none, nothing is said.
+    var needs: String?
     var refreshing = false
     var refresh: (() -> Void)?
-
-    private var first: String { name.split(separator: " ").first.map(String.init) ?? name }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -27,10 +26,8 @@ struct PersonBriefCard: View {
                             refreshButton
                         }
                         .textRole(.secondary).foregroundStyle(Palette.tertiary)
-                    } else {
-                        Text(calls >= 2
-                             ? "The coach has not read the calls with \(first) yet."
-                             : "After two calls with \(first), the coach writes how to work with them: their goals, how to get through to them, and how they communicate.")
+                    } else if let needs {
+                        Text(needs)
                             .textRole(.body).foregroundStyle(Palette.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
