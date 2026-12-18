@@ -125,7 +125,7 @@ extension ChatTools {
             var both: [ExportBlock] = []
             if reads, !extras.pairs.isEmpty { both.append(.pairs(extras.pairs)) }
             if let talk = extras.talk, !talk.isEmpty { both.append(.split(talk)) }
-            if !extras.tiles.isEmpty { both.append(.tiles(extras.tiles)) }
+            if !extras.tiles.isEmpty { both.append(.tiles(Array(extras.tiles.prefix(3)))) }
             if !both.isEmpty { blocks += [.section("You and \(first)")] + both }
             if !extras.smallTalk.isEmpty {
                 blocks += [.section("Small talk"), .list(extras.smallTalk, .bullet), .text("Only what \(first) said in a call.", .note)]
